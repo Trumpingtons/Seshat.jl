@@ -1,6 +1,6 @@
 # The readings of several systems of automatic text recognition on the same pages, measured against the same ground
 # truth: each a name with what it read on each page, under the page's name (`page_stem`), or on each line, under its
-# page's name and its number. Kraken 7.2 runs in Python, which CondaPkg installs the first time.
+# page's name and its number. Kraken 7.2 runs in a Python environment of the user's own, which Seshat does not install.
 
 """
 	page_readings(pages) -> Dict{String, Vector{String}}
@@ -172,18 +172,37 @@ end
 const KRAKEN_VERSION = "7.2"
 
 """
+	kraken_command() -> String
+
+The `kraken` program of the Python environment the user made for it, with Kraken 7.2 and PyTorch (`pip install
+kraken==7.2`): the path in `ENV["SESHAT_KRAKEN"]` when it is set, else the `kraken` found on the `PATH`; an error when
+there is none. Seshat installs no Python. Prints the version of Kraken found when it is not 7.2.
+"""
+function kraken_command()
+	command = get(ENV, "SESHAT_KRAKEN", "")
+	command = isempty(command) ? something(Sys.which("kraken"), "") : expanduser(command)
+	isempty(command) && error("Kraken $(KRAKEN_VERSION) runs in a Python environment of your own, which Seshat does not install: " *
+		"install it there with `pip install kraken==$(KRAKEN_VERSION)`, then put its `kraken` on the PATH, or set " *
+		"ENV[\"SESHAT_KRAKEN\"] to its path.")
+	isfile(command) || error("ENV[\"SESHAT_KRAKEN\"] names $(command), which is not a file: give the path of the `kraken` program.")
+	version = try
+		strip(read(`$command --version`, String))
+	catch
+		""
+	end
+	occursin(KRAKEN_VERSION, version) || println("Kraken ", KRAKEN_VERSION, " is expected; ", command, " says ", isempty(version) ? "nothing of its version" : version)
+	command
+end
+
+"""
 Kraken on `files`, each file it reads => the file it writes, with `arguments`, in place of the files it wrote before,
-after installing Python 3.12 and Kraken, with PyTorch, in the Python environment CondaPkg keeps for the active Julia
-environment, the first time; a file it gives nothing for is printed.
+by the `kraken` program of [`kraken_command`](@ref); a file it gives nothing for is printed.
 """
 function run_kraken(files, arguments)
-	CondaPkg.add("python"; version = "=3.12")
-	CondaPkg.add_pip("kraken"; version = "==" * KRAKEN_VERSION)
+	command = kraken_command()
 	foreach(file -> rm(last(file); force = true), files)
 	inputs = reduce(vcat, [["-i", input, output] for (input, output) in files])
-	CondaPkg.withenv() do
-		run(`kraken $inputs $arguments`)
-	end
+	run(`$command $inputs $arguments`)
 	missing_files = [basename(input) for (input, output) in files if !isfile(output)]
 	isempty(missing_files) || println("Kraken ", KRAKEN_VERSION, " gave nothing for ", join(missing_files, ", "))
 	nothing
@@ -205,7 +224,7 @@ Kraken's default segmentation model, finds the lines of each page and CATMuS Med
 `:page`) into `folder`, named after the image as `f228v.kraken.alto.xml`, in place of an earlier one, and gives the pages
 read from them; an image Kraken gives nothing for is printed and left out. `text_direction` is that of the lines
 (`"horizontal-lr"`...), and `base_direction` that of the characters, `:L`, `:R` or `nothing` for that of each line's first
-strong character. Python 3.12, Kraken 7.2 and PyTorch are installed the first time, by CondaPkg (about 1 to 2 GB).
+strong character. Kraken runs in a Python environment of the user's own ([`kraken_command`](@ref)).
 """
 function kraken_pages(images, folder::AbstractString; format = :alto, text_direction::AbstractString = "horizontal-lr",
 		base_direction::Union{Nothing, Symbol} = nothing)
@@ -225,7 +244,7 @@ CATMuS Medieval 1.6.2, run by Kraken 7.2 (Kiessling, 2019) in Python, reads the 
 by which Kraken finds the image, and Kraken writes beside it an ALTO or PAGE file (`format`) named as
 `f228v.kraken-benchmark.alto.xml`. Gives the text read on each line of each page, in the order of the lines of its file,
 under the name of its page; a line Kraken gives nothing for is `""`. Only pages whose image is there and that have lines
-are read, and, with `stems`, only those whose names are in it. Installs Kraken the first time, as [`kraken_pages`](@ref) does.
+are read, and, with `stems`, only those whose names are in it. Kraken runs as for [`kraken_pages`](@ref).
 """
 function kraken_readings(files, folder::AbstractString; format = :alto, base_direction::Union{Nothing, Symbol} = nothing,
 		stems = nothing)

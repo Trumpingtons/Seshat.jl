@@ -2,8 +2,8 @@
 # accurate models, one for each language and one for each script, reads lines as a recognition model does
 # (TesseractRecogniser), and Tesseract's layout analysis, which finds the lines by rules, not by a network, finds them as
 # a segmentation model does (TesseractSegmenter). What can be read without Tesseract is here: the models, downloaded
-# once, and what their files say. Tesseract itself, from Tesseract_jll, runs them through the module TesseractAPI
-# (tesseract_api.jl).
+# once, and what their files say. Running them needs Tesseract itself, Tesseract_jll, which the extension
+# SeshatTesseractExt calls: Seshat loads it the first time a model of Tesseract runs, when it is installed.
 
 # tessdata_best at the commit its files are downloaded from, so that a model is the same wherever it is downloaded
 const TESSDATA_BEST = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec"
@@ -155,7 +155,24 @@ function tesseract_specification(model::TesseractRecogniser)
 	end
 end
 
-# Run by the module TesseractAPI, through the C API of libtesseract
+"""Whether Tesseract_jll is loaded, which runs Tesseract's models and its layout analysis."""
+tesseract_loaded() = Base.get_extension(@__MODULE__, :SeshatTesseractExt) !== nothing
+
+const TESSERACT_JLL = Base.PkgId(Base.UUID("efd95c89-babc-5260-8753-618084eaf9d7"), "Tesseract_jll")
+
+# Tesseract_jll, loaded the first time it is needed when the active environment has it, with the extension
+# SeshatTesseractExt: it is not a dependency of Seshat, as its builds need older versions of libraries (Libtiff_jll,
+# Giflib_jll) than many environments have
+function require_tesseract()
+	tesseract_loaded() && return
+	Base.locate_package(TESSERACT_JLL) === nothing &&
+		error("Tesseract runs with Tesseract_jll, which this environment does not have: add it with `import Pkg; Pkg.add(\"Tesseract_jll\")`.")
+	Base.require(TESSERACT_JLL)
+	tesseract_loaded() || error("Tesseract_jll is loaded, but not Seshat's extension that runs it.")
+end
+
+# Run by the extension SeshatTesseractExt, through the C API of libtesseract; called through invokelatest, as the
+# extension may have been loaded by require_tesseract during the call
 function tesseract_recognise end
 function tesseract_segment end
 
@@ -169,7 +186,8 @@ them, each with its confidence and, for `first` and `last`, the columns of the b
 empty gives an empty prediction.
 """
 function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; kwargs...)
-	tesseract_recognise(model, image, lines)
+	require_tesseract()
+	Base.invokelatest(tesseract_recognise, model, image, lines)
 end
 
 """
@@ -180,5 +198,6 @@ with its baseline and its box as its boundary, of the kind `"default"`, and each
 (`"text"`, `"heading"`, `"caption"`...).
 """
 function segment(model::TesseractSegmenter, image::Array{UInt8, 3}; path::AbstractString = "", kwargs...)
-	tesseract_segment(model, image; path)
+	require_tesseract()
+	Base.invokelatest(tesseract_segment, model, image; path)
 end

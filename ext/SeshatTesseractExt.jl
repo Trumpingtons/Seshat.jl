@@ -1,9 +1,9 @@
 # Tesseract run for Seshat, through the C API of libtesseract, which Tesseract_jll builds: its layout analysis alone,
 # which finds the blocks and lines of a page (TessBaseAPIAnalyseLayout, with no model loaded), and its LSTM models,
 # each line read alone in the page segmentation mode of the model (7, a single line; 13, a raw line).
-module TesseractAPI
+module SeshatTesseractExt
 
-using ..Seshat: Seshat, TesseractRecogniser, TesseractSegmenter, TextLine, Region, Segmentation, Prediction, Character
+using Seshat: Seshat, TesseractRecogniser, TesseractSegmenter, TextLine, Region, Segmentation, Prediction, Character
 using Tesseract_jll: libtesseract
 
 # The levels of Tesseract's page iterators (PageIteratorLevel)

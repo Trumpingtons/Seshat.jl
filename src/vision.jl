@@ -2,6 +2,52 @@
 # pages as images, in a folder with the instructions every model receives; read there by a model run on this computer
 # behind an OpenAI-compatible API, or by a coding agent, which writes its readings in the same form.
 
+# The names of the languages, scripts and materials a document's description gives as codes: its language as an ISO 639
+# code, its script and material as the Transcription panel of Pollis writes them
+const DOCUMENT_LANGUAGES = Dict("grc" => "Ancient Greek", "ar" => "Arabic", "ca" => "Catalan", "cs" => "Czech",
+	"nl" => "Dutch", "en" => "English", "fr" => "French", "de" => "German", "he" => "Hebrew", "it" => "Italian",
+	"la" => "Latin", "dum" => "Middle Dutch", "enm" => "Middle English", "frm" => "Middle French",
+	"gmh" => "Middle High German", "oc" => "Occitan", "ang" => "Old English", "fro" => "Old French", "pl" => "Polish",
+	"pt" => "Portuguese", "es" => "Spanish", "syc" => "Syriac")
+const DOCUMENT_SCRIPTS = Dict("arabic" => "Arabic Naskh", "beneventan" => "Beneventan", "blackletter" => "Blackletter type",
+	"carolingian" => "Carolingian minuscule", "cursiva" => "Cursiva", "hebrew" => "Hebrew square", "humanistic" => "Humanistic",
+	"hybrida" => "Hybrida", "insular" => "Insular", "italic" => "Italic type", "praegothica" => "Praegothica",
+	"roman" => "Roman type", "semitextualis" => "Semitextualis", "textualis" => "Textualis", "uncial" => "Uncial")
+const DOCUMENT_MATERIALS = Dict("parchment" => "parchment", "paper" => "paper", "papyrus" => "papyrus", "palmleaf" => "palm leaf")
+const TRANSCRIPTION_RULES = Dict(
+	:graphematic => "Transcribe it as written: write the letters and signs as they stand, keep each abbreviation with its sign as written, and neither expand nor correct anything.",
+	:semidiplomatic => "Transcribe it semi-diplomatically: expand each abbreviation in full, and keep the spelling and the punctuation as written.",
+	:normalised => "Transcribe it in normalised form: expand each abbreviation, and write the spelling and the punctuation in their modern form.",
+	:unknown => "Transcribe it.")
+
+"""
+	line_instructions(description; transcription = :graphematic) -> String
+
+The instructions every vision-language model receives with each line image of a document, written from its
+`description` (a dictionary, as [`write_description`](@ref) writes it): its language (an ISO 639 code), script, period
+and material, each left out when it is not known; and from the kind of `transcription` the model is to write, as the
+benchmark it is measured against does: `:graphematic` (abbreviations as written), `:semidiplomatic` (abbreviations
+expanded, spelling kept), `:normalised` (spelling modernised) or `:unknown`. Asks for the text of the line alone, in
+plain text.
+"""
+function line_instructions(description::AbstractDict; transcription = :graphematic)
+	transcription = Symbol(transcription)
+	haskey(TRANSCRIPTION_RULES, transcription) ||
+		throw(ArgumentError("transcription is :graphematic, :semidiplomatic, :normalised or :unknown, not $(repr(transcription))."))
+	known(table, key) = get(table, string(get(description, key, "")), nothing)
+	period = strip(string(get(description, "period", "")))
+	facts = filter(!isnothing, [
+		(name = known(DOCUMENT_LANGUAGES, "language")) === nothing ? nothing : "language " * name,
+		(name = known(DOCUMENT_SCRIPTS, "script")) === nothing ? nothing : "script " * name,
+		isempty(period) ? nothing : "period " * period,
+		(name = known(DOCUMENT_MATERIALS, "material")) === nothing ? nothing : "material " * name])
+	lines = ["This image is one line of writing, cut out of a page of a document." *
+		(isempty(facts) ? "" : " What is known of the document: " * join(facts, "; ") * "."),
+		TRANSCRIPTION_RULES[transcription],
+		"Answer with the text of the line only, in plain text, without LaTeX or other markup."]
+	join(lines, "\n")
+end
+
 """
 	write_line_images(folder, pages; instructions, count = 20, seed = 1, margin = 8) -> Vector
 
@@ -139,13 +185,13 @@ end
 """
 	show_line_images(lines, folder)
 
-Prints the line images [`write_line_images`](@ref) wrote in `folder`, `lines`: how many, then each with its page and line.
+Prints how many line images [`write_line_images`](@ref) wrote in `folder`, from how many pages, and the instructions
+every model receives with them, from `instructions.txt`.
 """
 function show_line_images(lines, folder::AbstractString)
-	println(length(lines), " line images written in ", folder, ", with lines.json, instructions.txt and TASK.md")
-	for (file, page, line) in lines
-		println(file, "  ", page, ", line ", line)
-	end
+	println(length(lines), " line images from ", length(unique(line.page for line in lines)), " pages, in ", folder)
+	instructions = joinpath(folder, "instructions.txt")
+	isfile(instructions) && !isempty(lines) && println("Instructions to the model:\n", strip(read(instructions, String)))
 end
 
 """

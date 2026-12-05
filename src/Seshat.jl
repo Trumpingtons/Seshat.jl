@@ -10,7 +10,6 @@ module Seshat
 import ADTypes
 import Base64
 import ColorTypes
-import CondaPkg
 import Dates
 import DifferentiationInterface
 import Downloads
@@ -38,8 +37,8 @@ export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
 export ctc_loss, ctc_gradient, fine_tune, save_model, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
-export write_line_images, vision_read, line_readings
-export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings
+export write_line_images, line_instructions, vision_read, line_readings
+export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
 export compared_readings, ground_truth_pages, add_reading!, compare_systems, show_error_rates, show_left_out
 export pages_folder, document_path, layout_files, mirror_pages, write_description, transcription_format, segment_pages, write_lines
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text
@@ -86,7 +85,6 @@ include("alphabet.jl")
 include("checks.jl")
 include("vision.jl")
 include("tesseract.jl")
-include("tesseract_api.jl")
 
 # Seshat's names as they were first spelt, with a z, kept so that code written for them still runs; fine_tune takes
 # normalization as well as normalisation
