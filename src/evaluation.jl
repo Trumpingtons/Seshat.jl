@@ -93,16 +93,21 @@ function transcribed_pages(path::AbstractString)
 	for file in page_files(path; extensions = (".xml", ".txt"))
 		if endswith(lowercase(file), ".xml")
 			page = read_page(file)
-			transcribed[image_stem(page.image)] = [line.text for line in page.lines]
+			transcribed[page_stem(page.image)] = [line.text for line in page.lines]
 		else
-			transcribed[image_stem(file)] = filter(line -> !isempty(strip(line)), readlines(file))
+			transcribed[page_stem(file)] = filter(line -> !isempty(strip(line)), readlines(file))
 		end
 	end
 	transcribed
 end
 
-"""The name of the image `name` without its folder and its extension, by which a page and its transcription are matched."""
-image_stem(name::AbstractString) = splitext(basename(name))[1]
+"""
+	page_stem(name) -> String
+
+The name of the image `name` without its folder and its extension, as `page_stem("pages/f228v.jpg") == "f228v"`: the name
+under which a page, its transcription and every reading of it are matched.
+"""
+page_stem(name::AbstractString) = splitext(basename(name))[1]
 
 """
 	compare_pages(pages, predictions, truth) -> (compared, left_out)
@@ -120,7 +125,7 @@ function compare_pages(pages, predictions, truth::AbstractDict)
 	left_out = Tuple{String, Int, Int}[]
 	for (page, lines_read) in zip(pages, predictions)
 		name = basename(page.image)
-		truth_lines = get(truth, image_stem(page.image), nothing)
+		truth_lines = get(truth, page_stem(page.image), nothing)
 		truth_lines === nothing && continue
 		transcribed = count(line -> !isempty(strip(line)), truth_lines)
 		if transcribed < length(truth_lines)
@@ -145,6 +150,8 @@ number of edits (a line break and a space being the same); and the same rates an
 the panel says which pages were not compared and why.
 """
 function write_comparison(path::AbstractString, pages; form::Symbol = :NFD, left_out = Tuple{String, Int, Int}[])
+	isempty(pages) && throw(ArgumentError(isempty(left_out) ? "No page of the ground truth has the name of a page read." :
+		"No page read has a ground truth with all its lines transcribed."))
 	entries = Dict{String, Any}[]
 	all_read, all_truth = String[], String[]
 	for (name, read, truth) in pages
@@ -260,13 +267,13 @@ the mean intersection over union of the lines matched (`iou`); `total`, the same
 names of the pages of the ground truth without outlines or without a page found.
 """
 function line_scores(found, truth; threshold::Real = 0.5)
-	found_by_name = Dict(image_stem(page.image) => page for page in found)
+	found_by_name = Dict(page_stem(page.image) => page for page in found)
 	pages = NamedTuple[]
 	left_out = String[]
 	totals = zeros(Int, 7)  # truth, found, matched, missed, extra, split, merged
 	ious = Float64[]
 	for page in truth
-		name = image_stem(page.image)
+		name = page_stem(page.image)
 		other = get(found_by_name, name, nothing)
 		truth_polygons = filter(!isnothing, line_polygon.(page.lines))
 		if other === nothing || isempty(truth_polygons)
@@ -323,6 +330,10 @@ truth and found, those matched, missed, extra, split and merged, the precision, 
 intersection over union of the lines matched; then the pages left out.
 """
 function show_line_scores(io::IO, scores)
+	if isempty(scores.pages) && isempty(scores.left_out)
+		println(io, "No page compared: the ground truth needs ALTO or PAGE files, which give the lines.")
+		return
+	end
 	percent(x) = x === nothing ? "-" : string(round(100x; digits = 1), "%")
 	println(io, rpad("Page", 26), lpad("Truth", 7), lpad("Found", 7), lpad("Matched", 9), lpad("Missed", 8), lpad("Extra", 7),
 		lpad("Split", 7), lpad("Merged", 8), lpad("Precision", 11), lpad("Recall", 9), lpad("F1", 8), lpad("IoU", 8))
@@ -333,3 +344,39 @@ function show_line_scores(io::IO, scores)
 	isempty(scores.left_out) || println(io, "Left out (no outlines in the ground truth, or no lines found): ", join(scores.left_out, ", "))
 end
 show_line_scores(scores) = show_line_scores(stdout, scores)
+
+"""
+	show_left_out(left_out)
+
+Prints the pages [`compare_pages`](@ref) left out, each with the number of its lines transcribed in the ground truth and
+of all its lines.
+"""
+function show_left_out(left_out)
+	for (name, transcribed, lines) in left_out
+		println("Left out: ", name, ", only ", transcribed, " of its ", lines, " lines transcribed in the ground truth")
+	end
+end
+
+"""
+	show_error_rates(compared)
+
+Prints the character and word error rates of each page of `compared`, the `(name, read, truth)` of
+[`compare_pages`](@ref), with the characters and words of its ground truth, and of all the pages together.
+"""
+function show_error_rates(compared)
+	percent(rate) = rate === nothing ? "-" : string(round(100rate; digits = 1), "%")
+	row(name, rates) = println(rpad(name, 30), lpad(percent(rates.cer), 8), lpad(percent(rates.wer), 8), lpad(rates.characters, 12), lpad(rates.words, 8))
+	println(rpad("Page", 30), lpad("CER", 8), lpad("WER", 8), lpad("Characters", 12), lpad("Words", 8))
+	for (name, read, truth) in compared
+		row(name, error_rates(read, truth))
+	end
+	row("All pages", error_rates(reduce(vcat, [c[2] for c in compared]; init = String[]), reduce(vcat, [c[3] for c in compared]; init = String[])))
+end
+
+"""
+	confusions(compared; form = :NFD)
+
+[`confusions`](@ref) of all the pages of `compared`, the `(name, read, truth)` of [`compare_pages`](@ref), together.
+"""
+confusions(compared::AbstractVector{<:Tuple}; form::Symbol = :NFD) =
+	confusions(reduce(vcat, [c[2] for c in compared]; init = String[]), reduce(vcat, [c[3] for c in compared]; init = String[]); form)

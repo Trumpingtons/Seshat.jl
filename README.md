@@ -7,9 +7,10 @@ Reading historical manuscripts and printed books in Julia, without Python:
 
 - **Segmentation:** it finds a page's text lines and regions and writes them to an ALTO or PAGE file.
 - **Recognition:** it reads each line's text with a published model, such as CATMuS Medieval for manuscripts, or
-  CATMuS-Print and, with `Tesseract_jll`, Tesseract's for printed books.
+  CATMuS-Print and the models of tessdata_best, run by Tesseract, for printed books.
 - **Ground truth:** it cuts a transcription without line breaks into a page's lines.
-- **Evaluation:** it measures the text read against a ground truth, by its character and word error rates.
+- **Evaluation:** it measures the text read against a ground truth, by its character and word error rates, beside
+  other systems, such as BLLA and CATMuS Medieval run by Kraken 7.2, which it installs in Python the first time.
 - **Fine-tuning:** it trains a recognition model further on transcribed pages.
 
 It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text Kraken gives.

@@ -1,7 +1,6 @@
 # Tesseract through Seshat: the Latin model of tessdata_best (lat, 9.7 MB), downloaded the first time, and Tesseract's
 # layout analysis, on tesseract_print.png, two lines of the title page of Newton's Principia set in Latin Modern by
 # XeLaTeX and drawn in grey at 200 dots per inch by pdftocairo.
-using Tesseract_jll
 
 @testset "Tesseract: its Latin model and its layout analysis on two printed lines" begin
 	model = load_tesseract("lat")

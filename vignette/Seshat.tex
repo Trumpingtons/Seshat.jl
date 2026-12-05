@@ -812,6 +812,23 @@ Write it as valid JSON in UTF-8, with the characters as they should appear (no `
 \end{lstlisting}
 }
 
+\nmsection{Several systems side by side}
+A reading is a name with the lines read on each page, under the name of the page's image without its extension
+(\fn{page\_stem}): \fn{page\_readings} gives one from pages or their ALTO or PAGE files, and \fn{model\_readings} from
+a recognition model reading the lines of the pages given, those of a ground truth, say. \fn{system\_rates} measures each
+reading against the ground truth, over the pages it shares with it, \fn{show\_rates} prints the rows, and
+\fn{write\_systems} writes them for Pollis's Transcription panel. \fn{by\_line} gives a reading line by line, as the
+vision-language models' are, and \fn{system\_rates} measures those over a sample of lines. \fn{kraken\_pages} runs Kraken 7.2 itself, in Python (\nmcite{kiessling2019}{Kiessling, 2019}): BLLA finds the lines of
+each page and CATMuS Medieval 1.6.2 reads them, from the same files Seshat.jl reads, writing ALTO or PAGE files; and
+\fn{kraken\_readings} has CATMuS Medieval 1.6.2, run by Kraken, read the lines of a ground truth. CondaPkg installs
+Python 3.12, Kraken 7.2 and PyTorch the first time, about 1 to 2~GB.
+{\small\begin{verbatim}
+readings = ["Ported CATMuS Medieval 1.6.2 run by Seshat.jl" => model_readings(model, truth_pages),
+    "BLLA and CATMuS Medieval 1.6.2, run by Kraken 7.2" => page_readings(kraken_pages(images, "kraken"))]
+show_rates(system_rates(readings, transcribed_pages("truth")))
+\end{verbatim}
+}
+
 \nmsection{Ground truth from a transcription}
 To train a model further, you need the text of each line of a page. Often a page has already been transcribed, in a
 printed edition or a typed text, but without its line breaks. \fn{align\_text} cuts such a transcription into the

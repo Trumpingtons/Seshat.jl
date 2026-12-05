@@ -14,11 +14,17 @@ the first `count` of an order drawn at random with `seed`, among the lines with 
 Writes beside them `lines.json`, the page (the name of its image without extension) and the line (from 1, in the
 order of the page) of each image, without its text; `instructions.txt`, the `instructions` every model receives; and
 `TASK.md`, the instructions and the list of the images, for a coding agent. Gives the lines written, each a
-NamedTuple `(file, page, line)`.
+NamedTuple `(file, page, line)`. With no pages, writes nothing, removes the `lines.json` of an earlier call, says so and
+gives no line.
 """
 function write_line_images(folder::AbstractString, pages::AbstractVector{Page}; instructions::AbstractString,
 		count::Integer = 20, seed::Integer = 1, margin::Integer = 8)
 	isempty(strip(instructions)) && throw(ArgumentError("Give the instructions every model receives."))
+	if isempty(pages)
+		rm(joinpath(folder, "lines.json"); force = true)
+		println("Left out: no page of the ground truth gives its lines, which need ALTO or PAGE files.")
+		return NamedTuple{(:file, :page, :line), Tuple{String, String, Int}}[]
+	end
 	candidates = [(p, l) for (p, page) in enumerate(pages) for (l, line) in enumerate(page.lines)
 		if line.boundary !== nothing && length(line.boundary) >= 3 && !isempty(strip(line.text)) && isfile(page.image)]
 	isempty(candidates) && throw(ArgumentError("The pages have no line with an outline and a text."))
@@ -72,6 +78,7 @@ Writes the readings to `file` in `folder`, in the form a coding agent writes `re
 so that the lines read are kept when a request fails; gives them as [`line_readings`](@ref) does.
 """
 function vision_read(url::AbstractString, folder::AbstractString; file::AbstractString = "readings.local.json", max_tokens::Integer = 512)
+	line_image_count(folder)  # an error when there are none
 	instructions = strip(read(joinpath(folder, "instructions.txt"), String))
 	lines = JSON.parsefile(joinpath(folder, "lines.json"))["lines"]
 	readings = Dict{String, String}[]
@@ -114,4 +121,41 @@ function line_readings(folder::AbstractString, file::AbstractString = "readings.
 	lines = JSON.parsefile(joinpath(folder, "lines.json"))["lines"]
 	texts = Dict(String(entry["file"]) => String(something(entry["text"], "")) for entry in JSON.parsefile(path)["readings"])
 	return Dict((String(entry["page"]), Int(entry["line"])) => get(texts, entry["file"], "") for entry in lines)
+end
+
+"""
+	line_image_count(folder) -> Int
+
+The number of line images [`write_line_images`](@ref) wrote in `folder`, from its `lines.json`; an error when there are
+none, as a vision-language model then has nothing to read.
+"""
+function line_image_count(folder::AbstractString)
+	path = joinpath(folder, "lines.json")
+	count = isfile(path) ? length(JSON.parsefile(path)["lines"]) : 0
+	count == 0 && error("There are no line images in ", folder, ": write_line_images writes them from a ground truth in ALTO or PAGE files.")
+	count
+end
+
+"""
+	show_line_images(lines, folder)
+
+Prints the line images [`write_line_images`](@ref) wrote in `folder`, `lines`: how many, then each with its page and line.
+"""
+function show_line_images(lines, folder::AbstractString)
+	println(length(lines), " line images written in ", folder, ", with lines.json, instructions.txt and TASK.md")
+	for (file, page, line) in lines
+		println(file, "  ", page, ", line ", line)
+	end
+end
+
+"""
+	show_line_readings(readings, lines, truth; count = 5)
+
+Prints the first `count` line images of `lines` (as [`write_line_images`](@ref) gives them), each with its reading in
+`readings` and its text in `truth`, both under `(page, line)`.
+"""
+function show_line_readings(readings::AbstractDict, lines, truth::AbstractDict; count::Integer = 5)
+	for (file, page, line) in first(lines, count)
+		println(file, "\n  read:      ", get(readings, (page, line), ""), "\n  truth:     ", get(truth, (page, line), ""))
+	end
 end

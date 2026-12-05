@@ -21,7 +21,7 @@ end
 
 """
 	write_tex(path, pages, predictions; title = "", font = "Junicode", supplement = "", supplement_characters = "",
-		font_path = "", right_to_left = false)
+		font_path = "", fallback_font = "", right_to_left = false)
 
 Writes the text read on the pages of a document to the LaTeX file at `path`, for XeLaTeX or Tectonic: `pages`, the
 `Page`s read, and `predictions`, the lines read on each (`recognise`, and `ink_colours`). Each page is a section named
@@ -30,12 +30,16 @@ draws a letter with its mark as one glyph where it has one. A word in red ink is
 and a word struck through in red is struck through with a red line (`\\redstrike`, with the package ulem). The text is
 set in `font`, a font's name or the name of its file in `font_path`; the characters of `supplement_characters` are set
 in `supplement`, a font that has the characters `font` lacks, as Pollis Medieval Supplement has those of CATMuS
-Medieval that Junicode lacks. With `right_to_left`, each line is set from the right (XeTeX's `\\beginR`). The document
+Medieval that Junicode lacks. With `fallback_font`, a font's name, when `font_path` does not hold the file `font`, the
+text is set in `fallback_font` instead, found among the fonts installed, without the supplement. With `right_to_left`, each line is set from the right (XeTeX's `\\beginR`). The document
 starts with `title` when it is given.
 """
 function write_tex(path::AbstractString, pages::AbstractVector{Page}, predictions::AbstractVector{<:AbstractVector{Prediction}};
 		title::AbstractString = "", font::AbstractString = "Junicode", supplement::AbstractString = "", supplement_characters::AbstractString = "",
-		font_path::AbstractString = "", right_to_left::Bool = false)
+		font_path::AbstractString = "", fallback_font::AbstractString = "", right_to_left::Bool = false)
+	if !isempty(fallback_font) && !isfile(joinpath(font_path, font))
+		font, supplement, font_path = fallback_font, "", ""
+	end
 	length(pages) == length(predictions) || throw(ArgumentError("$(length(predictions)) lists of predictions for $(length(pages)) pages"))
 	option = isempty(font_path) ? "" : "[Path=$(rstrip(font_path, '/'))/]"
 	used = isempty(supplement) ? "" : supplement_characters

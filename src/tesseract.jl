@@ -2,8 +2,8 @@
 # accurate models, one for each language and one for each script, reads lines as a recognition model does
 # (TesseractRecogniser), and Tesseract's layout analysis, which finds the lines by rules, not by a network, finds them as
 # a segmentation model does (TesseractSegmenter). What can be read without Tesseract is here: the models, downloaded
-# once, and what their files say. Running them needs Tesseract itself, Tesseract_jll, which the extension
-# SeshatTesseractExt calls when it is loaded (`using Tesseract_jll`).
+# once, and what their files say. Tesseract itself, from Tesseract_jll, runs them through the module TesseractAPI
+# (tesseract_api.jl).
 
 # tessdata_best at the commit its files are downloaded from, so that a model is the same wherever it is downloaded
 const TESSDATA_BEST = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec"
@@ -14,7 +14,7 @@ const TESSDATA_BEST = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_
 A model of Tesseract that reads lines: the `languages` of its models, each a model of tessdata_best named as Tesseract
 names it (`"lat"`, `"deu_latf"`, `"script/Latin"`), read together when there are several, as `lat+eng`; the folder of
 their `.traineddata` files, `datapath`; and `page_segmentation`, Tesseract's page segmentation mode for a line, 7 (a
-single line of text) by default. Made by [`load_tesseract`](@ref); run by `recognise` once Tesseract_jll is loaded.
+single line of text) by default. Made by [`load_tesseract`](@ref); run by `recognise`.
 """
 struct TesseractRecogniser <: AbstractRecogniser
 	languages::Vector{String}
@@ -30,7 +30,7 @@ end
 	TesseractSegmenter()
 
 Tesseract's layout analysis, which finds the blocks and lines of a page by rules with parameters, from the tab-stops the
-page was set with, not by a network: run by `segment` once Tesseract_jll is loaded. Each line has its baseline, as
+page was set with, not by a network: run by `segment`. Each line has its baseline, as
 Tesseract finds it, and the box around it as its boundary; each block of text is a region.
 """
 struct TesseractSegmenter <: AbstractSegmenter end
@@ -155,14 +155,7 @@ function tesseract_specification(model::TesseractRecogniser)
 	end
 end
 
-"""Whether Tesseract_jll is loaded, which runs Tesseract's models and its layout analysis."""
-tesseract_loaded() = Base.get_extension(@__MODULE__, :SeshatTesseractExt) !== nothing
-
-function require_tesseract()
-	tesseract_loaded() || error("Tesseract runs with Tesseract_jll: add it to the environment and load it with `using Tesseract_jll`.")
-end
-
-# Run by the extension SeshatTesseractExt
+# Run by the module TesseractAPI, through the C API of libtesseract
 function tesseract_recognise end
 function tesseract_segment end
 
@@ -173,10 +166,9 @@ The text Tesseract reads on each of `lines` of `image`: each line cut out as the
 without one, around its baseline with a margin of a third of its length, at most 40 pixels, above it and a third of
 that below, as it lies on the page, not straightened, and read alone; its characters in the order Tesseract gives
 them, each with its confidence and, for `first` and `last`, the columns of the box it lies in. A line whose box is
-empty gives an empty prediction. Needs Tesseract_jll, loaded.
+empty gives an empty prediction.
 """
 function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; kwargs...)
-	require_tesseract()
 	tesseract_recognise(model, image, lines)
 end
 
@@ -185,9 +177,8 @@ end
 
 The lines and blocks of text Tesseract's layout analysis finds on the page `image`, in its reading order: each line
 with its baseline and its box as its boundary, of the kind `"default"`, and each block of text a region of its kind
-(`"text"`, `"heading"`, `"caption"`...). Needs Tesseract_jll, loaded.
+(`"text"`, `"heading"`, `"caption"`...).
 """
 function segment(model::TesseractSegmenter, image::Array{UInt8, 3}; path::AbstractString = "", kwargs...)
-	require_tesseract()
 	tesseract_segment(model, image; path)
 end
