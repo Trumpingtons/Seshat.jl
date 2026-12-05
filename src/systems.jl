@@ -202,7 +202,7 @@ function run_kraken(files, arguments)
 	command = kraken_command()
 	foreach(file -> rm(last(file); force = true), files)
 	inputs = reduce(vcat, [["-i", input, output] for (input, output) in files])
-	run(`$command $inputs $arguments`)
+	Base.run(`$command $inputs $arguments`)  # Base's: Seshat's own run is that of an LSTM layer
 	missing_files = [basename(input) for (input, output) in files if !isfile(output)]
 	isempty(missing_files) || println("Kraken ", KRAKEN_VERSION, " gave nothing for ", join(missing_files, ", "))
 	nothing

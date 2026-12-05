@@ -241,8 +241,11 @@ each with its name, shape and type.
 """
 function show_tensors(tensors)
 	println(length(tensors), " tensors, ", sum(t -> t.count, tensors; init = 0), " numbers")
+	# Each column as wide as its longest entry, and two spaces more
+	name_width = maximum(t -> textwidth(t.name), tensors; init = 0) + 2
+	shape_width = maximum(t -> textwidth(join(t.shape, " × ")), tensors; init = 0) + 2
 	for t in tensors
-		println(rpad(t.name, 34), rpad(join(t.shape, " × "), 18), t.dtype)
+		println(rpad(t.name, name_width), rpad(join(t.shape, " × "), shape_width), t.dtype)
 	end
 end
 
