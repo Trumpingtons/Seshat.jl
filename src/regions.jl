@@ -70,10 +70,12 @@ function overlay_union(a, b)
 	context = LibGEOS.get_context(a)
 	result = LibGEOS.GEOSUnionPrec_r(context, a, b, 0.0)
 	g = result == C_NULL ? LibGEOS.buffer(LibGEOS.GeometryCollection([a, b]), 0.0, 16) : LibGEOS.geomFromGEOS(result, context)
-	g isa Union{LibGEOS.Polygon, LibGEOS.MultiPolygon} && return g
+	# the rings of the overlay as GEOS 3.13 builds them; those of a buffer, not built by the overlay, as they are
+	turned(g) = result == C_NULL ? g : as_overlay_313(g)
+	g isa Union{LibGEOS.Polygon, LibGEOS.MultiPolygon} && return turned(g)
 	g isa LibGEOS.GeometryCollection || return LibGEOS.createEmptyPolygon(context)
 	parts = [p for p in geos_parts(g) if p isa LibGEOS.Polygon]
-	LibGEOS.MultiPolygon([geos_coordinates(p) for p in parts])
+	turned(LibGEOS.MultiPolygon([geos_coordinates(p) for p in parts]))
 end
 
 """

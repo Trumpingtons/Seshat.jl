@@ -47,8 +47,47 @@ function geos_polygon(points)
 	LibGEOS.Polygon([ring])
 end
 
-"""Shapely's `unary_union` of `geometries`: GEOS's union of the collection of them."""
-union_all(geometries) = LibGEOS.unaryUnion(LibGEOS.GeometryCollection(collect(geometries)))
+"""
+Whether the GEOS that LibGEOS loads builds the rings of an overlay from the first point of their first edge, as GEOS
+3.15 and later do. GEOS 3.13, the GEOS of Shapely 2.1 and so of Kraken, left that point out and added it at the end
+(`OverlayEdge::addCoordinates`), so that each ring of a union, an intersection or a difference came out turned by one
+vertex: p1 ... pn p0 p1, where GEOS 3.15 gives p0 p1 ... pn p0 (GEOS's GH-1412).
+"""
+const OVERLAY_RINGS_UNTURNED = Ref{Union{Nothing, Bool}}(nothing)
+
+function overlay_rings_unturned()
+	if OVERLAY_RINGS_UNTURNED[] === nothing
+		OVERLAY_RINGS_UNTURNED[] = VersionNumber(first(split(LibGEOS.GEOSversion(), '-'))) >= v"3.15"
+	end
+	OVERLAY_RINGS_UNTURNED[]::Bool
+end
+
+"""The closed ring `points` turned by one vertex as GEOS 3.13's overlay turns it: p0 p1 ... pn p0 becomes p1 ... pn p0 p1."""
+function turned_ring(points::AbstractVector)
+	n = length(points) - 1
+	n < 3 && return points
+	[points[2:n]; [points[1]]; [points[2]]]
+end
+
+"""
+The result `g` of a GEOS overlay as GEOS 3.13 gives it, each of its rings turned by one vertex (`turned_ring`), with
+GEOS 3.15 or later (`overlay_rings_unturned`); `g` itself with an earlier GEOS. The coordinates are kept as they are.
+"""
+function as_overlay_313(g)
+	(overlay_rings_unturned() && g isa Union{LibGEOS.Polygon, LibGEOS.MultiPolygon} && !LibGEOS.isEmpty(g)) || return g
+	g isa LibGEOS.Polygon && return LibGEOS.Polygon([turned_ring(r) for r in geos_coordinates(g)])
+	LibGEOS.MultiPolygon([[turned_ring(r) for r in geos_coordinates(p)] for p in geos_parts(g)])
+end
+
+"""
+Shapely's `unary_union` of `geometries`: GEOS's union of the collection of them. The union of two polygons or more is
+made by the overlay, its rings as GEOS 3.13 builds them (`as_overlay_313`); a single polygon comes back as it is.
+"""
+function union_all(geometries)
+	parts = collect(geometries)
+	g = LibGEOS.unaryUnion(LibGEOS.GeometryCollection(parts))
+	count(p -> p isa Union{LibGEOS.Polygon, LibGEOS.MultiPolygon}, parts) >= 2 ? as_overlay_313(g) : g
+end
 
 """Shapely's `offset_curve` of `line` by `distance` (left for positive, right for negative), with round joins of 16 segments."""
 function offset_curve(line, distance::Float64)
@@ -439,7 +478,7 @@ function extract_patch(env_up, env_bottom, baseline, offset_baseline, end_points
 		polygon = geos_polygon(vcat([end_points[2]], upper_points, [end_points[1]], bottom_points))
 	end
 	LibGEOS.isValid(polygon) || error("Invalid bounding polygon computed.")
-	outline = LibGEOS.boundary(LibGEOS.intersection(roi_polygon, polygon))
+	outline = LibGEOS.boundary(as_overlay_313(LibGEOS.intersection(roi_polygon, polygon)))
 	outline isa Union{LibGEOS.LineString, LibGEOS.LinearRing} || error("The outline is not a single ring.")
 	ints(outline)
 end

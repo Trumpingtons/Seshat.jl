@@ -7,7 +7,13 @@
 The image at `path` as bytes (bands, width, height): one band for a grey image, three (red, green, blue) for any other,
 whose alpha, if any, is dropped.
 """
-read_image(path::AbstractString) = image_bytes(FileIO.load(path))
+function read_image(path::AbstractString)
+	file = FileIO.query(path)
+	# JpegTurbo decodes a JPEG row by row: taken as it is decoded, (width, height), it is neither turned to (height, width)
+	# nor read back across its columns
+	file isa FileIO.File{FileIO.DataFormat{:JPEG}} && return image_bytes(PermutedDimsArray(FileIO.load(file; transpose = true), (2, 1)))
+	image_bytes(FileIO.load(file))
+end
 
 function image_bytes(img::AbstractMatrix{<:ColorTypes.Colorant})
 	height, width = size(img)

@@ -4,8 +4,19 @@
 # An image is an array of bytes (bands, width, height), pixel (x, y), counted from 0 as Pillow counts, at
 # [:, x + 1, y + 1]; it has one band (grey) or three (RGB).
 
-"""Pillow's `crop` of `image` to the box from (`x0`, `y0`) to (`x1`, `y1`), the end excluded, inside the image."""
-crop(image::Array{UInt8, 3}, x0::Int, y0::Int, x1::Int, y1::Int) = image[:, x0 + 1:x1, y0 + 1:y1]
+"""
+Pillow's `crop` of `image` to the box from (`x0`, `y0`) to (`x1`, `y1`), the end excluded, inside the image: each row of
+the box, its bands and columns one run of bytes, copied at once.
+"""
+function crop(image::Array{UInt8, 3}, x0::Int, y0::Int, x1::Int, y1::Int)
+	bands = size(image, 1)
+	out = Array{UInt8}(undef, bands, x1 - x0, y1 - y0)
+	run = bands * (x1 - x0)
+	for y in y0 + 1:y1
+		copyto!(out, (y - y0 - 1) * run + 1, image, LinearIndices(image)[1, x0 + 1, y], run)
+	end
+	out
+end
 
 """An edge of a polygon, as Draw.c's `Edge`."""
 struct Edge
@@ -111,58 +122,66 @@ function polygon_mask(points::AbstractVector{<:NTuple{2, Integer}}, width::Int, 
 	mask
 end
 
-"""Pillow's paste of `image` onto a black image through `mask`, which keeps the pixels inside the mask."""
-function apply_mask(image::Array{UInt8, 3}, mask::BitMatrix)
-	out = copy(image)
-	for y in axes(image, 3), x in axes(image, 2)
-		mask[x, y] || (out[:, x, y] .= 0x00)
-	end
-	out
-end
-
 """
-The value at (`xin`, `yin`) of band `band` of `image` by Pillow's bilinear filter (`bilinear_filter8` and
-`bilinear_filter32RGB`), `nothing` outside the image.
+Pillow's paste of `image` onto a black image through `mask`, which keeps the pixels inside the mask, done on `image`
+itself: the pixels outside the mask turned black.
 """
-@inline function bilinear(image::Array{UInt8, 3}, band::Int, xin::Float64, yin::Float64)
-	xsize, ysize = size(image, 2), size(image, 3)
-	(xin < 0 || xin >= xsize || yin < 0 || yin >= ysize) && return nothing
-	xin -= 0.5
-	yin -= 0.5
-	x = xin < 0 ? Int(floor(xin)) : unsafe_trunc(Int, xin)
-	y = yin < 0 ? Int(floor(yin)) : unsafe_trunc(Int, yin)
-	dx, dy = xin - x, yin - y
-	xclip(v) = v < 0 ? 0 : v < xsize ? v : xsize - 1
-	yclip(v) = v < 0 ? 0 : v < ysize ? v : ysize - 1
-	x0, x1 = xclip(x) + 1, xclip(x + 1) + 1
-	row = yclip(y) + 1
-	a, b = Float64(image[band, x0, row]), Float64(image[band, x1, row])
-	# a + (b - a) * d with one rounding, as the C of Pillow's wheels for Apple silicon fuses it (an FMA)
-	v1 = fma(b - a, dx, a)
-	if 0 <= y + 1 < ysize
-		a, b = Float64(image[band, x0, y + 2]), Float64(image[band, x1, y + 2])
-		v2 = fma(b - a, dx, a)
-	else
-		v2 = v1
+function apply_mask!(image::Array{UInt8, 3}, mask::BitMatrix)
+	size(mask) == (size(image, 2), size(image, 3)) || throw(DimensionMismatch("a mask of $(size(mask)) for an image of $(size(image)[2:3])"))
+	@inbounds for y in axes(image, 3), x in axes(image, 2)
+		if !mask[x, y]
+			for band in axes(image, 1)
+				image[band, x, y] = 0x00
+			end
+		end
 	end
-	fma(v2 - v1, dy, v1)
+	image
 end
 
 """
 The pixels of `out` in the box from (`x0`, `y0`) to (`x1`, `y1`) of the output, each read from `image` at the point
-`map(x + 0.5, y + 0.5)` (x and y counted from the box's corner) by the bilinear filter, as Pillow's
-`ImagingGenericTransform`; a pixel whose point falls outside `image` is set to 0.
+`map(x + 0.5, y + 0.5)` (x and y counted from the box's corner) by Pillow's bilinear filter (`bilinear_filter8` and
+`bilinear_filter32RGB`), as Pillow's `ImagingGenericTransform`; a pixel whose point falls outside `image` is set to 0.
+The point, its four neighbours and their weights are found once for the bands of a pixel.
 """
 function generic_transform!(out::Array{UInt8, 3}, image::Array{UInt8, 3}, box::NTuple{4, Int}, map::F) where {F}
+	size(image, 1) == 3 ? transform_bands!(out, image, box, map, Val(3)) : transform_bands!(out, image, box, map, Val(size(image, 1)))
+end
+
+function transform_bands!(out::Array{UInt8, 3}, image::Array{UInt8, 3}, box::NTuple{4, Int}, map::F, ::Val{B}) where {F, B}
+	size(out, 1) == size(image, 1) == B || throw(DimensionMismatch("$(size(out, 1)) bands written from $(size(image, 1))"))
 	x0, y0 = max(box[1], 0), max(box[2], 0)
 	x1, y1 = min(box[3], size(out, 2)), min(box[4], size(out, 3))
-	for y in y0:y1 - 1, x in x0:x1 - 1
+	xsize, ysize = size(image, 2), size(image, 3)
+	@inbounds for y in y0:y1 - 1, x in x0:x1 - 1
 		# Pillow counts from the box's corner after clipping it to the output
 		xin, yin = map(x - x0 + 0.5, y - y0 + 0.5)
-		for band in axes(image, 1)
-			v = bilinear(image, band, xin, yin)
+		if xin < 0 || xin >= xsize || yin < 0 || yin >= ysize
+			for band in 1:B
+				out[band, x + 1, y + 1] = 0x00
+			end
+			continue
+		end
+		xin -= 0.5
+		yin -= 0.5
+		xi = xin < 0 ? Int(floor(xin)) : unsafe_trunc(Int, xin)
+		yi = yin < 0 ? Int(floor(yin)) : unsafe_trunc(Int, yin)
+		dx, dy = xin - xi, yin - yi
+		left, right = clamp(xi, 0, xsize - 1) + 1, clamp(xi + 1, 0, xsize - 1) + 1
+		row = clamp(yi, 0, ysize - 1) + 1
+		below = 0 <= yi + 1 < ysize
+		for band in 1:B
+			a, b = Float64(image[band, left, row]), Float64(image[band, right, row])
+			# a + (b - a) * d with one rounding, as the C of Pillow's wheels for Apple silicon fuses it (an FMA)
+			v1 = fma(b - a, dx, a)
+			if below
+				a, b = Float64(image[band, left, yi + 2]), Float64(image[band, right, yi + 2])
+				v2 = fma(b - a, dx, a)
+			else
+				v2 = v1
+			end
 			# Pillow casts the double to an unsigned byte, which truncates
-			out[band, x + 1, y + 1] = v === nothing ? 0x00 : unsafe_trunc(UInt8, v)
+			out[band, x + 1, y + 1] = unsafe_trunc(UInt8, fma(v2 - v1, dy, v1))
 		end
 	end
 	out
@@ -173,7 +192,8 @@ Pillow's `transform` of `image` to an image of `width` by `height` by the affine
 map is fused as Pillow's `affine_transform` is compiled for Apple silicon: `fma(a0, x, a1 * y) + a2`.
 """
 function affine(image::Array{UInt8, 3}, width::Int, height::Int, a::NTuple{6, Float64})
-	out = zeros(UInt8, size(image, 1), width, height)
+	# every pixel of the output is written, as the box is the whole image
+	out = Array{UInt8}(undef, size(image, 1), width, height)
 	generic_transform!(out, image, (0, 0, width, height), (x, y) -> (fma(a[1], x, a[2] * y) + a[3], fma(a[4], x, a[5] * y) + a[6]))
 end
 
@@ -197,13 +217,38 @@ function mesh_transform(image::Array{UInt8, 3}, width::Int, height::Int, mesh)
 	out
 end
 
-"""Pillow's `getbbox`: the box (x0, y0, x1, y1) of the pixels with a band not 0, `nothing` when there is none."""
+"""
+Pillow's `getbbox`: the box (x0, y0, x1, y1) of the pixels with a band not 0, `nothing` when there is none. Each row,
+its bands and columns one run of bytes, is read from each end up to its first byte not 0, so that only the black
+around the line is read through.
+"""
 function bounding_box(image::Array{UInt8, 3})
-	nonzero = dropdims(any(!iszero, image; dims = 1); dims = 1)
-	columns = findall(vec(any(nonzero; dims = 2)))
-	rows = findall(vec(any(nonzero; dims = 1)))
-	isempty(rows) && return nothing
-	(first(columns) - 1, first(rows) - 1, last(columns), last(rows))
+	bands, width = size(image, 1), size(image, 2)
+	run = bands * width
+	xmin, ymin, xmax, ymax = typemax(Int), typemax(Int), 0, 0
+	@inbounds for y in axes(image, 3)
+		start = (y - 1) * run
+		first_lit = 0
+		for i in 1:run
+			if image[start + i] != 0x00
+				first_lit = i
+				break
+			end
+		end
+		first_lit == 0 && continue
+		last_lit = first_lit
+		for i in run:-1:first_lit + 1
+			if image[start + i] != 0x00
+				last_lit = i
+				break
+			end
+		end
+		xmin = min(xmin, (first_lit - 1) ÷ bands + 1)
+		xmax = max(xmax, (last_lit - 1) ÷ bands + 1)
+		ymin == typemax(Int) && (ymin = y)
+		ymax = y
+	end
+	ymin == typemax(Int) ? nothing : (xmin - 1, ymin - 1, xmax, ymax)
 end
 
 """Pillow's `convert("L")`: the grey of each pixel (width, height), ITU-R 601-2 in fixed point for an RGB image."""

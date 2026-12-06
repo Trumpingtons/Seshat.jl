@@ -32,7 +32,7 @@ function cut_line(image::Array{UInt8, 3}, baseline::AbstractVector, boundary::Ab
 		norm = sqrt(dx * dx + dy * dy)
 		angle = atan(dy / norm, dx / norm)
 		offset = [(trunc(Int, p[1] - c_min), trunc(Int, p[2] - r_min)) for p in pl]
-		patch = apply_mask(patch, polygon_mask(offset, size(patch, 2), size(patch, 3)))
+		patch = apply_mask!(patch, polygon_mask(offset, size(patch, 2), size(patch, 3)))
 		out = rotate(patch, angle)
 	else
 		out = warp(patch, pl, bl, c_min, r_min)
@@ -123,7 +123,8 @@ end
 """
 The line warped piecewise along its baseline `bl` (points of the page) so that the baseline becomes straight, as the
 slow path of Kraken's `extract_polygons`: the boundary `pl` is subdivided, its points placed on the straightened
-baseline, and the patch (cropped at `c_min`, `r_min`) mapped by Pillow's mesh transform.
+baseline, and the patch (cropped at `c_min`, `r_min`) mapped by Pillow's mesh transform. The patch is turned black
+outside the line in place.
 """
 function warp(patch::Array{UInt8, 3}, pl::Vector{NTuple{2, Float64}}, bl::Vector{NTuple{2, Float64}}, c_min::Int, r_min::Int)
 	length(pl) > 50 && (pl = approximate_polygon(pl, 2.0))
@@ -147,7 +148,7 @@ function warp(patch::Array{UInt8, 3}, pl::Vector{NTuple{2, Float64}}, bl::Vector
 	offset_polygon = [(trunc(Int, p[1] - c_min), trunc(Int, p[2] - r_min)) for p in full]
 	offset_baseline = [p .- (c_min, r_min) for p in bl]
 	offset_start = bl_dst[1] .- (c_dst_min, r_dst_min)
-	patch = apply_mask(patch, polygon_mask(offset_polygon, size(patch, 2), size(patch, 3)))
+	patch = apply_mask!(patch, polygon_mask(offset_polygon, size(patch, 2), size(patch, 3)))
 	source, target = warping_envelope(offset_baseline, offset_start, (out_rows, out_cols))
 	mesh = [((target[i]..., target[i + 3]...), (source[i]..., source[i + 1]..., source[i + 3]..., source[i + 2]...))
 		for i in 1:2:length(source) - 3]

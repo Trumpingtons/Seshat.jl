@@ -38,14 +38,35 @@ lightness(r, g, b) = (299r + 587g + 114b) / 1000
 	paper_colour(cut) -> NTuple{3, Float64}
 
 The colour of the paper of the line image `cut` (3, width, height): the median of each band over its pixels that are
-not black, as `cut_line` makes the pixels outside the line's outline.
+not black, as `cut_line` makes the pixels outside the line's outline; each median taken from the counts of the band's
+256 values, without sorting the pixels.
 """
 function paper_colour(cut::Array{UInt8, 3})
-	inside = [(Int(cut[1, x, y]), Int(cut[2, x, y]), Int(cut[3, x, y])) for x in axes(cut, 2), y in axes(cut, 3)
-		if cut[1, x, y] | cut[2, x, y] | cut[3, x, y] != 0x00]
-	isempty(inside) && return (255.0, 255.0, 255.0)
-	middle(values) = (sorted = sort(values); n = length(sorted); isodd(n) ? Float64(sorted[(n + 1) ÷ 2]) : (sorted[n ÷ 2] + sorted[n ÷ 2 + 1]) / 2)
-	(middle(first.(inside)), middle(getindex.(inside, 2)), middle(last.(inside)))
+	counts = zeros(Int, 256, 3)
+	n = 0
+	@inbounds for y in axes(cut, 3), x in axes(cut, 2)
+		r, g, b = cut[1, x, y], cut[2, x, y], cut[3, x, y]
+		r | g | b == 0x00 && continue
+		counts[Int(r) + 1, 1] += 1
+		counts[Int(g) + 1, 2] += 1
+		counts[Int(b) + 1, 3] += 1
+		n += 1
+	end
+	n == 0 && return (255.0, 255.0, 255.0)
+	(band_median(counts, 1, n), band_median(counts, 2, n), band_median(counts, 3, n))
+end
+
+"""The median of the `n` values of band `band` that `counts` counts, value by value from 0 to 255."""
+function band_median(counts::Matrix{Int}, band::Int, n::Int)
+	function kth(k)
+		seen = 0
+		for v in 1:256
+			seen += counts[v, band]
+			seen >= k && return v - 1
+		end
+		255
+	end
+	isodd(n) ? Float64(kth((n + 1) ÷ 2)) : (kth(n ÷ 2) + kth(n ÷ 2 + 1)) / 2
 end
 
 """
