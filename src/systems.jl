@@ -196,13 +196,18 @@ end
 
 """
 Kraken on `files`, each file it reads => the file it writes, with `arguments`, in place of the files it wrote before,
-by the `kraken` program of [`kraken_command`](@ref); a file it gives nothing for is printed.
+by the `kraken` program of [`kraken_command`](@ref), with a pool of `threads` threads (its option `--threads`, whose own
+default is 1); a file it gives nothing for is printed. Prints the threads of Kraken and those of Julia, which Seshat's
+own functions use, so that their times can be compared.
 """
-function run_kraken(files, arguments)
+function run_kraken(files, arguments; threads::Integer = Threads.nthreads())
+	threads >= 1 || throw(ArgumentError("threads is at least 1, not $(threads)."))
 	command = kraken_command()
 	foreach(file -> rm(last(file); force = true), files)
 	inputs = reduce(vcat, [["-i", input, output] for (input, output) in files])
-	Base.run(`$command $inputs $arguments`)  # Base's: Seshat's own run is that of an LSTM layer
+	println("Kraken ", KRAKEN_VERSION, " on ", threads, threads == 1 ? " thread" : " threads", "; Julia on ",
+		Threads.nthreads(), Threads.nthreads() == 1 ? " thread" : " threads", " (BLAS on ", LinearAlgebra.BLAS.get_num_threads(), ")")
+	Base.run(`$command --threads $threads $inputs $arguments`)  # Base's: Seshat's own run is that of an LSTM layer
 	missing_files = [basename(input) for (input, output) in files if !isfile(output)]
 	isempty(missing_files) || println("Kraken ", KRAKEN_VERSION, " gave nothing for ", join(missing_files, ", "))
 	nothing
@@ -216,7 +221,8 @@ function kraken_format_option(format)
 end
 
 """
-	kraken_pages(images, folder; format = :alto, text_direction = "horizontal-lr", base_direction = nothing) -> Vector{Page}
+	kraken_pages(images, folder; format = :alto, text_direction = "horizontal-lr", base_direction = nothing,
+		threads = Threads.nthreads()) -> Vector{Page}
 
 BLLA and CATMuS Medieval 1.6.2, run by Kraken 7.2 (Kiessling, 2019) in Python, on the page images `images`: BLLA,
 Kraken's default segmentation model, finds the lines of each page and CATMuS Medieval 1.6.2 reads them, from the files `model_path(:default_segmentation)` and
@@ -224,30 +230,33 @@ Kraken's default segmentation model, finds the lines of each page and CATMuS Med
 `:page`) into `folder`, named after the image as `f228v.kraken.alto.xml`, in place of an earlier one, and gives the pages
 read from them; an image Kraken gives nothing for is printed and left out. `text_direction` is that of the lines
 (`"horizontal-lr"`...), and `base_direction` that of the characters, `:L`, `:R` or `nothing` for that of each line's first
-strong character. Kraken runs in a Python environment of the user's own ([`kraken_command`](@ref)).
+strong character. Kraken runs in a Python environment of the user's own ([`kraken_command`](@ref)), on `threads`
+threads, by default as many as Julia has, so that its times compare with those of Seshat's own functions.
 """
 function kraken_pages(images, folder::AbstractString; format = :alto, text_direction::AbstractString = "horizontal-lr",
-		base_direction::Union{Nothing, Symbol} = nothing)
+		base_direction::Union{Nothing, Symbol} = nothing, threads::Integer = Threads.nthreads())
 	option = kraken_format_option(format)
 	mkpath(folder)
 	files = [abspath(image) => joinpath(folder, page_stem(image) * ".kraken.$(Symbol(format)).xml") for image in images]
 	run_kraken(files, [option, "-d", "cpu", "--no-subline-segmentation", "segment", "-bl", "-i", model_path(:default_segmentation),
-		"-d", text_direction, "ocr", "-m", model_path(:catmus_medieval), "--base-dir", string(something(base_direction, :auto))])
+		"-d", text_direction, "ocr", "-m", model_path(:catmus_medieval), "--base-dir", string(something(base_direction, :auto))]; threads)
 	[read_page(output) for (_, output) in files if isfile(output)]
 end
 
 """
-	kraken_readings(files, folder; format = :alto, base_direction = nothing, stems = nothing) -> Dict{String, Vector{String}}
+	kraken_readings(files, folder; format = :alto, base_direction = nothing, stems = nothing,
+		threads = Threads.nthreads()) -> Dict{String, Vector{String}}
 
 CATMuS Medieval 1.6.2, run by Kraken 7.2 (Kiessling, 2019) in Python, reads the lines of the ALTO or PAGE files
 `files`, a ground truth, say, rather than lines a segmentation model finds: each file is copied into `folder` with the full path of its page image,
 by which Kraken finds the image, and Kraken writes beside it an ALTO or PAGE file (`format`) named as
 `f228v.kraken-benchmark.alto.xml`. Gives the text read on each line of each page, in the order of the lines of its file,
 under the name of its page; a line Kraken gives nothing for is `""`. Only pages whose image is there and that have lines
-are read, and, with `stems`, only those whose names are in it. Kraken runs as for [`kraken_pages`](@ref).
+are read, and, with `stems`, only those whose names are in it. Kraken runs as for [`kraken_pages`](@ref), on `threads`
+threads.
 """
 function kraken_readings(files, folder::AbstractString; format = :alto, base_direction::Union{Nothing, Symbol} = nothing,
-		stems = nothing)
+		stems = nothing, threads::Integer = Threads.nthreads())
 	option = kraken_format_option(format)
 	mkpath(folder)
 	benchmark = [(file, page) for (file, page) in zip(files, read_page.(files))
@@ -261,7 +270,7 @@ function kraken_readings(files, folder::AbstractString; format = :alto, base_dir
 	end
 	isempty(copies) && return Dict{String, Vector{String}}()
 	run_kraken(copies, ["-f", "xml", option, "-d", "cpu", "--no-subline-segmentation", "ocr", "-m", model_path(:catmus_medieval),
-		"--base-dir", string(something(base_direction, :auto))])
+		"--base-dir", string(something(base_direction, :auto))]; threads)
 	# Kraken keeps the ids of the lines: the reading of each line, in the order of the file read
 	readings = Dict{String, Vector{String}}()
 	for ((_, page), (_, output)) in zip(benchmark, copies)
