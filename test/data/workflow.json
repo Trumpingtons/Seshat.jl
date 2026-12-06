@@ -2,7 +2,7 @@
  "allocation_limits": {
   "Step 1: Document": 460000,
   "Step 2: Segmentation": 1150000,
-  "Step 3: Recognition": 4500000,
+  "Step 3: Recognition": 6000000,
   "Step 4: Comparison with the benchmark": 720000
  },
  "lines_found": {
@@ -16,10 +16,10 @@
  },
  "rates": [
   {
-   "cer": 0.03769420154512267,
+   "cer": 0.03777909839544953,
    "count": 6,
    "name": "Segmentation and recognition",
-   "wer": 0.19810326659641728
+   "wer": 0.1975763962065332
   },
   {
    "cer": 0.021478903132693777,
@@ -94,7 +94,7 @@
    "⁊ tantum regem nõ decet habere paruũ lumen. ideo",
    "dicitur Genesis s. fecit deus duo magna luminaria ⁊c.",
    "ut ait bt̃us gregoriꝰ quoꝵ doctrina fulget ecclesia ut",
-   "sol ⁊ luna e qmͣ ardenter ⁊ studiose bt̃us petirꝰ illumi"
+   "sol ⁊ luna O qmͣ ardenter ⁊ studiose bt̃us petirꝰ illumi"
   ],
   "UBL_Ms758_229r": [
    "nabat predicando qui multa milia uerbo suo in",
@@ -123,7 +123,7 @@
    "peccat᷑ contra patris oĩpotenciam. si autem peccat",
    "per ignoranciam. pectat contra filii sapientiam. si",
    "Uero peccat ꝑ maliciam. peccat contra sp̃t sancti cle",
-   "menciam. Oppositoꝵ enĩ opposite sunt raciones in",
+   "menciam. Oppositoꝵ enĩ opposite sunt raciones un",
    "de cum fragilitas potẽcie siue omnipotencie. igno",
    "rancia sapiencie. malicia clem̃cie opponantur. me",
    "rito hiis tribus modis peccatur cõtra tres ꝑsonaꝵ",
@@ -139,7 +139,7 @@
    "Q que dei sunt quomodo p laceat deo mente ⁊corpe.",
    "Micit apostolus. Cuius opĩonis exemplar formale fuit",
    "margareta uirgo Corpore quidem tenera s fide magna et",
-   "inter illustres diuersaꝵ ꝓuinciaꝵ uirgines meritis ⁊ uirtut",
+   "inter illustres diuersaꝵ ꝓuinciaꝵ uirgines iueritis ⁊ uirtut",
    "hus cõputata. cuius hodie diem anniuersarium ecclesia sõs",
    "lempnizat. quia cõstat eam subãnis puericie sacrilegis ydo",
    "loꝵ cultibꝰ cõtradixisse / ⁊ celesti sponso uotum uirgĩtatis mẽ",
@@ -154,7 +154,7 @@
    "Primo quidem margaretha gloriabatur in legibus domi",
    "moꝵni",
    "cõuersione Scdo incestimõiis dñi ꝑ annoꝵ supple",
-   "cionẽ Tercio in iusticus dñi ꝑ internoꝵ cõfirmationẽ Qr",
+   "cionẽ Tercio in iusticus dñi ꝑ internoꝵ cõfirmationẽ Qrͣ",
    "to inp̃ceptis dñi ꝑoculoꝵ illuminacionẽ Qͥnto intimore do",
    "mini ꝑdiuinoꝵ p̃regustacionẽ Sexto in iudiciis dñi ꝑ et̾noꝵ",
    "fruicionẽ. ¶De pͥmo dicit p̃s. lex dñi in matulata cõnuer",
@@ -194,7 +194,7 @@
    "cipulauit insinuauit dicens Ioh̃is xx.iii. uos testimoi ũm",
    "phibebitis de me quia ab inicio fidei mecum estis Tercio gła",
    "batur hec uirgo ĩ iusticiis dñi ꝑ internoꝵ cõfirnacionem.",
-   "unde p̃s. Iustide doi recte lecificantes corda Eꝓpħa micheas",
+   "unde p̃s. Iustide dõi recte lecificantes corda Eꝓpħa micheas",
    ".III. Indicabo tibi homo quid sit bonũ. facere iudiciũ ⁊ iusticiã",
    "timo",
    "⁊ sollicitũ ambulare cũ deo tus Et paulꝰ. Iustus exfide uiuit.",
@@ -223,7 +223,7 @@
    "⁊",
    "ꝑ medium signo crucis discidit ⁊ de uentre eius illesa ꝓ",
    "diit Quarto głabatur inp̃ceptis dõi ꝑ oculoꝵ illũiacionẽ.",
-   "uñ ñs ioreceptũ dñi lucidũ illuminans oculos Unde dñs in",
+   "uñ ñs ioreceptũ dñi lucidũ illuminans᷑ oculos Unde dñs in",
    "lege dicit Exodi .u. Audi israhel p̃cepta dñi ⁊ ea in corde tuo",
    "quasi in libro scribe ⁊ dabo tibi terram fluentem mel ⁊ lac.",
    "Hanc quidem gloriam habuit hec uirgo ip̃os tortores suod̃",
@@ -292,11 +292,11 @@
    "er gotes sum ist in dise werlt quinen infierIay",
    "weise . sein erste chunfte ist wunderleich. di leit an",
    "unser menschait uorainũge. di ander klegeleich. nachsei",
-   "ner marter leidunge. di dricte begeerseich . nach unser",
+   "ner marter leidunge. di dricte begeerseich. nach unser",
    "sel trostunge di fierde wirt uroleich . nach der werlt uor",
    "wandelunge. ¶An dem ersten ist er quinen uon dem auf",
    "gank der sumie. durch di pforten der dimu̾tichait. Andem",
-   "andern ist er qumen uon der suie undergaik. durch",
+   "andern ist er qumen uon der sumie undergaik. durch",
    "di pforten der tothleichkait. An dem dricten ist er qumen",
    "uon dem mictage durch di pforten der selichait. Andem"
   ]

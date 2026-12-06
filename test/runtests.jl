@@ -175,7 +175,9 @@ end
 		lines, texts = drawn_lines(model, read_image(joinpath(DATA, FIXTURES["page"])))
 		case = FIXTURES["gradient"]
 		loss, difference = against_pytorch(model, lines, texts, NoAutoDiff())
-		@test (ctc_loss(model, lines, texts), [Seshat.encode(model, t) for t in texts]) == (loss, [Int.(l) for l in case["labels"]])
+		# the loss alone and the loss of the gradient's pass: the same to the last digits, which oneMKL rounds apart
+		@test isapprox(ctc_loss(model, lines, texts), loss; rtol = 1e-6)
+		@test [Seshat.encode(model, t) for t in texts] == [Int.(l) for l in case["labels"]]
 		@test isapprox(loss, case["loss"]; rtol = 1e-5) && difference < 1e-4
 	end
 

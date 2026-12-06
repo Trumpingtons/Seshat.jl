@@ -1,9 +1,9 @@
 # The workflow of Steps 1 to 4 on the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, run when
 # SESHAT_WORKFLOW=true, as on GitHub, on each system and matrix library (SESHAT_BLAS=MKL loads oneMKL): the lines found and
 # the text read on each, against those of data/workflow.json, which Seshat found and read on an Apple M4 with OpenBLAS
-# and Accelerate alike; the error rates; then each step again on one page, compiled, its time, memory and allocations
-# printed, its allocations within a limit a little above those of data/workflow.json, so that a change that allocates
-# again in a loop fails here.
+# and Accelerate alike, as Kraken 7.2 finds and reads them; the error rates; then each step again on one page, compiled,
+# its time, memory and allocations printed, its allocations within a limit a little above those GitHub's runners count
+# (with bounds checked, as Pkg.test checks them), so that a change that allocates again in a loop fails here.
 
 using LinearAlgebra
 if get(ENV, "SESHAT_BLAS", "") == "MKL"
