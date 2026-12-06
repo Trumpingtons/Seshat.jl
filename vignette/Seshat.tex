@@ -1226,6 +1226,32 @@ holds the start of Python, the loading of both models and the writing of the ALT
 lines somewhat faster. Both read the six pages of the benchmark with the same mistakes: a character error rate of 3.8\%
 and a word error rate of 19.8\%.
 
+\nmsub{PP-OCRv6 [Medium], run by Kraken}
+PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
+Kraken 7.3, has a network of convolutions and attention that Seshat has no port of; Kraken 7.2 runs it, through
+\fn{kraken\_pages} and \fn{kraken\_readings} with \texttt{model = :ppocr\_medium}. On the same seven pages, the same day,
+on one thread, it read the lines BLLA finds and the lines of the benchmark:
+\begin{valuetable}{@{}P{22mm} L P{12mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm}@{}}
+Lines & Model & Engine & Segmentation and recognition & Recognition & CER & WER \\ \midrule
+Found by BLLA & CATMuS Medieval 1.6.2 & Seshat & 8 min 11 s & 3 min 34 s & 3.8\% & 19.8\% \\
+Found by BLLA & CATMuS Medieval 1.6.2 & Kraken & 4 min 43 s & 2 min 14 s & 3.8\% & 19.8\% \\
+Found by BLLA & PP-OCRv6 [Medium] & Kraken & 7 min 36 s & 5 min 39 s & 5.2\% & 28.3\% \\ \midrule
+The benchmark's & CATMuS Medieval 1.6.2 & Seshat & 3 min 2 s & 3 min 2 s & 2.1\% & 13.2\% \\
+The benchmark's & CATMuS Medieval 1.6.2 & Kraken & 2 min 5 s & 1 min 50 s & 2.1\% & 13.2\% \\
+The benchmark's & PP-OCRv6 [Medium] & Kraken & 5 min 19 s & 5 min 5 s & 4.5\% & 26.7\% \\
+\end{valuetable}
+On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2.7 (4 min 37 s) and 3.8 (3 min 34 s) of
+Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition only, Step 4.3 for
+Seshat. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
+the times of its progress bars.
+The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error
+rates over the six pages of the benchmark. CATMuS Medieval reads the same text whichever engine runs it. On the lines
+BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 1.6 times slower than
+CATMuS Medieval run by Seshat, with 1.4 times as many mistakes; on the benchmark's lines, 2.8 times slower than
+CATMuS Medieval run by Kraken and 1.7 times slower than run by Seshat, with twice as many mistakes. It writes the
+abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as \emph{Sntut} for
+\emph{Sicut} and \emph{uerla} for \emph{uerba}.
+
 \nmsub{Where the time may go}
 The code points to two places, which a profile has to confirm:
 \begin{itemize}
@@ -1426,6 +1452,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
+\nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
