@@ -75,5 +75,6 @@ function write_tex(path::AbstractString, pages::AbstractVector{Page}, prediction
 	end
 	println(io, "\\end{document}")
 	write(path, take!(io))
+	println("Written: ", path)
 	path
 end

@@ -51,7 +51,8 @@ end
 """
 	write_description(path, description)
 
-Writes the description of a document, a dictionary, to `path`: as TOML when `path` ends `.toml`, else as JSON.
+Writes the description of a document, a dictionary, to `path`: as TOML when `path` ends `.toml`, else as JSON. Prints
+the path.
 """
 function write_description(path::AbstractString, description::AbstractDict)
 	if endswith(lowercase(path), ".toml")
@@ -59,6 +60,7 @@ function write_description(path::AbstractString, description::AbstractDict)
 	else
 		write(path, JSON.json(description))
 	end
+	println("Written: ", path)
 	path
 end
 
@@ -73,16 +75,21 @@ function transcription_format(path::AbstractString)
 	join(unique(format.(page_files(path; extensions = (".xml", ".txt")))), ", ")
 end
 
+"""The time a page took, as the REPL prints it: 4.2 s, or 1 min 5 s from a minute."""
+page_time(seconds::Real) = seconds < 60 ? string(round(seconds; digits = 1), " s") : duration_text(seconds)
+
 """
 	segment_pages(segmenter, files, images = files; text_direction = "horizontal-lr") -> Vector{Segmentation}
 
 The lines `segmenter` finds on each page: on `images`, the page images it reads (each of `files` turned over, say), each
-segmentation naming its image by its path from the folder of its page in `files`. Prints the number of lines of each.
+segmentation naming its image by its path from the folder of its page in `files`. Prints the number of lines of each
+and the time it took.
 """
 function segment_pages(segmenter, files, images = files; text_direction::AbstractString = "horizontal-lr")
 	map(files, images) do file, image
+		started = time()
 		segmentation = segment(segmenter, read_image(image); path = relpath(image, dirname(file)), text_direction)
-		println(length(segmentation.lines), " lines found on ", basename(file))
+		println(length(segmentation.lines), " lines found on ", basename(file), " in ", page_time(time() - started))
 		segmentation
 	end
 end
@@ -91,7 +98,7 @@ end
 	write_lines(files, segmentations; format = :alto) -> Vector{String}
 
 Writes the lines of each page found by [`segment_pages`](@ref) beside its image in `files`, in ALTO (`format = :alto`)
-or PAGE XML (`:page`), as `f228v.alto.xml`, and gives the files written. Prints the number of lines of each.
+or PAGE XML (`:page`), as `f228v.alto.xml`, and gives the files written. Prints each file and its number of lines.
 """
 function write_lines(files, segmentations; format = :alto)
 	format = Symbol(format)
@@ -99,7 +106,7 @@ function write_lines(files, segmentations; format = :alto)
 	map(files, segmentations) do file, segmentation
 		lines_file = splitext(file)[1] * ".$(format).xml"
 		format == :alto ? write_alto(lines_file, segmentation) : write_page_xml(lines_file, segmentation)
-		println(length(segmentation.lines), " lines in ", basename(lines_file))
+		println("Written: ", lines_file, ", ", length(segmentation.lines), " lines")
 		lines_file
 	end
 end
@@ -123,12 +130,13 @@ end
 	recognise_pages(model, pages; kwargs...) -> Vector{Vector{Prediction}}
 
 The lines of each of `pages` read by `model`: `recognise` without the colours of the ink, with `kwargs`
-(`base_direction`...). Prints the number of lines read on each page.
+(`base_direction`...). Prints the number of lines read on each page and the time it took.
 """
 function recognise_pages(model::AbstractRecogniser, pages; kwargs...)
 	map(pages) do page
+		started = time()
 		predictions = recognise(model, page; colours = false, kwargs...)
-		println(length(predictions), " lines read on ", basename(page.image))
+		println(length(predictions), " lines read on ", basename(page.image), " in ", page_time(time() - started))
 		predictions
 	end
 end
@@ -137,14 +145,15 @@ end
 	ink_colours(model, pages, predictions; red_share = 0.5) -> Vector{Vector{Prediction}}
 
 [`ink_colours`](@ref) of each page of `pages` and the lines read on it. Prints, for each page, the lines with words in
-red ink and those with words struck through in red.
+red ink and those with words struck through in red, and the time it took.
 """
 function ink_colours(model::AbstractRecogniser, pages::AbstractVector{Page}, predictions::AbstractVector{<:AbstractVector{Prediction}};
 		red_share::Real = 0.5)
 	map(pages, predictions) do page, lines_read
+		started = time()
 		coloured = ink_colours(model, page, lines_read; red_share)
 		println(basename(page.image), ": ", count(p -> :red in p.colours, coloured), " lines with words in red ink, ",
-			count(p -> :struck in p.colours, coloured), " with words struck through in red")
+			count(p -> :struck in p.colours, coloured), " with words struck through in red, in ", page_time(time() - started))
 		coloured
 	end
 end
@@ -153,12 +162,14 @@ end
 	write_transcriptions(files, pages, predictions)
 
 Writes, beside each lines file of `files`, what was read on its page: `write_predictions` as `f228v.alto.transcription.json`
-and `write_texts` as `f228v.alto.transcription.xml`, the lines file with the text read.
+and `write_texts` as `f228v.alto.transcription.xml`, the lines file with the text read. Prints the files.
+[`write_transcription`](@ref) writes the text read in every format, in a folder of its own.
 """
 function write_transcriptions(files, pages, predictions)
 	for (file, page, lines_read) in zip(files, pages, predictions)
-		write_predictions(splitext(file)[1] * ".transcription.json", page, lines_read)
-		write_texts(file, splitext(file)[1] * ".transcription.xml", lines_read)
+		json = write_predictions(splitext(file)[1] * ".transcription.json", page, lines_read)
+		xml = write_texts(file, splitext(file)[1] * ".transcription.xml", lines_read)
+		println("Written: ", json, " and ", xml)
 	end
 	files
 end
@@ -180,7 +191,7 @@ show_transcription(pages, predictions) = show_transcription(stdout, pages, predi
 	write_plain_text(path, pages, predictions)
 
 Writes to `path` the text read on all the pages, each under the name of its image in brackets and followed by a blank
-line.
+line. Prints the path.
 """
 function write_plain_text(path::AbstractString, pages, predictions)
 	open(path, "w") do io
@@ -189,7 +200,98 @@ function write_plain_text(path::AbstractString, pages, predictions)
 			println(io)
 		end
 	end
+	println("Written: ", path)
 	path
+end
+
+"""The formats of the text read that [`write_transcription`](@ref) writes."""
+const TRANSCRIPTION_FORMATS = (:alto, :page, :hocr, :txt, :tex)
+
+"""
+	write_transcription(folder, name, pages, predictions; files = nothing,
+		formats = (:alto, :page, :hocr, :txt, :tex), language = "", tex = (;)) -> Vector{String}
+
+Writes the text read on `pages` (as `read_pages` gives them) in the folder `folder`, made when it is not there, in each
+of `formats`, and gives the files written, printing each:
+
+- `:alto` and `:page`: for each page, its lines with the text read word by word, as Kraken writes it, in ALTO 4
+  (`<page>.alto.xml`) and PAGE XML (`<page>.page.xml`), each named after its page image, as `UBL_Ms758_228r.alto.xml`.
+  With `files`, the ALTO or PAGE files the pages were read from, a page's file of the same format is kept whole, its
+  regions and all, with the text read written in; in the other format, and without `files`, the lines alone are written.
+- `:hocr`: all the pages in hOCR, `<name>.hocr.html` ([`write_hocr`](@ref)), in `language`, an ISO 639 code.
+- `:txt`: all the pages as plain text, `<name>.txt` ([`write_plain_text`](@ref)).
+- `:tex`: all the pages in LaTeX, `<name>.tex`, to compile with XeLaTeX ([`write_tex`](@ref)), with the keywords
+  `tex` (`font`, `right_to_left`...); its title, `name`, unless `tex` gives one.
+
+Each file names the page images by their paths from `folder` (their full paths when they share no folder but the root).
+A file of `files` is never written over.
+
+```julia
+write_transcription("~/pages/transcription", "leipzig_ms758", pages, predictions; files = lines_files)
+```
+"""
+function write_transcription(folder::AbstractString, name::AbstractString, pages::AbstractVector{Page},
+		predictions::AbstractVector{<:AbstractVector{Prediction}}; files = nothing, formats = TRANSCRIPTION_FORMATS,
+		language::AbstractString = "", tex = (;))
+	length(pages) == length(predictions) || throw(ArgumentError("$(length(predictions)) lists of predictions for $(length(pages)) pages"))
+	files === nothing || length(files) == length(pages) || throw(ArgumentError("$(length(files)) files for $(length(pages)) pages"))
+	unknown = setdiff(Symbol.(formats), TRANSCRIPTION_FORMATS)
+	isempty(unknown) || throw(ArgumentError("The formats are $(join(repr.(TRANSCRIPTION_FORMATS), ", ")), not $(join(repr.(unknown), ", "))."))
+	folder = abspath(expanduser(folder))
+	mkpath(folder)
+	sources = files === nothing ? String[] : abspath.(files)
+	function guarded(path)
+		path in sources && throw(ArgumentError("$(path) is a file the pages were read from: write the transcription in another folder."))
+		path
+	end
+	written = String[]
+	for format in Symbol.(formats)
+		if format in (:alto, :page)
+			for (k, (page, lines_read)) in enumerate(zip(pages, predictions))
+				path = guarded(joinpath(folder, page_stem(page.image) * ".$(format).xml"))
+				image = image_reference(page.image, folder)
+				source = files === nothing ? nothing : sources[k]
+				if source !== nothing && layout_format(source) === format
+					write_texts(source, path, lines_read; image)
+				else
+					lines_only = Segmentation(image, page.width, page.height, [TextLine(l.id, l.baseline, l.boundary, "") for l in page.lines],
+						fill("default", length(page.lines)), Region[], [Int[] for _ in page.lines])
+					format === :alto ? write_alto(path, lines_only) : write_page_xml(path, lines_only)
+					write_texts(path, path, lines_read)
+				end
+				println("Written: ", path)
+				push!(written, path)
+			end
+		elseif format === :hocr
+			push!(written, write_hocr(guarded(joinpath(folder, name * ".hocr.html")), pages, predictions; title = name, language))
+		elseif format === :txt
+			push!(written, write_plain_text(guarded(joinpath(folder, name * ".txt")), pages, predictions))
+		else
+			push!(written, write_tex(guarded(joinpath(folder, name * ".tex")), pages, predictions; title = name, tex...))
+		end
+	end
+	written
+end
+
+"""
+The path by which a file in `folder` names the page image `image`: from `folder`, with forward slashes; or its full path
+when the two share no folder but the root, where a path from `folder` could go up through a link (`/var` is
+`/private/var` on macOS).
+"""
+function image_reference(image::AbstractString, folder::AbstractString)
+	image, folder = abspath(image), abspath(folder)
+	shared = 0
+	for (a, b) in zip(splitpath(image), splitpath(folder))
+		a == b || break
+		shared += 1
+	end
+	shared <= 1 ? image : replace(relpath(image, folder), "\\" => "/")
+end
+
+"""The format of the ALTO or PAGE file `path`, `:alto` or `:page`, by its root element."""
+function layout_format(path::AbstractString)
+	name = EzXML.nodename(EzXML.root(EzXML.readxml(path)))
+	name == "alto" ? :alto : name == "PcGts" ? :page : throw(ArgumentError("$(path) is neither an ALTO nor a PAGE file (its root element is $(name))."))
 end
 
 """

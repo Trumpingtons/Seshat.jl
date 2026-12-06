@@ -49,7 +49,7 @@ export write_line_images, line_instructions, vision_read, line_readings
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
 export compared_readings, ground_truth_pages, add_reading!, compare_systems, show_error_rates, show_left_out
 export pages_folder, document_path, layout_files, mirror_pages, write_description, transcription_format, segment_pages, write_lines
-export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text
+export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
 export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_line_images, show_line_readings, line_image_count
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
@@ -91,6 +91,7 @@ include("evaluation.jl")
 include("systems.jl")
 include("document.jl")
 include("tex.jl")
+include("hocr.jl")
 include("alphabet.jl")
 include("checks.jl")
 include("vision.jl")

@@ -1,7 +1,7 @@
 # Seshat's tests, against values computed by Pillow 13 and Kraken 7.2 with CATMuS Medieval and BLLA (test/data,
 # made by fixtures.py from the Kraken reference): polygon masks, Lanczos scaling, ALTO and PAGE reading, the lines of a
 # small drawn page as Kraken cuts, prepares and reads them, a transcription cut into those lines and written into ALTO
-# and PAGE files, the CTC loss of Kraken's training on those lines, its
+# and PAGE files, the text read written in ALTO, PAGE XML, hOCR, plain text and LaTeX, the CTC loss of Kraken's training on those lines, its
 # gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
 # lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files. The
 # models are downloaded the first time, CATMuS Medieval from Zenodo and BLLA from Kraken's repository. The gradient is
@@ -139,6 +139,35 @@ end
 			texts; image = joinpath(DATA, "page.png"))).lines] for name in ("page.alto.xml", "page.page.xml"))
 		@test written == Dict("page.alto.xml" => [("l1", "In principio erat"), ("l2", "verbum et deus"), ("l4", "no polygon")],
 			"page.page.xml" => [("l1", "In principio erat"), ("l2", "verbum et deus")])
+	end
+
+	@testset "the text read written in one folder in ALTO, PAGE XML, hOCR, plain text and LaTeX" begin
+		model = load_model(:catmus_medieval)
+		files = [joinpath(DATA, "page.alto.xml")]
+		pages = read_pages(files)
+		predictions = recognise_pages(model, pages)
+		read_text = Dict(p.id => p.text for p in predictions[1])
+		folder = mktempdir()
+		written = write_transcription(folder, "drawn", pages, predictions; files)
+		@test basename.(written) == ["page.alto.xml", "page.page.xml", "drawn.hocr.html", "drawn.txt", "drawn.tex"]
+		# ALTO, the format of the file read, kept whole, its line without an outline too; PAGE XML, the lines alone, which
+		# leaves out a line without an outline, as Kraken does; both naming the page image
+		back = Dict(name => read_page(joinpath(folder, name)) for name in ("page.alto.xml", "page.page.xml"))
+		@test Dict(name => [(l.id, strip(l.text)) for l in page.lines] for (name, page) in back) ==
+			Dict("page.alto.xml" => [(id, read_text[id]) for id in ("l1", "l2", "l4")], "page.page.xml" => [(id, read_text[id]) for id in ("l1", "l2")])
+		@test all(realpath(page.image) == realpath(joinpath(DATA, "page.png")) for page in values(back))
+		# hOCR: the page with its image and size, a line to each line with an outline, its words those read
+		hocr = Seshat.EzXML.root(Seshat.EzXML.readxml(joinpath(folder, "drawn.hocr.html")))
+		spans(class) = Seshat.EzXML.findall("//*[@class='$(class)']", hocr)
+		# the image by its full path, as the temporary folder and the test's data share no folder but the root
+		@test [n["title"] for n in spans("ocr_page")] == ["image \"$(joinpath(DATA, "page.png"))\"; bbox 0 0 420 130; ppageno 0"]
+		@test [join(split(Seshat.EzXML.nodecontent(n)), " ") for n in spans("ocr_line")] ==
+			[join(split(read_text[l.id]), " ") for l in pages[1].lines if haskey(read_text, l.id)]
+		@test all(occursin(r"^bbox \d+ \d+ \d+ \d+; x_wconf (\d|[1-9]\d|100)$", n["title"]) for n in spans("ocrx_word"))
+		@test read(joinpath(folder, "drawn.txt"), String) == sprint(show_transcription, pages, predictions) * "\n"
+		# Never over the file the pages were read from, nor in a format it does not know
+		@test_throws ArgumentError write_transcription(DATA, "drawn", pages, predictions; files, formats = (:alto,))
+		@test_throws ArgumentError write_transcription(folder, "drawn", pages, predictions; formats = (:pdf,))
 	end
 
 	@testset "the CTC loss of Kraken's training on those lines and its gradient as PyTorch computes them" begin

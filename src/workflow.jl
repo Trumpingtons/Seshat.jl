@@ -159,8 +159,9 @@ end
 Step 3: the text of the lines of `doc` read by the recognition model `model`, a published model by its name or a model
 file: the lines found by [`segment`](@ref) (`lines`), or, without `lines`, those of the document's benchmark
 (recognition alone). The model is read and its weights checked against its layers, and its characters against those
-the document holds; the lines are read, and the text written beside each lines file (.transcription.json and
-.transcription.xml) and for the whole document (.transcription.txt and .transcription.tex). Returns the pages, the
+the document holds; the lines are read, and the text written by [`write_transcription`](@ref) in the folder
+`transcription` beside the pages: each page in ALTO and PAGE XML, and the whole document in hOCR, plain text and LaTeX,
+named after its folder or file. Returns the pages, the
 text read on each line, which lines they are (`:found` or `:benchmark`), the model and the segmentations.
 """
 function recognise(doc::Document, lines::NamedTuple; model::Union{Symbol, AbstractString} = :catmus_medieval)
@@ -186,11 +187,8 @@ function read_document(doc::Document, files, model, lines::Symbol, segmentations
 	show_checks(check_model(recogniser, specification.vgsl; text = doc.characters, source = file, architecture = file))
 	pages = read_pages(files)
 	predictions = recognise_pages(recogniser, pages; base_direction = doc.base_direction)
-	write_transcriptions(files, pages, predictions)
-	name = document_path(doc.source)
-	write_plain_text(name * ".transcription.txt", pages, predictions)
-	write_tex(name * ".transcription.tex", pages, predictions; title = basename(name), right_to_left = doc.base_direction === :R)
-	println("Written: ", basename(name), ".transcription.txt and .transcription.tex, and the .transcription.json and .transcription.xml of each page")
+	write_transcription(joinpath(doc.folder, "transcription"), basename(document_path(doc.source)), pages, predictions;
+		files, tex = (; right_to_left = doc.base_direction === :R))
 	(pages = pages, predictions = predictions, lines = lines, model = recogniser, segmentations = segmentations)
 end
 

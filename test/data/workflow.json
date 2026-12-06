@@ -2,7 +2,7 @@
  "allocation_limits": {
   "Step 1: Document": 460000,
   "Step 2: Segmentation": 1150000,
-  "Step 3: Recognition": 4000000,
+  "Step 3: Recognition": 4500000,
   "Step 4: Comparison with the benchmark": 720000
  },
  "lines_found": {

@@ -23,11 +23,12 @@ end
 The text `model` reads on each line of each of `pages`, under the name of its page: on the lines of each page as it
 gives them (those of a ground truth, say), or, with `segmenter`, on the lines `segmenter` finds on its image (as
 `TesseractSegmenter()`, Tesseract's layout analysis). `recognise` without the colours of the ink, with `kwargs`
-(`base_direction`...).
+(`base_direction`...). Prints the number of lines read on each page and the time it took.
 """
 function model_readings(model::AbstractRecogniser, pages; segmenter = nothing, kwargs...)
 	readings = Dict{String, Vector{String}}()
 	for page in pages
+		started = time()
 		page = page isa AbstractString ? read_page(page) : page
 		predictions = if segmenter === nothing
 			recognise(model, page; colours = false, kwargs...)
@@ -36,6 +37,7 @@ function model_readings(model::AbstractRecogniser, pages; segmenter = nothing, k
 			recognise(model, image, segment(segmenter, image).lines; colours = false, kwargs...)
 		end
 		readings[page_stem(page.image)] = [prediction.text for prediction in predictions]
+		println(length(predictions), " lines read on ", basename(page.image), " in ", page_time(time() - started))
 	end
 	readings
 end
