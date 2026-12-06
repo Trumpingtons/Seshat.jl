@@ -1,10 +1,10 @@
-# Seshat's tests, against values computed by Pillow 13 and Kraken 7.2 with CATMuS Medieval and Kraken's default segmentation model (test/data,
+# Seshat's tests, against values computed by Pillow 13 and Kraken 7.2 with CATMuS Medieval and BLLA (test/data,
 # made by fixtures.py from the Kraken reference): polygon masks, Lanczos scaling, ALTO and PAGE reading, the lines of a
 # small drawn page as Kraken cuts, prepares and reads them, a transcription cut into those lines and written into ALTO
 # and PAGE files, the CTC loss of Kraken's training on those lines, its
-# gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of Kraken's default segmentation model on that page, and the
+# gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
 # lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files. The
-# models are downloaded the first time, CATMuS Medieval from Zenodo and Kraken's default segmentation model from Kraken's repository. The gradient is
+# models are downloaded the first time, CATMuS Medieval from Zenodo and BLLA from Kraken's repository. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
 # Tesseract's Latin model and its layout analysis are tested in tesseract.jl.
@@ -226,7 +226,7 @@ end
 		end
 	end
 
-	@testset "The network of Kraken's default segmentation model on a drawn page as PyTorch computes it with one thread" begin
+	@testset "The network of BLLA on a drawn page as PyTorch computes it with one thread" begin
 		model = load_segmenter(:default_segmentation)
 		network = FIXTURES["network"]
 		input, _ = Seshat.segmentation_input(model, read_image(joinpath(DATA, FIXTURES["page"])))

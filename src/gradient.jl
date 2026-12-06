@@ -405,7 +405,7 @@ end
 	ctc_loss(model, lines, texts) -> Float32
 
 The loss of Kraken's training of `model` on the batch of `lines` (prepared line images, height × width, as
-`network_input` makes them, as `prepare_line` for a Kraken model) and their transcriptions `texts`: the CTC loss of each line on the log-softmax of the
+`network_input` makes them, as `prepare_line` for a model in Kraken's format) and their transcriptions `texts`: the CTC loss of each line on the log-softmax of the
 network's output, summed over the lines, as Kraken 7.2 computes it with PyTorch on a batch padded to its widest line,
 the network in evaluation mode (without dropout). A line whose text cannot be aligned with its output adds 0.
 """

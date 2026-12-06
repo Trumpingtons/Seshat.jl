@@ -6,7 +6,7 @@
 """
 	Region
 
-A region of a page that the segmenter found: its identifier, its kind (`"text"` for Kraken's default segmentation model) and its outline, points (x,
+A region of a page that the segmenter found: its identifier, its kind (`"text"` for BLLA) and its outline, points (x,
 y) in pixels of the page.
 """
 struct Region
@@ -20,7 +20,7 @@ end
 
 The lines and regions of a page as the segmenter finds them: the page's image and size, its lines in reading order
 (each with its baseline and outline, in pixels of the page, and no text), the kind of each line (`"default"` for
-Kraken's default segmentation model), its regions, and for each line the indices of the regions that hold it.
+BLLA), its regions, and for each line the indices of the regions that hold it.
 """
 struct Segmentation
 	image::String
@@ -220,14 +220,14 @@ end
 The lines and regions of the page `image` (bytes, bands × width × height, as `read_image` reads it) found by the
 segmentation model `model`, any `AbstractSegmenter`: the page prepared for its network (`segmentation_input`), the
 network's output (`network_output`, with `kwargs`) and the lines and regions read from it (`segment_output`). With a
-Kraken model (as `load_segmenter` loads it), as Kraken 7.2's `kraken segment -bl` finds them on the CPU: the network's
+model in Kraken's format (as `load_segmenter` loads it), as Kraken 7.2's `kraken segment -bl` finds them on the CPU: the network's
 maps, the baselines of each kind found on them, the regions of each kind, the outline of each line, all scaled to the
 page, and the lines in Kraken's reading order.
 
 - `path`: the name of the page's image, written in the result.
 - `text_direction`: as Kraken's, `"horizontal-lr"`, `"horizontal-rl"`, `"vertical-lr"` or `"vertical-rl"`: the
   direction of the lines, then that of the reading order.
-- `torch_threads`, for a Kraken model: the number of PyTorch's threads to compute the network as, since one of the group normalisations of Kraken's default segmentation model
+- `torch_threads`, for a model in Kraken's format: the number of PyTorch's threads to compute the network as, since one of the group normalisations of BLLA
   sums in an order that depends on it. Kraken leaves it to PyTorch's default, which depends on the computer;
   `kraken --threads 1` sets it to 1.
 """
@@ -238,7 +238,7 @@ function segment(model::AbstractSegmenter, image::Array{UInt8, 3}; path::Abstrac
 end
 
 """
-The lines and regions of the page `image` from the output `output` of the network of the Kraken model `model` on the
+The lines and regions of the page `image` from the output `output` of the network of the model `model` on the
 page as `segmentation_input` prepared it (`prepared`): the output upsampled to the resized page and turned into
 probabilities, one map for each class, then read as `segment_maps` reads them.
 """

@@ -1,4 +1,4 @@
-# Saving a Kraken recognition model, which Kraken and Seshat read, in either of Kraken's formats: a Core ML file
+# Saving a recognition model in Kraken's format, which Kraken and Seshat read, in either of Kraken's formats: a Core ML file
 # (.mlmodel), the file the model was read from, field by field, with the weights of its network, the number of its output
 # labels, its codec, its VGSL specification and Kraken's metadata as they now are (a model saved as it was read gives that
 # file again, byte for byte); or a safetensors file (.safetensors), as Kraken 7.2 writes it.
@@ -138,7 +138,7 @@ end
 """
 	save_model(path, model)
 
-Writes the Kraken recognition model `model` to `path`, in the format of its extension, as Kraken saves a recognition
+Writes the recognition model `model` to `path`, in the format of its extension, as Kraken saves a recognition
 model; Kraken and [`load_model`](@ref) read it:
 
 - `.safetensors`, Kraken 7.2's default: its tensors in PyTorch's layout, named as Kraken names them, with Kraken's
@@ -158,7 +158,7 @@ function save_model(path::AbstractString, model::LineRecogniser)
 end
 
 """
-Writes the Kraken recognition model `model` to `path` as a safetensors file, as Kraken 7.2's `write_safetensors`
+Writes the recognition model `model` to `path` as a safetensors file, as Kraken 7.2's `write_safetensors`
 writes it: one model, under the prefix it was read with (a new one, as Kraken's, for a model read from Core ML), its
 metadata Kraken's (`_kraken_min_version`, `_tasks`, `_model`, then the model's own, with its codec and VGSL
 specification as they now are).
@@ -179,7 +179,7 @@ function save_safetensors(path::AbstractString, model::LineRecogniser)
 end
 
 """
-Writes the Kraken recognition model `model`, read from a Core ML file, to `path` as a Core ML file: that file, with the
+Writes the recognition model `model`, read from a Core ML file, to `path` as a Core ML file: that file, with the
 weights of its network, its output labels, its codec, its VGSL specification and Kraken's metadata as they now are.
 """
 function save_coreml(path::AbstractString, model::LineRecogniser)

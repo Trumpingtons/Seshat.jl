@@ -174,7 +174,7 @@ end
 `x` normalised as PyTorch's GroupNormKernelImplChannelsLastInternal normalises a channels-last tensor of at least 1024
 pixels: the pixels split into one run for each of `threads` threads, each summing every channel's values and squares in
 single precision, the sums of the runs added in turn, and the variance taken as the mean of the squares less the square
-of the mean (PyTorch sums smaller maps in another order; the maps of Kraken's default segmentation model are always larger); and the moments, as
+of the mean (PyTorch sums smaller maps in another order; the maps of BLLA are always larger); and the moments, as
 [`normalise`](@ref) gives them.
 """
 function channels_last_groupnorm(layer::GroupNorm, x::Array{Float32, 4}, threads::Int)

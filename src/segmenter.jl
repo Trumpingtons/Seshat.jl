@@ -1,12 +1,12 @@
 # Ported from Kraken 7.2 (kraken/lib/vgsl/spred.py), Copyright Benjamin Kiessling, Apache License 2.0: see NOTICE.md.
-# A Kraken segmentation model, such as Kraken's default segmentation model, and its network computed as Kraken 7.2 computes it
+# A segmentation model in Kraken's format, such as BLLA, and its network computed as Kraken 7.2 computes it
 # (kraken/lib/vgsl/spred.py): the page scaled to the model's height, the network's output upsampled to that size and
 # turned into probabilities, one map for each kind of object the model finds.
 
 """
 	BaselineSegmenter
 
-A Kraken segmentation model, read from either of the formats Kraken saves (Core ML or safetensors): its layers, the height its pages are scaled to, its number of channels (3 for colour,
+A segmentation model in Kraken's format, read from either of the formats Kraken saves (Core ML or safetensors): its layers, the height its pages are scaled to, its number of channels (3 for colour,
 1 for grey), the map of its output that holds each kind of object (`class_mapping["aux"]` the starts and ends of the
 lines, `["baselines"]` each kind of baseline, `["regions"]` each kind of region), whether its lines are toplines
 (`nothing` for centre lines), the kinds of region that bound the outlines of the lines, its VGSL specification and
@@ -31,8 +31,8 @@ end
 """
 	load_segmenter(path) -> BaselineSegmenter
 
-The Kraken segmentation model saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
-as blla.mlmodel, the file of Kraken's default segmentation model, or a safetensors file (.safetensors), whose segmentation model, the only one of the
+The segmentation model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
+as blla.mlmodel, the file of BLLA, or a safetensors file (.safetensors), whose segmentation model, the only one of the
 file, is built from its VGSL specification. Its layers are read as `load_model` reads them, and its class mapping from
 Kraken's metadata.
 """

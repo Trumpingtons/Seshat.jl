@@ -1,5 +1,5 @@
 # The interface of the models Seshat reads: what a recognition model and a segmentation model each provide, so
-# that recognise, fine_tune and segment work with any kind of model that implements it. Kraken's models, read from
+# that recognise, fine_tune and segment work with any kind of model that implements it. The models Kraken runs, read from
 # either of the formats Kraken saves (Core ML and safetensors), are LineRecogniser and BaselineSegmenter, named before
 # 0.2.8 KrakenRecognizer and KrakenSegmenter.
 

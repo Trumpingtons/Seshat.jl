@@ -50,15 +50,15 @@
 
 \nmhead{Automated Text Recognition}
   {Seshat: reading historical manuscripts and printed books in Julia}
-  {Finding the lines of a page, reading them, and training the reading model further, with Kraken's models, without Python}
+  {Finding the lines of a page, reading them, and training the reading model further, with the models Kraken runs, without Python}
 
 \factsheet
   {To find the lines of text on a photographed page of a manuscript or an early printed book, read them with a trained
    model, and train that model further on a few transcribed pages of your own, giving the same lines and the same
    text as Kraken.}
-  {Kraken's default line-finding (segmentation) model, which finds the lines and the blocks of text. Three reading
+  {BLLA, the line-finding (segmentation) model Kraken runs by default, which finds the lines and the blocks of text. Three reading
    (recognition) models: CATMuS Medieval 1.6.2, for Old and Middle French, Latin, Spanish, Italian and other languages;
-   CATMuS-Print, for printed books from the 16th to the 21st century; or any Kraken reading model saved as a Core ML
+   CATMuS-Print, for printed books from the 16th to the 21st century; or any reading model Kraken runs, saved as a Core ML
    file (\texttt{.mlmodel}) or as safetensors (\texttt{.safetensors}), Kraken 7.2's default.}
   {\package{Seshat}{https://github.com/Trumpingtons/Seshat.jl}, MIT. It runs the networks with NNlib.jl, works out
    how to change their weights with a backward pass written by hand (or with Enzyme.jl), changes them with
@@ -66,7 +66,7 @@
   {Reading, against Kraken 7.2, the 7,059 lines of the ICDAR 2026 test pages: the same text on every line. Finding the
    lines of its 91 pages: the same 6,924 lines, with the same baselines, outlines, blocks and reading order, to the
    pixel. Training, against PyTorch: the gradient of every weight within a few millionths of its largest value, and two
-   steps of AdamW within 0.00015 of the largest change. Kraken reads a model trained further and saved by Seshat, its
+   steps of AdamW within 0.00015 of the largest change. Kraken loads a model trained further and saved by Seshat, its
    probabilities within 0.0000016 of Seshat's.}
 
 \noindent\emph{Seshat, the ancient Egyptian goddess of writing and record-keeping, was the Mistress of Scribes and
@@ -81,10 +81,10 @@ transforming the image a little, whose numbers (the \emph{weights}) were learnt 
 hand.
 
 \textbf{Where the models come from.} Kraken is a free program for reading historical documents, written in Python
-(\nmcite{kiessling2019}{Kiessling, 2019}; \nmcite{kiessling2025}{Kiessling, 2025}). Its line-finding model, of
+(\nmcite{kiessling2019}{Kiessling, 2019}; \nmcite{kiessling2025}{Kiessling, 2025}). BLLA, the line-finding model it runs by default, of
 \nmcite{kiessling2020}{Kiessling (2020)}, decides for each pixel of a page whether it lies on a line, and traces the
 baselines and blocks of text from that. Its file, \texttt{blla.mlmodel}, is named after Kraken's ``baseline layout
-analysis''. Kraken's reading models look at a line image as a row of narrow columns, through convolutions (filters that
+analysis''. The reading models Kraken runs look at a line image as a row of narrow columns, through convolutions (filters that
 pick out pen strokes) and LSTM layers (which read the columns in order, remembering what came before;
 \nmcite{hochreiter1997}{Hochreiter and Schmidhuber, 1997}). They are trained with CTC, a method that learns to read a
 line without being told where each letter lies in it (\nmcite{graves2006}{Graves, Fernández, Gomez and Schmidhuber,
@@ -94,7 +94,7 @@ written: short forms (abbreviations) are kept as the scribe wrote them, and each
 own (NFD).
 
 Seshat reads both models from the files in which Kraken saves them, Core ML or safetensors, and does with them exactly
-what Kraken 7.2 does. Neither model is bundled with the package. Kraken's default line-finding model, published with
+what Kraken 7.2 does. Neither model is bundled with the package. BLLA, published with
 Kraken under the Apache 2.0 licence, is downloaded from Kraken's repository as Kraken 7.2 ships it, and CATMuS Medieval,
 under the Creative Commons Attribution 4.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum
 (a fingerprint of the file), and both keep their licences.
@@ -145,7 +145,7 @@ taken in step 3.7, make the Segmentation Phase (step 2) unneeded.
 Step & Function & What it does \\ \midrule
 Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
 Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once \\
-Models & \fn{load\_segmenter}, \fn{load\_model} & The two models, downloaded once and checked against their SHA-256 checksums: Kraken's default line-finding model (\fn{:default\_segmentation}) from Kraken's repository (5 MB), and CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB). \fn{load\_model} with a path reads any Kraken reading model, from a Core ML or safetensors file \\
+Models & \fn{load\_segmenter}, \fn{load\_model} & The two models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), and CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB). \fn{load\_model} with a path reads any reading model Kraken runs, from a Core ML or safetensors file \\
 Lines & \fn{segment}, \fn{write\_alto}, \fn{write\_page\_xml} & The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it \\
 Page file & \fn{read\_page}, \fn{read\_image}, \fn{page\_files} & The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers \\
 Line image & \fn{cut\_line}, \fn{prepare\_line} & Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model's height and padded, ready for the network \\
@@ -194,7 +194,7 @@ end
 }
 
 \nmsection{Finding the lines}
-Kraken's default line-finding model looks at the page in colour, scaled to 1,800 pixels high. Its network has three
+BLLA looks at the page in colour, scaled to 1,800 pixels high. Its network has three
 groups of layers:
 \begin{itemize}
 \item five convolutions, filters that pick out small patterns such as pen strokes, the first two also halving the size
@@ -229,7 +229,7 @@ draws:
 \end{itemize}
 
 \nmsub{What is Kraken's and what is Julia's}
-The default line-finding model comes from Kraken; everything that runs it in Seshat is written in Julia, apart from one
+BLLA comes from Kraken's repository; everything that runs it in Seshat is written in Julia, apart from one
 geometry library and the general libraries that read images and files.
 \begin{itemize}
 \item \textbf{The model.} A trained neural network. Its file, \texttt{blla.mlmodel} (5 MB), holds the network's weights
@@ -278,7 +278,7 @@ geometry library and the general libraries that read images and files.
 \end{itemize}
 
 \nmsub{The network of CATMuS Medieval, layer by layer}
-CATMuS Medieval, like Kraken's default line-finding model, is data, not a program. Its file,
+CATMuS Medieval, like BLLA, is data, not a program. Its file,
 \texttt{catmus-medieval-1.6.0.mlmodel} (16 MB), holds three things: the network's \textbf{weights}, the numbers it
 learnt in training; its \textbf{alphabet} (Kraken's \emph{codec}), which character each of the network's outputs
 stands for, output 0 being the \emph{blank}, ``no character here'', so that CATMuS Medieval's 252 outputs are the blank
@@ -329,7 +329,7 @@ larger alphabet (\texttt{resize = :union}).
 
 So the file holds the blueprint of the network (its layers), the numbers that fill it (its weights) and the key to its
 outputs (its alphabet). Seshat reads all three. \fn{load\_model} builds the network from the description in the file,
-rather than having CATMuS Medieval's network written into the package, so any other Kraken model built from the same
+rather than having CATMuS Medieval's network written into the package, so any other model Kraken runs, built from the same
 kinds of layer is read in the same way. Each layer calculates exactly as Kraken does with PyTorch. The convolutions, max
 pooling and functions such as ReLU come from NNlib.jl, the library of neural-network functions on which the Julia
 frameworks Flux.jl and Lux.jl are built; neither framework itself is used. The reshape, the dropout and the output layer
@@ -338,7 +338,7 @@ weights are done at once, by BLAS, the fast library of linear algebra; the step 
 direction, is written by hand, because that small multiplication would cost more time on BLAS's threads than it saves.
 The probabilities are then turned into text by greedy CTC decoding.
 
-\textbf{The Kraken models Seshat reads.} Kraken's VGSL can describe many kinds of layer (Kraken 7.2,
+\textbf{The models Kraken runs that Seshat reads.} Kraken's VGSL can describe many kinds of layer (Kraken 7.2,
 \texttt{kraken/lib/vgsl/model.py}). Seshat can calculate those used by Kraken's default designs, those of CATMuS
 Medieval and of the default line-finding model. \fn{load\_model} and \fn{load\_segmenter} read a model file, Core ML or
 safetensors, built only from these kinds of layer. A model with any other kind of layer stops as it is read, with an
@@ -357,7 +357,7 @@ Output & Characters, trained with CTC, for reading (\texttt{O1c}); maps of the p
 Structure & Layers one after another (\texttt{[...]}) & Layers side by side (\texttt{(...)}), adding (\texttt{A}),
   passing through unchanged (\texttt{I}), wav2vec 2.0 (\texttt{W}) \\
 \end{valuetable}
-\noindent Most Kraken models are trained with Kraken's default designs and can be read; models with a design of their
+\noindent Most models Kraken runs are trained with Kraken's default designs and can be read; models with a design of their
 own, or made by another program than Kraken, cannot. \fn{model\_specification} tells which before a model is loaded. It
 reads the model's VGSL code and its alphabet (or the kinds of object it finds) from the file, without building the
 network, and gives each layer, in words, with whether Seshat can calculate it; for a reading model, it also gives the
@@ -396,7 +396,7 @@ the tests of the file against itself are still made. \fn{show\_checks} prints th
 models can be set side by side in a table: a label, the languages and lines it was trained on, the model it was
 fine-tuned from, the keys of the articles that describe it, how it writes letters with accents, its best accuracy and
 word accuracy in training, the loss last measured, and each setting of its training, every entry present even when it
-is empty. Kraken's model files carry no languages, training lines or articles. Seshat knows them for the two models it
+is empty. The model files Kraken saves carry no languages, training lines or articles. Seshat knows them for the two models it
 downloads, which it recognises by the SHA-256 checksum of the file given as \texttt{source}: labelled
 \texttt{catmus-medieval-1.6.2} and \texttt{default-segmentation}, they cite \nmcite{clerice2024}{Clérice et al.\ (2024)} and
 \nmcite{kiessling2020}{Kiessling (2020)}. For a model trained by \fn{fine\_tune}, they come from its metadata (see below); for any other model, its label
@@ -580,7 +580,7 @@ the ordinary way on the same page, as Leonardo did when he wrote for others, is 
 
 \nmsection{Beyond Kraken: words in red ink, and crossed out in red}
 Medieval scribes often wrote some words in red ink (\emph{rubrication}): a running title, the start of a section, or
-the name of an authority quoted and the place quoted. Kraken reads a line in grey and gives back only its letters, and
+the name of an authority quoted and the place quoted. A model Kraken runs reads a line in grey and gives back only its letters, and
 CATMuS Medieval sees only shades of grey, so a red word comes out like any other. Seshat therefore measures the colour
 of the ink of each word it reads, on the colour image of the line that it cuts out to read it; Kraken does not do this.
 \begin{itemize}
@@ -614,7 +614,7 @@ characters along the baseline are Kraken's: the network's columns scaled to the 
 ALTO to the style \texttt{red\_ink} (\texttt{FONTCOLOR="FF0000"}) in \texttt{STYLEREFS}, and a crossed-out word has
 \texttt{STYLE="strikethrough"}; in PAGE, the \texttt{Word} holds a \texttt{TextStyle} with \texttt{textColour="red"} or
 \texttt{strikethrough="true"}. On the 65 lines of a page of BnF français 1728 read by CATMuS Medieval, every word, space
-and character has Kraken's text, identifier, box and outline; 6 of the 4,113 ALTO elements and 8 of the 10,187 PAGE
+and character has the text, identifier, box and outline it has when Kraken runs the model; 6 of the 4,113 ALTO elements and 8 of the 10,187 PAGE
 elements differ, and only in the fourth digit of a confidence. Both files pass the checks of the ALTO 4.4 and PAGE 2019
 formats (their schemas).
 
@@ -1103,7 +1103,7 @@ and the languages given with \texttt{languages}. \fn{model\_record} reads it.
 
 \nmsection{Models of other kinds}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
-of it (its \emph{interface}). Kraken's models, in either of its formats, are \fn{LineRecogniser} and
+of it (its \emph{interface}). The models Kraken runs, in either of its formats, are \fn{LineRecogniser} and
 \fn{BaselineSegmenter}.
 
 \begin{valuetable}{@{}P{38mm} L@{}}
@@ -1112,7 +1112,7 @@ Function & What the model provides \\ \midrule
 \fn{line\_image} & The line image cut out and prepared as the model reads it, or \fn{nothing} for a line it cannot read \\
 \fn{network\_input} & That image as its network takes it, a matrix (height, width) \\
 \fn{network\_output} & How likely each output of the network is at each point along the line \\
-\fn{decode} & The characters read from that output (greedy CTC decoding for a Kraken model) \\
+\fn{decode} & The characters read from that output (greedy CTC decoding for a model Kraken runs) \\
 \fn{labels}, \fn{network\_layers}, \fn{with\_layers} & For training: the outputs and the characters they stand for, the layers of the network with their weights, and the model with new layers and outputs \\
 \fn{record\_training}, \fn{default\_normalisation} & Optional: the record of a training kept in the model, and the Unicode form of its texts \\
 \fn{save\_model} & A way to save it \\
@@ -1133,7 +1133,7 @@ not by a network (\nmcite{smith2009}{Smith, 2009}): each line has its baseline a
 gives a \fn{TesseractRecogniser}, a model of tessdata\_best for a language or a script (\fn{"lat"}, \fn{"script/Latin"},
 or several joined by \fn{+}), downloaded the first time into the folder \fn{tesseract} of \fn{SESHAT\_MODELS}, which
 reads each line alone, cut out of the page as the box around it; \fn{load\_model} loads a \fn{.traineddata} file so.
-\fn{segment} and \fn{recognise} take both as they take Kraken's models, and give lines and texts of the same kinds, but
+\fn{segment} and \fn{recognise} take both as they take the models Kraken runs, and give lines and texts of the same kinds, but
 neither can be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
 version, its network when the version gives it, whether it has a lexicon, and its characters.
 
@@ -1146,7 +1146,7 @@ for the test, and a model saved by Seshat was read by Kraken.
 \begin{valuetable}{@{}P{25mm} L@{}}
  & What was compared \\ \midrule
 Data & The 91 test pages, in French, Latin, Spanish, Occitan and Czech, with their 7,059 lines in ALTO files; and a page drawn with two lines of Latin, one with a straight baseline and one with a bent one \\
-Models & CATMuS Medieval 1.6.2 and Kraken's default line-finding model, the same files in both \\
+Models & CATMuS Medieval 1.6.2 and BLLA, the same files in both \\
 Reference & Kraken 7.2 on PyTorch 2.14.0, Pillow 13.0.0, NumPy 2.4.6, SciPy 1.16.3, scikit-image 0.26.0 and Shapely 2.1.2, with one thread for PyTorch; the training step as Kraken 7.2 writes it, with PyTorch's \texttt{AdamW} \\
 Julia & Julia 1.13.3 (1.13.4 for the gradient and the steps of AdamW), NNlib.jl 0.9.61, Enzyme.jl 0.13.221, Optimisers.jl 0.4.13 and LibGEOS.jl 0.9.6, on an Apple M4 \\
 \end{valuetable}
@@ -1193,10 +1193,10 @@ Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
   Seshat by one shade of grey at a few pixels on the edge of an outline.
 \item \textbf{Other versions of GEOS.} The outlines and blocks were compared with GEOS 3.13.1, the version Shapely 2.1
   is built with. Seshat.jl uses the GEOS of the Julia environment it is installed in. With GEOS 3.15.0, on the same 91
-  pages, the lines and baselines are Kraken's, but 2 of the 6,924 outlines, and the blocks of 10 of the 91 pages, differ
+  pages, the lines and baselines are those BLLA finds when Kraken runs it, but 2 of the 6,924 outlines, and the blocks of 10 of the 91 pages, differ
   slightly.
-\item \textbf{Other models.} Reading was compared with CATMuS Medieval, and finding the lines with Kraken's default
-  line-finding model. The gradient of group normalisation was compared on a small network that Kraken built, not on a
+\item \textbf{Other models.} Reading was compared with CATMuS Medieval, and finding the lines with BLLA.
+  The gradient of group normalisation was compared on a small network that Kraken built, not on a
   trained model that has it.
 \item \textbf{Whole trainings.} The gradient and two steps of AdamW were compared with PyTorch, not a whole training:
   the shuffling, the dropout and the weights of new outputs are drawn by Julia's random generator, not PyTorch's, so a
@@ -1204,7 +1204,7 @@ Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
 \end{itemize}
 
 \nmsection{Timing comparisons and profiling}
-Seshat reads what Kraken reads, so the two can also be compared on how long they take. On 6 December 2026, both found
+The models ported to Seshat read what they read when Kraken runs them, so the two engines can also be compared on how long they take. On 6 December 2026, both found
 and read the lines of the seven pages of the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758,
 with BLLA and CATMuS Medieval 1.6.2, the same files in both.
 \begin{valuetable}{@{}P{25mm} L@{}}
@@ -1247,7 +1247,7 @@ convolutions, the LSTM layers and the rest, and so which of them to make faster 
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
 \emph{Principia} (\nmcite{newton1687}{Newton, 1687}) is in Latin, in roman and italic type. It uses the long s, æ and
 œ, and q; as a short form of \emph{-que}; it has woodcut diagrams set into the text, with points labelled by letters,
-and mathematics within the lines. It is read with CATMuS-Print (Large), a Kraken model of printed books of the 16th to
+and mathematics within the lines. It is read with CATMuS-Print (Large), a model of printed books of the 16th to
 the 21st century (\nmcite{gabay2024}{Gabay and Clérice, 2024}), whose layers, with group normalisations after its
 convolutions, Seshat reads and trains. The page images are the Internet Archive's scan of the Boston Public Library's
 copy. The text is the typed edition of EEBO-TCP (A52251, CC0), typed from another copy. It writes s for ſ, ae for æ and
@@ -1255,8 +1255,8 @@ oe for œ, keeps the hyphens at the ends of lines but not the line breaks, and l
 and printer's marks.
 
 \nmsub{Reading}
-On six pages (6, 9, 37, 57, 141 and 176), Seshat reads all 229 lines that Kraken 7.2 found with its default
-line-finding model exactly as Kraken reads them, with the same text on every line, with CATMuS-Print and with two other
+On six pages (6, 9, 37, 57, 141 and 176), Seshat reads all 229 lines that BLLA, run by Kraken 7.2, found exactly as the models Kraken runs
+read them, with the same text on every line, with CATMuS-Print and with two other
 models, McCATMuS (\nmcite{chague2024}{Chagué, 2024}) and CATMuS Medieval. They were compared with TCP's text, the lines
 of each page joined in reading order and both texts written in TCP's way. On the lines of text of the four plain pages,
 CATMuS-Print has a character error rate of 0.54\% (word error rate 4.00\%), McCATMuS 2.34\% and CATMuS Medieval 5.43\%.
@@ -1287,11 +1287,11 @@ improvement, after 0.44 hours. The rates are those of the lines kept, the same l
 text written in the model's Unicode form. The lines \fn{align\_text} leaves out, the hardest ones, are not counted.
 Where TCP's way of writing differs from the page, the model learns TCP's, such as s for ſ. Saved by \fn{save\_model} as
 a Core ML file, the trained model is read by Kraken 7.2, with its 221 characters and the metadata of its training, and
-Kraken reads the 191 lines that its default line-finding model finds on pages 9, 37, 141, 306 and 478 with the same
-text as Seshat, on every line.
+CATMuS-Print, run by Kraken, reads the 191 lines that BLLA finds on pages 9, 37, 141, 306 and 478 with the same
+text as when Seshat runs it, on every line.
 
 \nmsection{Fields of application}
-Seshat reads whatever a Kraken model reads. From one field to the next, what changes is the script, the language, the
+Seshat reads whatever a model Kraken runs reads. From one field to the next, what changes is the script, the language, the
 layout of the page and the direction of writing, which decide the reading model, \texttt{text\_direction} and whether
 the model is trained further on pages of the document itself.
 
@@ -1354,13 +1354,14 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \item[Baseline layout analysis] Finding each line of text by its baseline first, and then its outline (\nmcite{kiessling2020}{Kiessling (2020)}). Kraken's code for it is \texttt{blla.py}, after which the file of its default line-finding model, \texttt{blla.mlmodel}, is named.
 \item[Batch] The group of lines on which fine-tuning measures the mistakes and their gradient before each change to the weights.
 \item[Bidirectional LSTM] Two LSTMs reading the same sequence, one forwards and one backwards, their results side by side, so that each point sees what comes before it and after it. CATMuS Medieval has three, reading along the line.
-\item[Blank] The output of a reading model that means ``no character here''; output 0 of a Kraken reading model.
+\item[Blank] The output of a reading model that means ``no character here''; output 0 of a reading model Kraken runs.
 \item[BLAS] Basic Linear Algebra Subprograms, the standard fast library for multiplying vectors and matrices, which Julia uses for its multiplications of matrices.
+\item[BLLA] The line-finding (\emph{segmentation}) model Kraken runs unless it is given another. Its file, \texttt{blla.mlmodel} (5 MB), is published with Kraken under the Apache 2.0 licence.
 \item[CATMuS] Consistent Approaches to Transcribing ManuScripts: shared rules for transcribing manuscripts in the Latin alphabet, collections of pages transcribed by them (\nmcite{clerice2024}{Clérice et al. (2024)}), and reading models trained on these, such as CATMuS Medieval (\nmcite{pinche2026}{Pinche et al. (2026)}).
 \item[Character error rate (CER)] The number of characters to add, remove or change to turn the text read into the ground truth (their \emph{edit} or \emph{Levenshtein distance}), divided by the number of characters of the ground truth.
 \item[Codec] Kraken's word for a reading model's alphabet: the character each of the network's outputs stands for.
 \item[Confidence] How likely the reading model thinks the character it reads is, at the point where it reads it.
-\item[Convolution] A layer that slides small filters over an image, each saying, at every position, how closely the pixels under it match its pattern, such as a stroke or a curve. A network of such layers is a convolutional neural network (CNN); the first layers of both Kraken's line-finding model and its reading models are convolutions.
+\item[Convolution] A layer that slides small filters over an image, each saying, at every position, how closely the pixels under it match its pattern, such as a stroke or a curve. A network of such layers is a convolutional neural network (CNN); the first layers of both BLLA and the reading models Kraken runs are convolutions.
 \item[Core ML] Apple's file format for trained models, \texttt{.mlmodel}. It was Kraken's format for models until safetensors became its default, and Kraken still reads and writes it.
 \item[CTC] Connectionist temporal classification, a way of training a network to read a sequence, such as a line, without being told where each character lies in it. At each point the network gives a probability for each character and for the blank, and the measure of mistakes adds up every way the transcription could be laid along the line (\nmcite{graves2006}{Graves et al. (2006)}).
 \item[Document alphabet] The set of characters a document uses, with how often each appears, known from a transcription of it made by hand, as \fn{count\_characters} counts them.
@@ -1373,10 +1374,9 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \item[Graphematic transcription] A transcription of the letters and signs exactly as they are written, short forms not written out and each mark a character of its own, as the CATMuS rules transcribe.
 \item[Greedy decoding] Turning the network's output into text by taking, at each point, the most likely output, merging repeats and leaving out blanks.
 \item[Ground truth] The transcription of a page's lines, checked by people, on which a model is trained or against which it is measured; usually in ALTO or PAGE files, with the baseline and outline of each line.
-\item[Group normalisation] A layer that rescales the channels of an image, in groups, to an average of 0 and a spread (variance) of 1, and then by factors learnt in training. Kraken's default line-finding model has six.
+\item[Group normalisation] A layer that rescales the channels of an image, in groups, to an average of 0 and a spread (variance) of 1, and then by factors learnt in training. BLLA has six.
 \item[ketos] Kraken's command-line program for training, fine-tuning and testing models.
 \item[Kraken] A free program, in Python on PyTorch, for reading historical documents, and scripts other than Latin, automatically (\nmcite{kiessling2019}{Kiessling (2019)}). It finds the lines of pages, reads them with reading models, and trains models with ketos. Seshat.jl follows its version 7.2.
-\item[Kraken's default line-finding model] The trained network with which Kraken finds lines of text unless it is given another (its default \emph{segmentation} model). Its file, \texttt{blla.mlmodel} (5 MB), is published with Kraken under the Apache 2.0 licence.
 \item[Label] One of the outputs of a reading network at each point, standing for a character of the alphabet, or for the blank.
 \item[Lanczos filtering] A way of resizing an image in which each new pixel is calculated from the old pixels around it. Kraken scales the line images with Pillow's, and Seshat.jl calculates it as Pillow does.
 \item[Layer] One stage of a neural network, such as a convolution or an LSTM, which calculates its result from the result of the stage before it.
@@ -1416,10 +1416,10 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 
 \nmsection{References}
 {\footnotesize\raggedright\setlength{\parskip}{1pt}
-\nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Kraken recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
+\nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
-\nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Kraken recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}
+\nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
@@ -1430,7 +1430,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
 \nmref{newton1687}{Newton, I. (1687). \emph{Philosophiae naturalis principia mathematica}. Londini: Jussu Societatis Regiae ac typis Josephi Streater. The Boston Public Library's copy on the Internet Archive, \href{https://archive.org/details/philosophiaenatu00newt_0}{\color{pblue}archive.org/details/philosophiaenatu00newt\_0}; its keyboarded text, EEBO-TCP A52251, Text Creation Partnership (2003), CC0 1.0, \href{https://github.com/textcreationpartnership/A52251}{\color{pblue}github.com/textcreationpartnership/A52251}}
-\nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Kraken recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
+\nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. W. (2009). Hybrid Page Layout Analysis via Tab-Stop Detection. In \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. IEEE. \nmdoi{10.1109/ICDAR.2009.257}}

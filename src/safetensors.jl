@@ -1,5 +1,5 @@
 # Ported from Kraken 7.2 (kraken/models/loaders.py, kraken/models/writers.py, kraken/lib/vgsl/model.py), Copyright Benjamin Kiessling, Apache License 2.0: see NOTICE.md.
-# Kraken's models in safetensors, the format Kraken 7.2 saves them in by default: a header in JSON, with Kraken's
+# Models in safetensors, the format Kraken 7.2 saves them in by default: a header in JSON, with Kraken's
 # metadata of each model of the file (`kraken_meta`, by a prefix of its own) and the name, type, shape and place of each
 # tensor, then the tensors, each in PyTorch's layout (row by row). A model's layers are built from its VGSL
 # specification, as Kraken's TorchVGSLModel builds them, and their weights read from the tensors it names

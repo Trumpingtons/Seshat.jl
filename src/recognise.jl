@@ -103,7 +103,7 @@ end
 
 The text of each of `lines` (text lines with their baselines and boundaries) of `image` (bands, width, height), read by
 `model`, any `AbstractRecogniser`: each line cut out along its baseline and boundary, prepared for the network
-(`line_image`, `network_input`), read by it (`network_output`) and decoded (`decode`); with a Kraken model, as Kraken
+(`line_image`, `network_input`), read by it (`network_output`) and decoded (`decode`); with a model in Kraken's format, as Kraken
 reads it, decoded greedily. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
 Unicode Bidirectional Algorithm, as `kraken ocr` does by default (`--reorder`), which a line of Hebrew, Syriac or
 Arabic needs, the network reading it from left to right; a line of a left-to-right script alone is the same in both

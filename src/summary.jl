@@ -1,4 +1,4 @@
-# A description of a Kraken model, for a reader that does not run Julia: its layers in their order, each with what it
+# A description of a model in Kraken's format, for a reader that does not run Julia: its layers in their order, each with what it
 # computes, its number of weights and the shape of what it gives; for a recognition model every label of its output with
 # its text, its code points and its Unicode category, for a segmentation model every kind of object it finds.
 

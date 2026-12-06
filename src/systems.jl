@@ -226,7 +226,7 @@ end
 """
 	kraken_model(model) -> (path, name)
 
-The file and the name of the recognition model Kraken reads with: a published model by its name, `:catmus_medieval`
+The file and the name of the recognition model Kraken runs: a published model by its name, `:catmus_medieval`
 (CATMuS Medieval 1.6.2) or `:ppocr_medium` (PP-OCRv6 [Medium]), downloaded the first time ([`model_path`](@ref)), or the
 path of a model file, named after it.
 """
@@ -248,7 +248,7 @@ end
 		model = :catmus_medieval, threads = Threads.nthreads()) -> Vector{Page}
 
 BLLA and a recognition model, run by Kraken 7.2 (Kiessling, 2019) in Python, on the page images `images`: BLLA,
-Kraken's default segmentation model, finds the lines of each page and `model` reads them ([`kraken_model`](@ref)),
+the segmentation model Kraken runs by default, finds the lines of each page and `model` reads them ([`kraken_model`](@ref)),
 CATMuS Medieval 1.6.2 by default, or PP-OCRv6 [Medium] (`:ppocr_medium`), which only Kraken runs, on the processor. Writes for each image an ALTO or PAGE file (`format`, `:alto` or
 `:page`) into `folder`, named after the image as `f228v.kraken.alto.xml`, in place of an earlier one, and gives the pages
 read from them; an image Kraken gives nothing for is printed and left out. `text_direction` is that of the lines

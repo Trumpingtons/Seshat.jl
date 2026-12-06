@@ -1,11 +1,11 @@
 # Ported from Kraken 7.2 (kraken/lib/vgsl/layers.py, kraken/lib/ctc_decoder.py), Copyright Benjamin Kiessling, Apache License 2.0: see NOTICE.md.
-# A Kraken recognition model, read from the Core ML file (.mlmodel) in which Kraken saves it: the layers in the order of
+# A recognition model in Kraken's format, read from the Core ML file (.mlmodel) in which Kraken saves it: the layers in the order of
 # the file, with their weights laid out as Kraken's layers.py loads them, the codec and Kraken's metadata.
 
 """
 	LineRecogniser
 
-A Kraken recognition model, read from either of the formats Kraken saves (Core ML, `.mlmodel`, or safetensors,
+A recognition model in Kraken's format, read from either of the formats Kraken saves (Core ML, `.mlmodel`, or safetensors,
 `.safetensors`): its layers, the text of each output label (`codec[label + 1]`, "" for the blank, label 0), the height
 its line images are scaled to (0 for none), its number of channels, its VGSL specification, Kraken's metadata
 (`seg_type`, `one_channel_mode`, `hyper_params`...), the bytes of the Core ML file it was read from (none for one read
@@ -29,7 +29,7 @@ function Base.show(io::IO, model::LineRecogniser)
 	print(io, "LineRecogniser(", length(model.codec), " labels, height ", model.height, ", ", length(model.layers), " layers)")
 end
 
-# The numbers of the fields of Core ML's .proto files (Model.proto, NeuralNetwork.proto) that a Kraken model uses.
+# The numbers of the fields of Core ML's .proto files (Model.proto, NeuralNetwork.proto) that a model in Kraken's format uses.
 const DESCRIPTION, METADATA, USER_DEFINED, NEURAL_NETWORK, LAYERS = 2, 100, 100, 500, 1
 const KINDS = Dict(100 => :convolution, 120 => :pooling, 130 => :activation, 140 => :inner_product, 175 => :softmax,
 	310 => :permute, 430 => :bidirectional_lstm, 500 => :custom)
@@ -147,7 +147,7 @@ function read_layers(network::Bytes, source::AbstractString)
 end
 
 """
-The VGSL specification, Kraken's metadata, the Core ML network and the bytes of the file of the Kraken model saved at
+The VGSL specification, Kraken's metadata, the Core ML network and the bytes of the file of the model saved at
 `path`.
 """
 function read_kraken_file(path::AbstractString)
@@ -172,7 +172,7 @@ end
 """
 	load_model(path) -> LineRecogniser
 
-The Kraken recognition model saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), with
+The recognition model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), with
 its VGSL specification, codec and metadata, or a safetensors file (.safetensors, Kraken 7.2's default), whose
 recognition model, the only one of the file, is built from its VGSL specification, with its codec and metadata.
 Convolutions, max-pooling, reshape, group normalisation, bidirectional LSTMs, dropout and the output layer are read;

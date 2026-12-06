@@ -36,7 +36,7 @@ const MODELS = Dict(
 		"blla.mlmodel",
 		"a3ccc7309fe8df62d1cbd372706edc73db6a2a32806e3758522ed8528a734073",
 		"default-segmentation", "", "", ["Kie2020a"], "kiessling-2020"),
-	# PP-OCRv6 [Medium] (Zenodo 10.5281/zenodo.21788410, Apache 2.0), Kraken's default recognition model from Kraken 7.3,
+	# PP-OCRv6 [Medium] (Zenodo 10.5281/zenodo.21788410, Apache 2.0), the recognition model Kraken runs by default from Kraken 7.3,
 	# the medium of its three sizes: a network Seshat has no port of, which only Kraken runs (kraken_pages and
 	# kraken_readings with model = :ppocr_medium); its languages are the 44 of the table of its training data
 	:ppocr_medium => PublishedModel(

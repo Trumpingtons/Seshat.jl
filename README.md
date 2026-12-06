@@ -14,7 +14,7 @@ Reading historical manuscripts and printed books in Julia, without Python:
   (`pip install kraken==7.2`), whose `kraken` is on the PATH or in `ENV["SESHAT_KRAKEN"]`.
 - **Fine-tuning:** it trains a recognition model further on transcribed pages.
 
-It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text Kraken gives.
+It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text the models give when Kraken runs them.
 
 ## Installation
 

@@ -1,6 +1,6 @@
 # Ported from Kraken 7.2 (kraken/train/vgsl.py, kraken/lib/codec.py, kraken/lib/dataset/recognition.py), Copyright Benjamin Kiessling, Apache License 2.0: see NOTICE.md.
 # Ported in part from PyTorch 2.14, Copyright Facebook, Inc. and the PyTorch contributors, BSD 3-Clause License: see NOTICE.md.
-# Fine-tuning a Kraken recognition model as Kraken 7.2's `ketos train` trains a model it loads (`-i`), with its
+# Fine-tuning a recognition model in Kraken's format as Kraken 7.2's `ketos train` trains a model it loads (`-i`), with its
 # defaults: the lines of ALTO or PAGE files and their transcriptions, the texts normalised as Kraken's training data
 # normalises them, batches of shuffled lines, the CTC loss with dropout, the gradient clipped to a norm of 1, a step of
 # an Optimisers.jl rule (by default AdamW, with PyTorch's rule) at a constant learning rate, the character accuracy on
@@ -10,7 +10,7 @@
 """
 	TrainingLine
 
-A line to train or validate on: its image, cut and prepared as the model reads it (`line_image`; for a Kraken model,
+A line to train or validate on: its image, cut and prepared as the model reads it (`line_image`; for a model in Kraken's format,
 in grey, scaled to the model's height and padded, width × height), and its text as Kraken's training data has it.
 """
 struct TrainingLine
@@ -253,7 +253,7 @@ end
 `model` trained further on the text lines of `pages` (paths of ALTO or PAGE files with baselines, line polygons and
 transcriptions), as Kraken 7.2's `ketos train -i` trains a model it loads, with its defaults (no augmentation unless
 asked for). `model` is any `AbstractRecogniser` that provides what training needs (see `AbstractRecogniser`), such as a
-Kraken model read by `load_model`.
+model in Kraken's format read by `load_model`.
 The lines of `validation` (other page files) measure the character accuracy after each epoch; without them, a random
 tenth of the lines of `pages` does (`partition`, the share kept for training). The model given is not changed: the
 model returned is the one of the epoch of best accuracy, with Kraken's metadata of a trained model (the validation

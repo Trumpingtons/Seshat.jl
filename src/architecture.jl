@@ -1,4 +1,4 @@
-# The architecture of a Kraken model read from its file without building its network: its VGSL specification, each
+# The architecture of a model in Kraken's format read from its file without building its network: its VGSL specification, each
 # of its layers with what it computes, and its alphabet or the kinds of object it finds.
 
 const VGSL_ACTIVATIONS = Dict("r" => "ReLU", "t" => "tanh", "s" => "sigmoid", "l" => "no activation", "lr" => "leaky ReLU",
@@ -57,7 +57,7 @@ end
 	model_specification(path) -> NamedTuple
 	model_specification(name::Symbol)
 
-The architecture of the Kraken model saved at `path`, a Core ML (`.mlmodel`) or safetensors (`.safetensors`) file, or
+The architecture of the model saved at `path`, a Core ML (`.mlmodel`) or safetensors (`.safetensors`) file, or
 of the published model `name` (`:catmus_medieval`, `:default_segmentation`), read without building its network or loading
 its weights into it: its `task`, `"recognition"` or `"segmentation"`; its VGSL specification, `vgsl`; the `height` its
 input is scaled to (0 for none) and its `channels`; its `layers`, each with its block of the specification (`vgsl`),
@@ -75,7 +75,7 @@ function model_specification(path::AbstractString)
 		metadata, _ = read_safetensors(bytes, path)
 		models = JSON.parse(get(metadata, "kraken_meta", "{}"))
 		tasks = [task for (_, m) in models for task in something(get(m, "_tasks", nothing), Any[])]
-		task = "recognition" in tasks ? "recognition" : "segmentation" in tasks ? "segmentation" : error("$(path) holds no Kraken model.")
+		task = "recognition" in tasks ? "recognition" : "segmentation" in tasks ? "segmentation" : error("$(path) holds no model in Kraken's format.")
 		_, kraken = kraken_model(metadata, path, task)
 		vgsl = String(kraken["vgsl"])
 		codec = task == "recognition" && haskey(kraken, "codec") ? json_value(kraken["codec"]) : nothing
