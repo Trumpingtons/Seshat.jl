@@ -32,12 +32,16 @@ as the kernel has places, 39 for a kernel of 13 by 3, which no cache holds; a bl
 is multiplied. The image is padded once and laid out row after row, so that the patch of a place of the kernel is a
 range of its rows; a kernel of 1 by 1 takes the image as it is, its rows the patch. Each block's product goes to a
 matrix of its own, used again for every block, from which the bias and the activation write the places of the output,
-the columns of the padding left out. A block holds as many places, a power of 2 from 32 to 512, as keep its patch
+the columns of the padding left out. With `pool`, the window of a max pooling that follows the convolution and its
+ReLU, each value goes straight to its window, which keeps the largest, so that the full output is never made. A block holds as many places, a power of 2 from 32 to 512, as keep its patch
 within 1.25 MiB, the size measured fastest on an Apple M4 for the convolutions of BLLA and CATMuS Medieval; the block
 changes the time, not the output.
 """
-function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = patch_block(size(layer.weight)))
+function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = patch_block(size(layer.weight)),
+		pool::NTuple{2, Int} = (1, 1))
 	layer.activation in (:relu, :tanh, :linear, :sigmoid) || error("The activation $(layer.activation) is not one Seshat computes.")
+	pooled = pool != (1, 1)
+	pooled && layer.activation !== :relu && error("Only a convolution followed by ReLU takes its max pooling with it.")
 	width, height, channels, batch = size(x)
 	kw, kh, _, outputs = size(layer.weight)
 	pw, ph = layer.pad
@@ -52,7 +56,9 @@ function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::In
 	weights = reshape(layer.weight, kw * kh * channels, outputs)
 	product = Matrix{Float32}(undef, block, outputs)
 	patch = Matrix{Float32}(undef, direct ? 0 : block, kw * kh * channels)
-	y = Array{Float32, 4}(undef, width, height, outputs, batch)
+	# with a max pooling, the output of each window of the pooling, NNlib's size
+	y = pooled ? fill(-Inf32, (width - pool[1]) ÷ pool[1] + 1, (height - pool[2]) ÷ pool[2] + 1, outputs, batch) :
+		Array{Float32, 4}(undef, width, height, outputs, batch)
 	for b in 1:batch
 		direct || (image[pw + 1:pw + width, ph + 1:ph + height, :] = view(x, :, :, :, b))
 		for start in 1:block:places
@@ -63,7 +69,11 @@ function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::In
 				fill_patch!(patch, rows, m, start - 1, kw, kh, channels, padded)
 				LinearAlgebra.mul!(view(product, 1:m, :), view(patch, 1:m, :), weights)
 			end
-			write_places!(y, b, product, m, start - 1, padded, layer.bias, layer.activation)
+			if pooled
+				write_pooled!(y, b, product, m, start - 1, padded, width, layer.bias, pool)
+			else
+				write_places!(y, b, product, m, start - 1, padded, layer.bias, layer.activation)
+			end
 		end
 	end
 	y
@@ -110,6 +120,76 @@ function write_places!(y::Array{Float32, 4}, b::Int, product::Matrix{Float32}, m
 		end
 	end
 	nothing
+end
+
+"""
+The first `m` rows of `product`, the places from place `before` + 1 of the output computed on the padded width
+`padded`, the output `width` wide, with the bias added and ReLU applied, each kept in `y`, image `b`, where it is the
+largest of its window of the max pooling `pool` (width, height), the window's stride its size; places beyond the last
+whole window left out, as NNlib leaves them.
+"""
+function write_pooled!(y::Array{Float32, 4}, b::Int, product::Matrix{Float32}, m::Int, before::Int, padded::Int,
+		width::Int, bias::Vector{Float32}, pool::NTuple{2, Int})
+	px, py = pool
+	ow, oh = size(y, 1), size(y, 2)
+	@inbounds for o in axes(y, 3)
+		h, w = divrem(before, padded)
+		r = 1
+		while r <= m
+			n = min(m - r + 1, padded - w)
+			row = h ÷ py + 1
+			# the columns of this row in the block, from 0, those of whole windows only: [lo, hi)
+			lo, hi = w, min(w + n, width, ow * px)
+			if row <= oh && lo < hi
+				# product's row for column col is r + col - w
+				shift = r - w
+				first_whole, past_whole = cld(lo, px), fld(hi, px)
+				# windows the block cuts, at its start or its end, a column at a time
+				for col in Iterators.flatten((lo:min(hi, first_whole * px) - 1, max(lo, past_whole * px):hi - 1))
+					c = col ÷ px + 1
+					y[c, row, o, b] = max(y[c, row, o, b], max(product[shift + col, o] + bias[o], 0.0f0))
+				end
+				if px == 2
+					@simd for c in first_whole:past_whole - 1
+						left = max(product[shift + 2c, o] + bias[o], 0.0f0)
+						right = max(product[shift + 2c + 1, o] + bias[o], 0.0f0)
+						y[c + 1, row, o, b] = max(y[c + 1, row, o, b], max(left, right))
+					end
+				else
+					for c in first_whole:past_whole - 1, i in 0:px - 1
+						y[c + 1, row, o, b] = max(y[c + 1, row, o, b], max(product[shift + c * px + i, o] + bias[o], 0.0f0))
+					end
+				end
+			end
+			r += n
+			w, h = 0, h + 1
+		end
+	end
+	nothing
+end
+
+"""
+`layers` run one after the other on `x`, a convolution of stride 1 with ReLU, followed by a max pooling whose stride is
+its window (dropouts between them pass their input on), computed with its pooling in one pass.
+"""
+function run_layers(layers::AbstractVector, x::Array{Float32, 4})
+	k = 1
+	while k <= length(layers)
+		layer = layers[k]
+		next = k + 1
+		while next <= length(layers) && layers[next] isa Dropout
+			next += 1
+		end
+		if layer isa Convolution && layer.stride == (1, 1) && layer.activation === :relu && next <= length(layers) &&
+				layers[next] isa MaxPool && layers[next].window == layers[next].stride
+			x = blocked_convolution(layer, x; pool = layers[next].window)
+			k = next + 1
+		else
+			x = layer(x)::Array{Float32, 4}
+			k += 1
+		end
+	end
+	x
 end
 
 """
@@ -538,28 +618,59 @@ function run_columns!(y::Array{Float32, 4}, b::Int, direction::LSTMDirection, ga
 	nothing
 end
 
-"""[`run_columns!`](@ref) on sequences each of its own length, `lengths`."""
+"""
+[`run_columns!`](@ref) on sequences each of its own length, `lengths`. The gates of each sequence are first laid out
+from its first step to its last, read from its own end when `backward`, so that at every step all the sequences read
+the same place and the loop over them is one the compiler turns into vector instructions; a sequence past its end
+keeps its state, and its outputs there are not written.
+"""
 function run_lines!(y::Array{Float32, 4}, b::Int, direction::LSTMDirection, gates::Array{Float32, 3}, gate_offset::Int,
 		offset::Int, part::UnitRange{Int}, backward::Bool, lengths::Vector{Int})
 	n, m, before = size(direction.recurrent, 2), length(part), first(part) - 1
+	ends = lengths[part]
+	steps = maximum(ends)
+	source = zeros(Float32, m, steps, 4n)
+	@inbounds for k in 1:4n, j in 1:m
+		len = ends[j]
+		for s in 1:len
+			source[j, s, k] = gates[before + j, backward ? len + 1 - s : s, gate_offset + k]
+		end
+	end
+	out = Array{Float32, 3}(undef, m, steps, n)
+	step_lines!(out, source, direction.recurrent, ends)
+	@inbounds for k in 1:n, j in 1:m
+		len = ends[j]
+		for s in 1:len
+			y[before + j, backward ? len + 1 - s : s, offset + k, b] = out[j, s, k]
+		end
+	end
+	nothing
+end
+
+"""
+The hidden states `out` (sequences, steps, hidden) of an LSTM of recurrent weights `recurrent` over the gates `source`
+(sequences, steps, 4 × hidden), each sequence of its own length in `ends`, all taken a step at a time together.
+"""
+function step_lines!(out::Array{Float32, 3}, source::Array{Float32, 3}, recurrent::Matrix{Float32}, ends::Vector{Int})
+	m, steps, _ = size(source)
+	n = size(recurrent, 2)
 	h, c, z = zeros(Float32, m, n), zeros(Float32, m, n), Matrix{Float32}(undef, m, 4n)
-	recurrent = transpose(direction.recurrent)
-	for s in 1:maximum(view(lengths, part))
-		LinearAlgebra.mul!(z, h, recurrent)
-		@inbounds for k in 1:n, j in 1:m
-			q = before + j
-			len = lengths[q]
-			s <= len || continue
-			t = backward ? len + 1 - s : s
-			i = NNlib.sigmoid(z[j, k] + gates[q, t, gate_offset + k])
-			f = NNlib.sigmoid(z[j, n + k] + gates[q, t, gate_offset + n + k])
-			g = NNlib.tanh_fast(z[j, 2n + k] + gates[q, t, gate_offset + 2n + k])
-			o = NNlib.sigmoid(z[j, 3n + k] + gates[q, t, gate_offset + 3n + k])
-			cell = f * c[j, k] + i * g
-			c[j, k] = cell
-			hidden = o * NNlib.tanh_fast(cell)
-			h[j, k] = hidden
-			y[q, t, offset + k, b] = hidden
+	weights = transpose(recurrent)
+	for s in 1:steps
+		LinearAlgebra.mul!(z, h, weights)
+		@inbounds for k in 1:n
+			@simd for j in 1:m
+				i = NNlib.sigmoid(z[j, k] + source[j, s, k])
+				f = NNlib.sigmoid(z[j, n + k] + source[j, s, n + k])
+				g = NNlib.tanh_fast(z[j, 2n + k] + source[j, s, 2n + k])
+				o = NNlib.sigmoid(z[j, 3n + k] + source[j, s, 3n + k])
+				cell = f * c[j, k] + i * g
+				hidden = o * NNlib.tanh_fast(cell)
+				running = s <= ends[j]
+				c[j, k] = ifelse(running, cell, c[j, k])
+				h[j, k] = ifelse(running, hidden, h[j, k])
+				out[j, s, k] = hidden
+			end
 		end
 	end
 	nothing

@@ -1351,12 +1351,19 @@ checked to find the same lines and read the same text:
 \item \textbf{The LSTM layers.} BLLA's take the 300 or 450 rows, or columns, of the map a step at a time together,
   and CATMuS Medieval's the lines of a page, each with its own length, each step one product for all of them, as
   PyTorch takes a batch: BLLA's four layers take 0.5 s a page, against 2.1 s one row at a time and Kraken's 3.4 s.
+  The lines of a page, of their own lengths, are laid out from their first step to their last, from their own end
+  when read backward, so that at each step all of them read the same place and the compiler turns the loop over them
+  into vector instructions: CATMuS Medieval's three layers take 0.31 s for the 31 lines of folio 228r, against 0.47 s,
+  with the same output, bit for bit.
 \item \textbf{The convolutions.} Of stride 1, they copy the patches of the image a block of 32 to 512 places at a
   time, as many as keep the patch within 1.25 MiB, multiplied while the block is in the cache, where NNlib copies those
   of the whole image first, a matrix 39 times the image for a kernel of 13 by 3. Each block's product goes to a small
   matrix used again for every block, from which the bias and the activation write the output; a kernel of 1 by 1 takes
-  the image as it is, with no copy. The output is NNlib's, bit for bit, in a quarter of the time or less, and every
-  convolution takes fewer bytes than NNlib took.
+  the image as it is, with no copy. A convolution with ReLU followed by a max pooling, as CATMuS Medieval's first
+  three are, writes each value straight to its square of the pooling, which keeps the largest, so that the full output
+  is never made: the layers before the LSTMs take 1.02 s for the 31 lines of folio 228r, against 1.20 s, and 886 MiB,
+  against 2,302. The output is NNlib's, bit for bit, in a quarter of the time or less, and every convolution takes
+  fewer bytes than NNlib took.
 \item \textbf{Compiling.} A workload of small networks of the same layers is run when Seshat is precompiled, so that
   the first page of a session compiles for 2.3 s in Step 2 and 6.6 s in Step 3, against 10.4 s and 11.8 s.
 \end{itemize}

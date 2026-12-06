@@ -220,10 +220,7 @@ The probability of each label (rows, label 0 the blank first) at each step along
 prepared line image (height, width) with values from 0 to 1, ink high, as Kraken's input transforms make it.
 """
 function probabilities(model::LineRecogniser, line::AbstractMatrix{<:Real})
-	x = reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1)
-	for layer in model.layers
-		x = layer(x)
-	end
+	x = run_layers(model.layers, reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1))
 	logits = permutedims(x[:, 1, :, 1])
 	NNlib.softmax(logits; dims = 1)
 end
@@ -301,11 +298,7 @@ function network_outputs(model::LineRecogniser, inputs::AbstractVector)
 	features = Vector{Array{Float32, 4}}(undef, length(inputs))
 	Threads.@threads :dynamic for i in eachindex(inputs)
 		line = inputs[i]
-		x = reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1)
-		for layer in layers[1:first_lstm - 1]
-			x = layer(x)
-		end
-		features[i] = x
+		features[i] = run_layers(layers[1:first_lstm - 1], reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1))
 	end
 	all(f -> size(f, 2) == 1 && size(f, 4) == 1, features) ||
 		return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)

@@ -241,6 +241,17 @@ end
 		@test maximum(abs.(got .- expected)) < 0.01
 	end
 
+	@testset "a convolution and its max pooling in one pass, as NNlib computes them one after the other" begin
+		layer = Seshat.Convolution(randn(Xoshiro(31), Float32, 13, 3, 4, 6), randn(Xoshiro(32), Float32, 6), (6, 1), (1, 1), :relu)
+		# odd sizes, so that a last row and column fall outside the windows, and blocks that cut the rows
+		x = randn(Xoshiro(33), Float32, 37, 11, 4, 2)
+		for block in (32, 64, 512)
+			@test Seshat.blocked_convolution(layer, x; block, pool = (2, 2)) == Seshat.NNlib.maxpool(layer(x), (2, 2); stride = (2, 2))
+		end
+		layers = Any[layer, Seshat.Dropout(0.1, 2), Seshat.MaxPool((2, 2), (2, 2))]
+		@test Seshat.run_layers(layers, x) == Seshat.NNlib.maxpool(layer(x), (2, 2); stride = (2, 2))
+	end
+
 	@testset "lines and regions on drawn maps, and their ALTO and PAGE files, as Kraken finds and writes them" begin
 		model = load_segmenter(:default_segmentation)
 		case = FIXTURES["segment"]
