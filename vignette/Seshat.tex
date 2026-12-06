@@ -42,7 +42,7 @@
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 
 % characters of early printed books that Source Sans does not have
-\newfontfamily\junicode{Junicode}
+\newfontfamily\junicode{Junicode-Regular.otf}[Path={resources/}]  % Junicode 2, SIL Open Font License (resources/Junicode-OFL.txt)
 \newcommand{\early}[1]{{\junicode #1}}
 
 \begin{document}
@@ -1202,6 +1202,46 @@ Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
   the shuffling, the dropout and the weights of new outputs are drawn by Julia's random generator, not PyTorch's, so a
   training does not follow Kraken's step for step.
 \end{itemize}
+
+\nmsection{Timing comparisons and profiling}
+Seshat reads what Kraken reads, so the two can also be compared on how long they take. On 6 December 2026, both found
+and read the lines of the seven pages of the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758,
+with BLLA and CATMuS Medieval 1.6.2, the same files in both.
+\begin{valuetable}{@{}P{25mm} L@{}}
+ & How the times were taken \\ \midrule
+Threads & One thread each: Julia started with one thread and OpenBLAS with one (\texttt{OPENBLAS\_NUM\_THREADS=1}); Kraken with its own default of one thread for PyTorch \\
+Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment\_pages} and reading them with \fn{recognise\_pages}, as Steps 2.7 and 3.8 of Pollis's Transcription panel do, each run a second time in the same session, so that the time of compiling Julia's code is left out; the first runs take about a minute more each \\
+Kraken & Kraken 7.2 on PyTorch 2.14.0, in one call of \texttt{kraken segment -bl \ldots\ ocr} for the seven pages; its time reading the lines is the sum of the times of its progress bars \\
+\end{valuetable}
+
+\vspace{4pt}
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{30mm} >{\raggedleft\arraybackslash}p{30mm} >{\raggedleft\arraybackslash}p{18mm}@{}}
+Task & Seshat (Julia) & Kraken (Python) & Ratio \\ \midrule
+Finding the lines, BLLA & 4 min 37 s & about 2 min 29 s & 1.9 \\
+Reading the lines, CATMuS Medieval & 3 min 34 s & 2 min 14 s & 1.6 \\
+\end{valuetable}
+
+Kraken's time finding the lines is the rest of its whole run, 4 min 43 s, after the 2 min 14 s of reading: it also
+holds the start of Python, the loading of both models and the writing of the ALTO files, so that Kraken alone finds the
+lines somewhat faster. Both read the six pages of the benchmark with the same mistakes: a character error rate of 3.8\%
+and a word error rate of 19.8\%.
+
+\nmsub{Where the time may go}
+The code points to two places, which a profile has to confirm:
+\begin{itemize}
+\item \textbf{Convolutions.} BLLA is mostly convolutions, over the whole page, and CATMuS Medieval starts with them.
+  Seshat computes them with \texttt{NNlib.conv}, which unrolls the patches of the image into one large matrix and
+  multiplies it with OpenBLAS. PyTorch has convolutions of its own for the processor, which mostly do without that
+  matrix. On a whole page this may be most of the ratio of 1.9.
+\item \textbf{The LSTM layers.} Most of reading a line is in its LSTM layers. Seshat multiplies the recurrent weights at
+  each point along the line in a loop of its own, without BLAS, whose threads cost more than such a small product;
+  PyTorch does the same step in its LSTM routines in C++. On one thread, this loop is a likely place for the ratio of 1.6.
+\end{itemize}
+Finding the lines also turns the network's maps into lines, in Seshat's own Julia, which may take part of its time.
+
+\nmsub{Profiling}
+A profile of \fn{segment\_pages} and of \fn{recognise\_pages} on the same pages, on one thread, says how the time divides among the
+convolutions, the LSTM layers and the rest, and so which of them to make faster first.
 
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
