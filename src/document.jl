@@ -89,7 +89,8 @@ function segment_pages(segmenter, files, images = files; text_direction::Abstrac
 	map(files, images) do file, image
 		started = time()
 		segmentation = segment(segmenter, read_image(image); path = relpath(image, dirname(file)), text_direction)
-		println(length(segmentation.lines), " lines found on ", basename(file), " in ", page_time(time() - started))
+		n = length(segmentation.lines)
+		println(basename(file), ": ", n, n == 1 ? " line" : " lines", " found in ", page_time(time() - started))
 		segmentation
 	end
 end
@@ -121,7 +122,7 @@ function read_pages(files)
 	isempty(files) && throw(ArgumentError("There are no ALTO or PAGE files to read the lines from."))
 	map(files) do file
 		page = read_page(file)
-		println(length(page.lines), " lines in ", basename(file))
+		println(basename(file), ": ", length(page.lines), length(page.lines) == 1 ? " line" : " lines")
 		page
 	end
 end
@@ -130,13 +131,13 @@ end
 	recognise_pages(model, pages; kwargs...) -> Vector{Vector{Prediction}}
 
 The lines of each of `pages` read by `model`: `recognise` without the colours of the ink, with `kwargs`
-(`base_direction`...). Prints the number of lines read on each page and the time it took.
+(`base_direction`...). Prints, for each page, the number of its lines transcribed and the time it took.
 """
 function recognise_pages(model::AbstractRecogniser, pages; kwargs...)
 	map(pages) do page
 		started = time()
 		predictions = recognise(model, page; colours = false, kwargs...)
-		println(length(predictions), " lines read on ", basename(page.image), " in ", page_time(time() - started))
+		println(basename(page.image), ": ", length(predictions), length(predictions) == 1 ? " line" : " lines", " transcribed in ", page_time(time() - started))
 		predictions
 	end
 end
@@ -245,6 +246,9 @@ function write_transcription(folder::AbstractString, name::AbstractString, pages
 		path
 	end
 	written = String[]
+	# the outlines of the words of each page, cut once for the ALTO, PAGE and hOCR files
+	outlines = isempty(intersect(Symbol.(formats), (:alto, :page, :hocr))) ? nothing :
+		[line_outlines(page.lines, lines_read) for (page, lines_read) in zip(pages, predictions)]
 	for format in Symbol.(formats)
 		if format in (:alto, :page)
 			for (k, (page, lines_read)) in enumerate(zip(pages, predictions))
@@ -252,18 +256,18 @@ function write_transcription(folder::AbstractString, name::AbstractString, pages
 				image = image_reference(page.image, folder)
 				source = files === nothing ? nothing : sources[k]
 				if source !== nothing && layout_format(source) === format
-					write_texts(source, path, lines_read; image)
+					write_texts(source, path, lines_read; image, outlines = outlines[k])
 				else
 					lines_only = Segmentation(image, page.width, page.height, [TextLine(l.id, l.baseline, l.boundary, "") for l in page.lines],
 						fill("default", length(page.lines)), Region[], [Int[] for _ in page.lines])
 					format === :alto ? write_alto(path, lines_only) : write_page_xml(path, lines_only)
-					write_texts(path, path, lines_read)
+					write_texts(path, path, lines_read; outlines = outlines[k])
 				end
 				println("Written: ", path)
 				push!(written, path)
 			end
 		elseif format === :hocr
-			push!(written, write_hocr(guarded(joinpath(folder, name * ".hocr.html")), pages, predictions; title = name, language))
+			push!(written, write_hocr(guarded(joinpath(folder, name * ".hocr.html")), pages, predictions; title = name, language, outlines))
 		elseif format === :txt
 			push!(written, write_plain_text(guarded(joinpath(folder, name * ".txt")), pages, predictions))
 		else

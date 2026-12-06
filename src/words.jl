@@ -61,34 +61,37 @@ function ray_boundary_intersection(origin::Vector{Float64}, direction::Vector{Fl
 end
 
 """
+The point where the ray from `point` along `direction`, turned by `sign` (1 or -1), first meets an edge of `polygon`,
+in the order of its edges, as Kraken's `_test_intersect` finds it, or `nothing` when it meets none.
+"""
+function ray_crossing(point::NTuple{2, Float64}, direction::NTuple{2, Float64}, sign::Float64, polygon)
+	n = length(polygon)
+	# NumPy's `(uv * dir * (1, -1))[::-1]` with dir = (1, -1), then (-1, 1)
+	w = (direction[2] * sign, direction[1] * sign)
+	@inbounds for i in 1:n
+		previous = polygon[i == 1 ? n : i - 1]
+		u = (point[1] - Float64(previous[1]), point[2] - Float64(previous[2]))
+		v = (Float64(polygon[i][1] - previous[1]), Float64(polygon[i][2] - previous[2]))
+		z = v[1] * w[1] + v[2] * w[2]
+		t1 = (v[1] * u[2] - v[2] * u[1]) / (z + eps(Float64))
+		t2 = (u[1] * w[1] + u[2] * w[2]) / (z + eps(Float64))
+		# the first edge in order, not the nearest, as NumPy's `np.where(t1 >= 0)[0].min()` takes it; the point along
+		# `uv * dir`, dir = (1, -1), then (-1, 1)
+		0.0 <= t2 <= 1.0 && t1 >= 0 && return (point[1] + t1 * (direction[1] * (sign * 1.0)), point[2] + t1 * (direction[2] * (sign * -1.0)))
+	end
+	nothing
+end
+
+"""
 The two points where the rays from `point` along `direction` and against it first meet the edges of `polygon`, in the
 order of its edges, as Kraken's `_test_intersect` finds them (four numbers), or `nothing` when a ray meets none.
 """
-function test_intersect(point::Vector{Float64}, direction::Vector{Float64}, polygon)
-	n = length(polygon)
-	found = Float64[]
-	for sign in (1.0, -1.0)
-		# NumPy's `(uv * dir * (1, -1))[::-1]` with dir = (1, -1), then (-1, 1)
-		w = reverse(direction .* sign)
-		first_t = nothing
-		for i in 1:n
-			previous = polygon[mod1(i - 1, n)]
-			u = point .- Float64[previous[1], previous[2]]
-			v = Float64[polygon[i][1] - previous[1], polygon[i][2] - previous[2]]
-			z = v[1] * w[1] + v[2] * w[2]
-			t1 = (v[1] * u[2] - v[2] * u[1]) / (z + eps(Float64))
-			t2 = (u[1] * w[1] + u[2] * w[2]) / (z + eps(Float64))
-			# the first edge in order, not the nearest, as NumPy's `np.where(t1 >= 0)[0].min()` takes it
-			if 0.0 <= t2 <= 1.0 && t1 >= 0
-				first_t = t1
-				break
-			end
-		end
-		first_t === nothing && return nothing
-		# the point along `uv * dir`, dir = (1, -1), then (-1, 1)
-		append!(found, point .+ first_t .* (direction .* (sign .* [1.0, -1.0])))
-	end
-	found
+function test_intersect(point::NTuple{2, Float64}, direction::NTuple{2, Float64}, polygon)
+	a = ray_crossing(point, direction, 1.0, polygon)
+	a === nothing && return nothing
+	b = ray_crossing(point, direction, -1.0, polygon)
+	b === nothing && return nothing
+	(a[1], a[2], b[1], b[2])
 end
 
 """
@@ -117,12 +120,13 @@ function polygon_section(bl, dists, boundary, d1::Real, d2::Real)
 	clamped(d) = min(length_ - eps(Float64), d == 0 ? eps(Float64) : Float64(d))
 	function crossing(d)
 		k = searchsortedfirst(dists, d)
-		start, stop = Float64.(bl[k - 1]), Float64.(bl[k])
-		direction = stop - start
-		len = hypot(direction...)
-		unit = len < eps(Float64) ? direction : direction / len
-		at = start + (d - dists[k - 1]) * unit
-		points = test_intersect(at, reverse(unit), boundary)
+		start = (Float64(bl[k - 1][1]), Float64(bl[k - 1][2]))
+		stop = (Float64(bl[k][1]), Float64(bl[k][2]))
+		direction = (stop[1] - start[1], stop[2] - start[2])
+		len = hypot(direction[1], direction[2])
+		unit = len < eps(Float64) ? direction : (direction[1] / len, direction[2] / len)
+		at = (start[1] + (d - dists[k - 1]) * unit[1], start[2] + (d - dists[k - 1]) * unit[2])
+		points = test_intersect(at, (unit[2], unit[1]), boundary)
 		points === nothing ? (nothing, at) : (round.(points), at)
 	end
 	(p1, at1), (p2, at2) = crossing(clamped(d1)), crossing(clamped(d2))
@@ -179,12 +183,12 @@ a `String` naming the `TextStyle` `red_ink` (`FONTCOLOR="FF0000"`) in `STYLEREFS
 in PAGE, a `Word` with a `TextStyle` of `textColour="red"` or `strikethrough="true"`. Everything else of the file is
 kept; the predictions are those of the lines of `source`, read by [`recognise`](@ref), which gives each character its
 position along the baseline as Kraken does; a line without them, or without an outline, gets its text in one `String`
-(ALTO) or its `TextEquiv` alone (PAGE). With `image`, the file names that image instead.
+(ALTO) or its `TextEquiv` alone (PAGE). With `image`, the file names that image instead. `outlines`, the outlines of
+the words of the lines of `source` ([`line_outlines`](@ref)), saves cutting them again when they are at hand.
 """
 function write_texts(source::AbstractString, destination::AbstractString, predictions::Vector{Prediction};
-		image::Union{Nothing, AbstractString} = nothing)
-	page = read_page(source)
-	shapes = Dict(l.id => l for l in page.lines)
+		image::Union{Nothing, AbstractString} = nothing, outlines::Union{Nothing, AbstractDict} = nothing)
+	outlines = outlines === nothing ? line_outlines(read_page(source).lines, predictions) : outlines
 	predicted = Dict(p.id => p for p in predictions)
 	doc = EzXML.readxml(source)
 	root = EzXML.root(doc)
@@ -193,10 +197,10 @@ function write_texts(source::AbstractString, destination::AbstractString, predic
 	red = false
 	for node in EzXML.findall(".//*[local-name()='TextLine']", root, NO_NAMESPACES)
 		id = attribute(node, alto ? "ID" : "id")
-		(id === nothing || !haskey(predicted, id) || !haskey(shapes, id)) && continue
-		line, prediction = shapes[id], predicted[id]
+		(id === nothing || !haskey(predicted, id) || !haskey(outlines, id)) && continue
+		prediction = predicted[id]
 		red |= any(==(:red), prediction.colours)
-		alto ? write_alto_words!(node, line, prediction, counters) : write_page_words!(node, line, prediction, counters)
+		alto ? write_alto_words!(node, prediction, outlines[id], counters) : write_page_words!(node, prediction, outlines[id], counters)
 	end
 	alto && red && add_red_style!(root)
 	if image !== nothing
@@ -212,14 +216,40 @@ function write_texts(source::AbstractString, destination::AbstractString, predic
 	destination
 end
 
-"""The outline of each character of `prediction` on its line, and the outline of each of its segments."""
+"""
+The outlines of a line read, as Kraken cuts them out of the line's outline: `cuts`, the outline of each character;
+`segments`, its words and runs of spaces ([`segments`](@ref)); and `segment_cuts`, the outline of each segment.
+"""
+struct WordOutlines
+	cuts::Vector{Vector{NTuple{2, Int}}}
+	segments::Vector{Segment}
+	segment_cuts::Vector{Vector{NTuple{2, Int}}}
+end
+
+"""
+The outlines of the characters and segments of `prediction` on its line, or `nothing` for a line read with no
+character, without the positions of its characters, or without an outline.
+"""
 function word_outlines(line::TextLine, prediction::Prediction)
-	(line.boundary === nothing || length(prediction.positions) != length(prediction.characters)) && return nothing
+	(isempty(prediction.characters) || line.boundary === nothing ||
+		length(prediction.positions) != length(prediction.characters)) && return nothing
 	bl, dists = extended_baseline(line.baseline, line.boundary)
 	cuts = [polygon_section(bl, dists, line.boundary, p...) for p in prediction.positions]
-	segment_cut(s::Segment) = (flat = [d for k in s.characters for d in prediction.positions[k]];
-		polygon_section(bl, dists, line.boundary, minimum(flat), maximum(flat)))
-	cuts, segment_cut
+	parts = segments(prediction.characters)
+	segment_cuts = map(parts) do s
+		ends = (d for k in s.characters for d in prediction.positions[k])
+		polygon_section(bl, dists, line.boundary, minimum(ends), maximum(ends))
+	end
+	WordOutlines(cuts, parts, segment_cuts)
+end
+
+"""
+The outlines of each line of `lines` that `predictions` read, under its id ([`word_outlines`](@ref)): computed once for
+a page, for the ALTO, PAGE and hOCR files written of it.
+"""
+function line_outlines(lines, predictions)
+	predicted = Dict(p.id => p for p in predictions)
+	Dict{String, Union{Nothing, WordOutlines}}(line.id => word_outlines(line, predicted[line.id]) for line in lines if haskey(predicted, line.id))
 end
 
 """The colour of a segment's ink, that of its characters: `:red`, `:struck` or neither."""
@@ -227,17 +257,16 @@ segment_colour(prediction::Prediction, s::Segment) =
 	s.space || isempty(prediction.colours) ? :none : prediction.colours[first(s.characters)]
 
 """The ALTO `TextLine` `node` with the words of `prediction`, as Kraken's ALTO template writes them."""
-function write_alto_words!(node, line::TextLine, prediction::Prediction, counters::Vector{Int})
+function write_alto_words!(node, prediction::Prediction, outlines::Union{Nothing, WordOutlines}, counters::Vector{Int})
 	for c in [c for c in EzXML.eachelement(node) if EzXML.nodename(c) in ("String", "SP", "HYP")]
 		EzXML.unlink!(c)
 	end
-	outlines = word_outlines(line, prediction)
-	if isempty(prediction.characters) || outlines === nothing
+	if outlines === nothing
 		EzXML.addelement!(node, "String")["CONTENT"] = prediction.text
 		return
 	end
-	cuts, segment_cut = outlines
-	for (n, s) in enumerate(segments(prediction.characters))
+	cuts = outlines.cuts
+	for (n, s) in enumerate(outlines.segments)
 		x0, y0, x1, y1 = max_bbox(cuts[s.characters])
 		box(e) = (e["HPOS"] = string(x0); e["VPOS"] = string(y0); e["WIDTH"] = string(x1 - x0); e["HEIGHT"] = string(y1 - y0))
 		# ALTO forbids a space before the first String, so Kraken writes a leading run of spaces as a String
@@ -254,7 +283,7 @@ function write_alto_words!(node, line::TextLine, prediction::Prediction, counter
 			colour = segment_colour(prediction, s)
 			colour === :red && (word["STYLEREFS"] = RED_STYLE)
 			colour === :struck && (word["STYLE"] = "strikethrough")
-			EzXML.addelement!(EzXML.addelement!(word, "Shape"), "Polygon")["POINTS"] = join((v for p in segment_cut(s) for v in p), ' ')
+			EzXML.addelement!(EzXML.addelement!(word, "Shape"), "Polygon")["POINTS"] = join((v for p in outlines.segment_cuts[n] for v in p), ' ')
 			for k in s.characters
 				c = prediction.characters[k]
 				gx0, gy0, gx1, gy1 = max_bbox([cuts[k]])
@@ -272,11 +301,10 @@ function write_alto_words!(node, line::TextLine, prediction::Prediction, counter
 end
 
 """The PAGE `TextLine` `node` with the words of `prediction`, as Kraken's PAGE template writes them."""
-function write_page_words!(node, line::TextLine, prediction::Prediction, counters::Vector{Int})
+function write_page_words!(node, prediction::Prediction, outlines::Union{Nothing, WordOutlines}, counters::Vector{Int})
 	for c in [c for c in EzXML.eachelement(node) if EzXML.nodename(c) in ("Word", "TextEquiv")]
 		EzXML.unlink!(c)
 	end
-	outlines = word_outlines(line, prediction)
 	# the words and the line's text go after its outline and baseline, before its style, user data and labels
 	anchor = nothing
 	for c in EzXML.eachelement(node)
@@ -298,15 +326,15 @@ function write_page_words!(node, line::TextLine, prediction::Prediction, counter
 		EzXML.addelement!(equiv, "Unicode", text)
 	end
 	text_equiv!(parent, text, conf) = fill_equiv!(EzXML.addelement!(parent, "TextEquiv"), text, conf)
-	if isempty(prediction.characters) || outlines === nothing
+	if outlines === nothing
 		isempty(prediction.text) || fill_equiv!(place("TextEquiv"), prediction.text, nothing)
 		return
 	end
-	cuts, segment_cut = outlines
-	for s in segments(prediction.characters)
+	cuts = outlines.cuts
+	for (n, s) in enumerate(outlines.segments)
 		word = place("Word")
 		word["id"] = "segment_$(counters[1])"
-		EzXML.addelement!(word, "Coords")["points"] = join(("$(p[1]),$(p[2])" for p in segment_cut(s)), ' ')
+		EzXML.addelement!(word, "Coords")["points"] = join(("$(p[1]),$(p[2])" for p in outlines.segment_cuts[n]), ' ')
 		for k in s.characters
 			c = prediction.characters[k]
 			glyph = EzXML.addelement!(word, "Glyph")

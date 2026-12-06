@@ -194,7 +194,7 @@ predictions = recognise_pages(model, pages)
 write_transcription("ms758/transcription", "ms758", pages, predictions; files)
 \end{verbatim}
 }
-\fn{recognise\_pages} prints the lines read on each page and the time it took. \fn{write\_transcription} writes, in
+\fn{recognise\_pages} prints, for each page, the number of its lines transcribed and the time it took. \fn{write\_transcription} writes, in
 the folder given, each page in ALTO and PAGE XML, named after its image (\texttt{folio\_1r.alto.xml}), and the whole
 document in hOCR, plain text and LaTeX, named as asked (\texttt{ms758.hocr.html}, \texttt{ms758.txt},
 \texttt{ms758.tex}); \texttt{formats} chooses among them. Each file is printed as it is written.

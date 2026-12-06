@@ -131,6 +131,26 @@ end
 model_file(model::Symbol) = model_path(model)
 model_file(model::AbstractString) = expanduser(model)
 
+"""Seshat's repository, where its models in Julia are described."""
+const SESHAT_REPOSITORY = "https://github.com/Trumpingtons/Seshat.jl"
+
+# The work each published model Seshat runs in Julia is based on
+const MODEL_SOURCES = Dict(:default_segmentation => "Kiessling (2020)", :catmus_medieval => "Clérice et al. (2024), CATMuS Medieval 1.6.2")
+
+"""
+Prints what the `task` model `model` is: a published model, the work it is based on, its network weights those of its
+authors' reference implementation in PyTorch; or the file of another model, run in Julia.
+"""
+function show_model_source(model::Union{Symbol, AbstractString}, task::AbstractString)
+	name = model isa Symbol ? get(MODEL_ALIASES, model, model) : nothing
+	if name !== nothing && haskey(MODEL_SOURCES, name)
+		println(uppercasefirst(task), " model: a model in Julia based on ", MODEL_SOURCES[name], ", with network weights identical to")
+		println("  those of the authors' reference implementation in PyTorch; see ", SESHAT_REPOSITORY)
+	else
+		println(uppercasefirst(task), " model: ", basename(model_file(model)), ", run in Julia by Seshat.jl; see ", SESHAT_REPOSITORY)
+	end
+end
+
 """
 	segment(doc::Document; model = :default_segmentation, format = :alto) -> (files, segmentations)
 
@@ -143,7 +163,7 @@ function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_
 	run_step("Step 2: Segmentation") do
 		file = model_file(model)
 		specification = model_specification(file)
-		println(basename(file), ": a ", specification.task, " model")
+		show_model_source(model, specification.task)
 		segmenter = load_segmenter(file)
 		show_checks(check_model(segmenter, specification.vgsl; source = file, architecture = file))
 		segmentations = segment_pages(segmenter, doc.images, doc.page_images; text_direction = doc.text_direction)
@@ -178,14 +198,19 @@ function recognise(doc::Document; model::Union{Symbol, AbstractString} = :catmus
 	end
 end
 
-"""The lines of the lines files `files` of `doc` read by `model` and written, as [`recognise`](@ref) gives them."""
+"""
+The lines of the lines files `files` of `doc` read by `model` and written, as [`recognise`](@ref) gives them: those of
+`segmentations` when Step 2 found them, else those the files hold.
+"""
 function read_document(doc::Document, files, model, lines::Symbol, segmentations)
 	file = model_file(model)
 	specification = model_specification(file)
-	println(basename(file), ": a ", specification.task, " model")
+	show_model_source(model, specification.task)
 	recogniser = load_model(file)
 	show_checks(check_model(recogniser, specification.vgsl; text = doc.characters, source = file, architecture = file))
-	pages = read_pages(files)
+	# the lines Step 2 found, as they are in memory and as its files hold them; or those of the files
+	pages = segmentations === nothing ? read_pages(files) :
+		[Page(abspath(joinpath(dirname(image), s.image)), s.width, s.height, s.lines) for (image, s) in zip(doc.images, segmentations)]
 	predictions = recognise_pages(recogniser, pages; base_direction = doc.base_direction)
 	write_transcription(joinpath(doc.folder, "transcription"), basename(document_path(doc.source)), pages, predictions;
 		files, tex = (; right_to_left = doc.base_direction === :R))
@@ -231,17 +256,53 @@ function evaluate(doc::Document, texts::NamedTuple; alone::Bool = texts.lines ==
 end
 
 """
+	Transcription
+
+What [`transcribe`](@ref) gives: `document`, the [`Document`](@ref); `lines`, the lines found by [`segment`](@ref);
+`texts`, the text read by [`recognise`](@ref); and `rates`, the comparison with the benchmark by [`evaluate`](@ref), or
+`nothing` without a benchmark. It prints as a short summary, and can be taken apart as
+`doc, lines, texts, rates = transcribe(...)`.
+"""
+struct Transcription
+	document::Document
+	lines::NamedTuple
+	texts::NamedTuple
+	rates::Union{NamedTuple, Nothing}
+end
+
+Base.iterate(t::Transcription, state::Int = 1) =
+	state > 4 ? nothing : ((t.document, t.lines, t.texts, t.rates)[state], state + 1)
+
+function Base.show(io::IO, t::Transcription)
+	pages, lines = length(t.texts.pages), sum(length, t.texts.predictions; init = 0)
+	print(io, "Transcription(", pages, pages == 1 ? " page, " : " pages, ", lines, lines == 1 ? " line)" : " lines)")
+end
+
+function Base.show(io::IO, ::MIME"text/plain", t::Transcription)
+	pages, lines = length(t.texts.pages), sum(length, t.texts.predictions; init = 0)
+	print(io, "Transcription: ", pages, pages == 1 ? " page, " : " pages, ", lines, lines == 1 ? " line" : " lines",
+		" transcribed, written to ", joinpath(t.document.folder, "transcription"))
+	t.rates === nothing && return
+	percent(rate) = rate === nothing ? "-" : string(round(100rate; digits = 1), "%")
+	for row in t.rates.rates
+		print(io, "\n  ", row.name, ": CER ", percent(row.cer), ", WER ", percent(row.wer))
+	end
+end
+
+"""
 	transcribe(source; benchmark = nothing, direction = :auto, segmentation = :default_segmentation,
-		recognition = :catmus_medieval, format = :alto) -> (document, lines, texts, rates)
+		recognition = :catmus_medieval, format = :alto) -> Transcription
 	transcribe(name::Symbol; folder = string(name), ...)
 
 Steps 1 to 4 in one call: the [`document`](@ref) of `source` (or the example document `name`), its lines found by
 [`segment`](@ref) with the model `segmentation`, read by [`recognise`](@ref) with the model `recognition`, and, when
-it has a benchmark, compared with it by [`evaluate`](@ref) (`rates`, else `nothing`).
+it has a benchmark, compared with it by [`evaluate`](@ref). Gives a [`Transcription`](@ref): `document`, `lines`,
+`texts` and `rates` (`nothing` without a benchmark).
 
 ```julia
 result = transcribe(:leipzig_ms758)
 result = transcribe("~/pages"; benchmark = "~/pages/truth")
+result.texts.predictions[1]  # the lines read on the first page
 ```
 """
 function transcribe(source::Union{AbstractString, Symbol}; benchmark::Union{AbstractString, Nothing} = nothing,
@@ -252,5 +313,5 @@ function transcribe(source::Union{AbstractString, Symbol}; benchmark::Union{Abst
 	lines = segment(doc; model = segmentation, format)
 	texts = recognise(doc, lines; model = recognition)
 	rates = doc.truth === nothing ? nothing : evaluate(doc, texts)
-	(document = doc, lines = lines, texts = texts, rates = rates)
+	Transcription(doc, lines, texts, rates)
 end

@@ -62,6 +62,9 @@ Prediction(id::AbstractString, text::AbstractString, characters::Vector{Characte
 Prediction(id::AbstractString, text::AbstractString, characters::Vector{Character}) =
 	Prediction(id, text, characters, fill(:none, length(characters)))
 
+# A line read, shown by its id and text; its characters, colours and positions are its fields
+Base.show(io::IO, prediction::Prediction) = print(io, "Prediction(", repr(prediction.id), ", ", repr(prediction.text), ")")
+
 """
 `line` of `image` cut out and prepared for the network of `model`, `(; cut, input)`, or `nothing` where Kraken emits an
 empty record: a line without a boundary, one it cannot cut (outside the image, or a baseline shorter than 5 pixels),

@@ -27,15 +27,14 @@ hocr_title(box, properties...) = join(["bbox $(box[1]) $(box[2]) $(box[3]) $(box
 hocr_style(colour::Symbol) = colour === :red ? " style=\"color:#ff0000\"" :
 	colour === :struck ? " style=\"color:#ff0000;text-decoration:line-through\"" : ""
 
-"""The `span` of each word of `prediction` on `line`, and the spaces between them, as Kraken cuts the line into words."""
-function hocr_words(io::IO, line::TextLine, prediction::Prediction, ids::Vector{Int})
-	outlines = word_outlines(line, prediction)
-	if isempty(prediction.characters) || outlines === nothing
+"""The `span` of each word of `prediction`, and the spaces between them, as Kraken cuts the line into words (`outlines`)."""
+function hocr_words(io::IO, prediction::Prediction, outlines::Union{Nothing, WordOutlines}, ids::Vector{Int})
+	if outlines === nothing
 		print(io, xml_escape(prediction.text))
 		return
 	end
-	cuts, _ = outlines
-	words = [s for s in segments(prediction.characters) if !s.space]
+	cuts = outlines.cuts
+	words = [s for s in outlines.segments if !s.space]
 	for (n, s) in enumerate(words)
 		ids[3] += 1
 		confidence = round(Int, 100 * sum(Float64(prediction.characters[k].confidence) for k in s.characters) / length(s.characters))
@@ -54,11 +53,13 @@ Kraken and Tesseract write: a page to an `ocr_page`, with its image (by its path
 path when they share no folder but the root) and its size, a line to an `ocr_line`, with its box and baseline, and a
 word to an `ocrx_word`, with its box and its confidence from 0 to 100 (`x_wconf`), the mean of those of its characters. A word in red ink is red, and one struck through in red is
 struck through. A line read without the positions of its characters, or without an outline, has its text in one piece.
-`language` is the document's ISO 639 code, as `la`. Prints the path.
+`language` is the document's ISO 639 code, as `la`. `outlines`, the outlines of the words of each page
+([`line_outlines`](@ref)), saves cutting them again when they are at hand. Prints the path.
 """
 function write_hocr(path::AbstractString, pages::AbstractVector{Page}, predictions::AbstractVector{<:AbstractVector{Prediction}};
-		title::AbstractString = "", language::AbstractString = "")
+		title::AbstractString = "", language::AbstractString = "", outlines::Union{Nothing, AbstractVector} = nothing)
 	length(pages) == length(predictions) || throw(ArgumentError("$(length(predictions)) lists of predictions for $(length(pages)) pages"))
+	outlines = outlines === nothing ? [line_outlines(page.lines, lines_read) for (page, lines_read) in zip(pages, predictions)] : outlines
 	folder = dirname(abspath(path))
 	lang = isempty(language) ? "" : " xml:lang=\"$(xml_escape(language))\" lang=\"$(xml_escape(language))\""
 	io = IOBuffer()
@@ -87,7 +88,7 @@ function write_hocr(path::AbstractString, pages::AbstractVector{Page}, predictio
 			ids[3] = 0
 			box = line_box(line)
 			print(io, "<span class=\"ocr_line\" id=\"line_$(p)_$(ids[2])\" title=\"$(hocr_title(box, "baseline " * hocr_baseline(line, box)))\">")
-			hocr_words(io, line, prediction, ids)
+			hocr_words(io, prediction, outlines[p][line.id], ids)
 			println(io, "</span>")
 		end
 		println(io, "</div>")

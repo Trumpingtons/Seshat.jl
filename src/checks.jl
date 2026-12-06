@@ -141,9 +141,10 @@ end
 
 Print the checks of [`check_model`](@ref): the file the weights were loaded from; whether the weights match the
 architecture and the layers that do not, or, when the weights and the architecture come from the same file, that
-there is nothing to check of the one against the other; the alphabet or the kinds of object against the output layer,
-a check of the file of the weights alone; the characters of the text the alphabet covers and those it lacks; and the
-entries of the metadata.
+there is nothing to check of the one against the other; the model's character set (its alphabet) or its kinds of object
+against the output layer, a check of the file of the weights alone; the characters of the text the character set holds
+and those it lacks; and the entries of the metadata that describe how the model reads, its accuracy in training left
+out, a measure of its validation lines and not of the text it reads.
 """
 function show_checks(io::IO, checks)
 	mark(ok) = ok ? "✓" : "✗"
@@ -169,12 +170,12 @@ function show_checks(io::IO, checks)
 	nothing
 end
 
-# The characters of the text the alphabet covers, and those it lacks
+# The characters of the text the model's character set holds, and those it lacks
 function show_coverage(io::IO, checks)
 	coverage = checks.coverage
 	if coverage !== nothing
 		covered = coverage.characters - length(coverage.lacking)
-		println(io, isempty(coverage.lacking) ? "✓" : "⚠", " Coverage: the alphabet has ", covered, " of the ", coverage.characters,
+		println(io, isempty(coverage.lacking) ? "✓" : "⚠", " Coverage: the character set holds ", covered, " of the ", coverage.characters,
 			" characters of the text, in ", coverage.form, isempty(coverage.lacking) ? "" : string(", lacking ", round(100coverage.share; digits = 1), "% of the text:"))
 		for (character, count) in coverage.lacking
 			println(io, "    ", character, "  ", code_point(character), "  ", count)
@@ -183,9 +184,11 @@ function show_coverage(io::IO, checks)
 	nothing
 end
 
-# The entries of the metadata worth reading, in words
+# The entries of the metadata worth reading, in words, but for the model's accuracy in training, measured on its
+# validation lines: write_model_summary keeps it
 function show_metadata(io::IO, checks)
 	for (key, value) in checks.metadata
+		key in ("best_accuracy", "checkpoints") && continue
 		println(io, "  ", get(METADATA_NAMES, key, key), ": ", check_metadata_text(key, value))
 	end
 	nothing
@@ -205,11 +208,11 @@ function check_metadata_text(key::AbstractString, value)
 end
 show_checks(checks) = show_checks(stdout, checks)
 
-# The alphabet or the kinds of object against the output layer, both read from the file of the weights
+# The character set or the kinds of object against the output layer, both read from the file of the weights
 function show_output(io::IO, checks)
 	mark(ok) = ok ? "✓" : "✗"
 	if checks.task == "recognition"
-		println(io, mark(checks.alphabet_matches), " Alphabet: ", checks.alphabet_matches ?
+		println(io, mark(checks.alphabet_matches), " Character set: ", checks.alphabet_matches ?
 			"one character for each of the $(checks.outputs - 1) units of the output layer, and the blank" :
 			"$(checks.labels) characters for the $(checks.outputs - 1) units of the output layer besides the blank's")
 		checks.blank_free || println(io, "    Unit 0, the blank's, is given a character")
