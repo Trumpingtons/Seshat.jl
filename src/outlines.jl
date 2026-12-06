@@ -140,13 +140,16 @@ grid taken as set (`border_value=True`).
 """
 function erode_cross(mask::AbstractMatrix{Bool}, iterations::Int)
 	nrows, ncols = size(mask)
-	at(m, r, c) = (1 <= r <= nrows && 1 <= c <= ncols) ? m[r, c] : true
+	# two grids with a border of set pixels round them (border_value=True), each pass eroding one into the other
+	a, b = fill(true, nrows + 2, ncols + 2), fill(true, nrows + 2, ncols + 2)
+	a[2:nrows + 1, 2:ncols + 1] = mask
 	for _ in 1:iterations
-		previous = mask
-		mask = [previous[r, c] && at(previous, r - 1, c) && at(previous, r + 1, c) && at(previous, r, c - 1) &&
-			at(previous, r, c + 1) for r in 1:nrows, c in 1:ncols]
+		@inbounds for c in 2:ncols + 1, r in 2:nrows + 1
+			b[r, c] = a[r, c] & a[r - 1, c] & a[r + 1, c] & a[r, c - 1] & a[r, c + 1]
+		end
+		a, b = b, a
 	end
-	mask
+	a[2:nrows + 1, 2:ncols + 1]
 end
 
 """

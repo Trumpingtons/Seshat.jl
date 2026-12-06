@@ -207,6 +207,31 @@ groups of layers:
 \item a last layer that gives four \emph{maps} of the page, each saying, for every point, how likely it is (between 0
   and 1, through a sigmoid) to be the start of a line, the end of a line, a baseline, or part of a block of text.
 \end{itemize}
+In VGSL, Kraken's short code for networks (see \emph{Reading the lines}), BLLA's network is
+{\small\begin{verbatim}
+[1,1800,0,3 Cr7,7,64,2,2 Gn32 Cr3,3,128,2,2 Gn32 Cr3,3,128 Gn32 Cr3,3,256 Gn32
+ Cr3,3,256 Gn32 Lbx32 Lby32 Cr1,1,32 Gn32 Lby32 Lbx32 O2l4]
+\end{verbatim}
+}
+\noindent The table reads it layer by layer, for a page scaled to 1,800 pixels high and $w$ pixels wide. The last column
+gives the size of the grid of numbers after each layer (when a size is halved, it is rounded up).
+\begin{valuetable}{@{}P{30mm} L P{30mm}@{}}
+VGSL & What the layer does & Size after it \\ \midrule
+\texttt{1,1800,0,3} & Takes in the page: a colour image (3 channels), 1,800 pixels high, of any width & $1800 \times w$, 3 channels \\
+\texttt{Cr7,7,64,2,2} & A convolution: 64 filters of 7 by 7, moved 2 pixels at a time (stride 2), halving the height and width; negative results set to zero (ReLU) & $900 \times w/2$, 64 \\
+\texttt{Gn32} & Group normalisation: the channels in 32 groups, each group brought to mean 0 and standard deviation 1 over the page, then scaled and shifted by trained weights & unchanged \\
+\texttt{Cr3,3,128,2,2} & A convolution of 128 filters of 3 by 3, stride 2, halving the size again & $450 \times w/4$, 128 \\
+\texttt{Gn32} & Group normalisation & unchanged \\
+\texttt{Cr3,3,128} & A convolution of 128 filters of 3 by 3, at every point (stride 1) & $450 \times w/4$, 128 \\
+\texttt{Gn32} & Group normalisation & unchanged \\
+\texttt{Cr3,3,256} \texttt{Gn32}, twice & A convolution of 256 filters of 3 by 3, then a group normalisation, two times & $450 \times w/4$, 256 \\
+\texttt{Lbx32} & An LSTM along each row of the grid, from left to right and from right to left; 32 units in each direction, side by side & $450 \times w/4$, 64 \\
+\texttt{Lby32} & An LSTM along each column, from top to bottom and from bottom to top & $450 \times w/4$, 64 \\
+\texttt{Cr1,1,32} & A convolution of 32 filters of 1 by 1, mixing the 64 numbers of each point into 32 & $450 \times w/4$, 32 \\
+\texttt{Gn32} & Group normalisation, one channel to each group & unchanged \\
+\texttt{Lby32}, \texttt{Lbx32} & An LSTM along the columns, then one along the rows & $450 \times w/4$, 64 \\
+\texttt{O2l4} & The output layer: for each point, four scores, each turned into a value between 0 and 1 by a sigmoid (\texttt{l}): start of a line, end of a line, baseline, block of text & $450 \times w/4$, 4 maps \\
+\end{valuetable}
 The maps are scaled back to the size of the page, and \fn{segment} draws from them what Kraken's \texttt{blla.segment}
 draws:
 \begin{itemize}
@@ -242,9 +267,10 @@ geometry library and the general libraries that read images and files.
   (protobuf); it can also read a line-finding model saved as safetensors.
 \item \textbf{Running the network.} Every step from the page image to the four maps is calculated in Julia. The page is
   scaled to 1,800 pixels high with the same resizing filter as the Python library Pillow (its Lanczos filter),
-  rewritten in Julia (\texttt{pillow.jl}). The convolutions and the max pooling (keeping the largest value in each small
-  square) come from NNlib.jl. The normalisations and the LSTM layers are written in the package (\texttt{network.jl}),
-  the step of each LSTM from one point to the next by hand. The maps are scaled back to the page as PyTorch scales them
+  rewritten in Julia (\texttt{pillow.jl}). The max pooling (keeping the largest value in each small square) and the
+  convolutions of stride 2 come from NNlib.jl; those of stride 1, the normalisations and the LSTM layers are written
+  in the package (\texttt{network.jl}), each step of an LSTM layer taking all the rows, or columns, of the map
+  together. The maps are scaled back to the page as PyTorch scales them
   (nearest neighbour) and put through a sigmoid (\texttt{segmenter.jl}). Neither Python nor PyTorch is needed or called.
 \item \textbf{From the maps to the lines.} In Kraken this is Python code (\texttt{kraken/lib/segmentation.py} and
   \texttt{kraken/lib/vgsl/spred.py}) that uses NumPy; SciPy's image filters; scikit-image's filters, thinning, easiest
@@ -260,9 +286,27 @@ geometry library and the general libraries that read images and files.
   installed in (see \emph{What the check does not cover}). As in Kraken, a few general libraries underneath are written
   in C: the page images are decoded by libjpeg-turbo and libpng (through ImageIO.jl), ALTO and PAGE files are read by
   libxml2 (through EzXML.jl), and the larger multiplications of matrices, those of the convolutions and of the LSTM
-  layers' inputs, go to OpenBLAS, Julia's library of linear algebra, just as Kraken's images go through Pillow's C code
-  and its multiplications through PyTorch's.
+  layers' inputs, go to Julia's library of linear algebra, Accelerate on a Mac, OpenBLAS or oneMKL elsewhere, just as
+  Kraken's images go through Pillow's C code and its multiplications through PyTorch's.
 \end{itemize}
+
+Besides SciPy's one-dimensional correlation and Gaussian filter, finding the lines takes twelve image transformations
+and filters from the libraries Kraken calls, each written in Julia and computing as its library computes:
+\begin{valuetable}{@{}P{32mm} P{42mm} L@{}}
+Seshat & Ported from & In finding the lines \\ \midrule
+\fn{resize} & Pillow, Lanczos filter & The page scaled to 1,800 pixels high \\
+\fn{heatmaps} & PyTorch, nearest interpolation & The network's maps scaled back to the page, through a sigmoid \\
+\fn{sato} & scikit-image \fn{filters.sato} & Sato's ridge filter on the baseline map \\
+Sobel, in \fn{image\_features} & scikit-image \fn{filters.sobel} & The edges of the page, along which the outlines are cut \\
+\fn{skeletonize} & scikit-image \fn{skeletonize} & The baselines thinned to one pixel (Zhang and Suen) \\
+\fn{label\_components} & SciPy \fn{label}, scikit-image \fn{regionprops} & The connected components of a map \\
+\fn{skeleton\_paths} & scikit-image \fn{MCP\_Connect} & The easiest paths between the end points of a skeleton \\
+\fn{window\_maximum} & SciPy \fn{maximum\_filter} & The largest start or end value near the end of a line \\
+\fn{draw\_line} & scikit-image \fn{draw.line} & The pixels of a baseline in a patch (Bresenham's line) \\
+\fn{chessboard\_distance} & SciPy \fn{distance\_transform\_cdt} & The distance of each pixel of a patch from the baseline \\
+\fn{erode\_cross} & SciPy \fn{binary\_erosion} & The outside of a region, shrunk by the cross of four neighbours \\
+\fn{rotate\_patch} & SciPy \fn{affine\_transform} & A patch turned level, for the cut along the line \\
+\end{valuetable}
 
 \nmsection{Reading the lines}
 \begin{itemize}
@@ -331,12 +375,12 @@ larger alphabet (\texttt{resize = :union}).
 So the file holds the blueprint of the network (its layers), the numbers that fill it (its weights) and the key to its
 outputs (its alphabet). Seshat reads all three. \fn{load\_model} builds the network from the description in the file,
 rather than having CATMuS Medieval's network written into the package, so any other model Kraken runs, built from the same
-kinds of layer is read in the same way. Each layer calculates exactly as Kraken does with PyTorch. The convolutions, max
-pooling and functions such as ReLU come from NNlib.jl, the library of neural-network functions on which the Julia
-frameworks Flux.jl and Lux.jl are built; neither framework itself is used. The reshape, the dropout and the output layer
-are written in the package, and so is the LSTM. The multiplications of all the columns of a line by the LSTM's input
-weights are done at once, by BLAS, the fast library of linear algebra; the step from one column to the next, in each
-direction, is written by hand, because that small multiplication would cost more time on BLAS's threads than it saves.
+kinds of layer is read in the same way. Each layer calculates exactly as Kraken does with PyTorch. The max pooling and
+functions such as ReLU come from NNlib.jl, the library of neural-network functions on which the Julia frameworks Flux.jl
+and Lux.jl are built; neither framework itself is used. The convolutions, the reshape, the dropout, the output layer and
+the LSTM are written in the package. The lines of a page are read together: the multiplications of all the columns of
+all the lines by the LSTM's input weights are done at once, by BLAS, the fast library of linear algebra, and so is each
+step from one column to the next, for all the lines at once, each line ending at its own last column.
 The probabilities are then turned into text by greedy CTC decoding.
 
 \textbf{The models Kraken runs that Seshat reads.} Kraken's VGSL can describe many kinds of layer (Kraken 7.2,
@@ -1307,9 +1351,12 @@ checked to find the same lines and read the same text:
 \item \textbf{The LSTM layers.} BLLA's take the 300 or 450 rows, or columns, of the map a step at a time together,
   and CATMuS Medieval's the lines of a page, each with its own length, each step one product for all of them, as
   PyTorch takes a batch: BLLA's four layers take 0.5 s a page, against 2.1 s one row at a time and Kraken's 3.4 s.
-\item \textbf{The convolutions.} Of stride 1, they copy the patches of the image a block of 512 places at a time,
-  multiplied while the block is in the cache, where NNlib copies those of the whole image first, a matrix 39 times the
-  image for a kernel of 13 by 3; the output is NNlib's, bit for bit, in a quarter of the time or less.
+\item \textbf{The convolutions.} Of stride 1, they copy the patches of the image a block of 32 to 512 places at a
+  time, as many as keep the patch within 1.25 MiB, multiplied while the block is in the cache, where NNlib copies those
+  of the whole image first, a matrix 39 times the image for a kernel of 13 by 3. Each block's product goes to a small
+  matrix used again for every block, from which the bias and the activation write the output; a kernel of 1 by 1 takes
+  the image as it is, with no copy. The output is NNlib's, bit for bit, in a quarter of the time or less, and every
+  convolution takes fewer bytes than NNlib took.
 \item \textbf{Compiling.} A workload of small networks of the same layers is run when Seshat is precompiled, so that
   the first page of a session compiles for 2.3 s in Step 2 and 6.6 s in Step 3, against 10.4 s and 11.8 s.
 \end{itemize}
@@ -1317,6 +1364,35 @@ On folio 228r, with all of them, BLLA's network takes 2.8 s, against Kraken's 12
 system and matrix library, that the kernels make no call decided at run time and that the innermost allocate nothing
 (JET.jl and AllocCheck.jl), and that the seven pages give the same lines and text, each step within a limit of
 allocations.
+
+Each kind of layer of the two networks, timed on folio 228r with Seshat 0.1.19 and with Seshat now, on the same input
+(the page, and its 31 lines read together), the fastest of three runs, one Julia thread: Seshat now with OpenBLAS on one
+thread, as 0.1.19 ran, shows what the code alone changed; with Accelerate, on its own threads (10 on the M4), what the
+matrix library added.
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{14mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{19mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{17mm}@{}}
+Kind of layer & 0.1.19 & Now, OpenBLAS & Now, Accelerate & Allocations, 0.1.19 & Allocations, now \\ \midrule
+\multicolumn{6}{@{}l}{\textbf{BLLA, one page}} \\
+Convolutions of stride 2 (\texttt{C}), two & 0.78 s & 0.84 s & 0.24 s & 40 & 40 \\
+Convolutions of stride 1 (\texttt{C}), four & 6.91 s & 6.42 s & 1.17 s & 80 & 60 \\
+Group normalisations (\texttt{Gn}), six & 0.09 s & 0.10 s & 0.12 s & 910 & 910 \\
+LSTM layers (\texttt{Lbx}, \texttt{Lby}), four & 2.51 s & 1.11 s & 0.62 s & 57,068 & 188 \\
+Output, maps of the page (\texttt{O2l}) & 0.01 s & 0.01 s & 0.01 s & 17 & 15 \\
+\textbf{The network} & \textbf{10.30 s} & \textbf{8.47 s} & \textbf{2.15 s} & \textbf{58,115} & \textbf{1,213} \\ \midrule
+\multicolumn{6}{@{}l}{\textbf{CATMuS Medieval, 31 lines}} \\
+Convolutions of stride 1 (\texttt{C}), four & 9.66 s & 6.98 s & 1.38 s & 2,496 & 1,876 \\
+Max poolings (\texttt{Mp}), three & 0.06 s & 0.06 s & 0.06 s & 1,035 & 1,035 \\
+Reshape (\texttt{S}), and the lines stacked & 0.01 s & 0.02 s & 0.02 s & 469 & 816 \\
+LSTM layers (\texttt{Lbx}), three & 2.36 s & 2.13 s & 0.39 s & 4,662 & 153 \\
+Output, characters (\texttt{O1c}) & 0.04 s & 0.04 s & 0.01 s & 438 & 14 \\
+\textbf{The network} & \textbf{12.12 s} & \textbf{9.23 s} & \textbf{1.85 s} & \textbf{9,128} & \textbf{3,910} \\
+\end{valuetable}
+\noindent The dropouts (\texttt{Do}) do nothing when reading; their allocations are in the totals. The convolutions owe
+most to the matrix library, BLLA's LSTM layers most to the code, and CATMuS Medieval's to the two together: read
+together, the lines make the larger multiplications Accelerate is fast at. What takes the time now is the convolutions
+of stride 1: BLLA's second of 256 filters, 0.73 s, and CATMuS Medieval's second of 13 by 3, 0.84 s, in the table.
+With each block's product in a small matrix used again (\emph{The convolutions}, above), timed both ways in one session, BLLA's second convolution of
+256 filters takes 0.46 s against 0.64 s and 267 MiB against 403, its output layer 2.4 MiB against 70, and CATMuS
+Medieval's second of 13 by 3 0.58 s against 0.62 s, the copying of its patches now as long as its products.
 
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's

@@ -26,38 +26,51 @@ function (layer::Convolution)(x::Array{Float32, 4})
 end
 
 """
-`layer`, of stride 1, on `x`, its patches copied into a matrix a block of 512 places at a time, each block one product
-with the weights. NNlib copies the patches of the whole image first (im2col), a matrix as many times the image as the
-kernel has places, 39 for a kernel of 13 by 3, which no cache holds; a block of them stays in the cache while it is
-multiplied. The image is padded once and laid out row after row, so that the patch of a place of the kernel is a range
-of its rows; the output is computed on the padded width, the extra columns dropped.
+`layer`, of stride 1, on `x`, its patches copied into a matrix a block of `block` places at a time, each block one
+product with the weights. NNlib copies the patches of the whole image first (im2col), a matrix as many times the image
+as the kernel has places, 39 for a kernel of 13 by 3, which no cache holds; a block of them stays in the cache while it
+is multiplied. The image is padded once and laid out row after row, so that the patch of a place of the kernel is a
+range of its rows; a kernel of 1 by 1 takes the image as it is, its rows the patch. Each block's product goes to a
+matrix of its own, used again for every block, from which the bias and the activation write the places of the output,
+the columns of the padding left out. A block holds as many places, a power of 2 from 32 to 512, as keep its patch
+within 1.25 MiB, the size measured fastest on an Apple M4 for the convolutions of BLLA and CATMuS Medieval; the block
+changes the time, not the output.
 """
-function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = 512)
+function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = patch_block(size(layer.weight)))
 	layer.activation in (:relu, :tanh, :linear, :sigmoid) || error("The activation $(layer.activation) is not one Seshat computes.")
 	width, height, channels, batch = size(x)
 	kw, kh, _, outputs = size(layer.weight)
 	pw, ph = layer.pad
+	direct = kw == 1 && kh == 1 && pw == 0 && ph == 0
 	padded = width + 2pw
 	places = padded * height
 	# one row more than the padding, so that the last place's range stays in the array
-	image = zeros(Float32, padded, height + 2ph + 1, channels)
+	image = direct ? Array{Float32, 3}(undef, 0, 0, channels) : zeros(Float32, padded, height + 2ph + 1, channels)
 	rows = reshape(image, :, channels)
+	pixels = reshape(x, width * height, channels, batch)
 	# the weights in the order of the patch's columns: the place along the width first, then the height, then the channel
 	weights = reshape(layer.weight, kw * kh * channels, outputs)
-	wide = Matrix{Float32}(undef, places, outputs)
-	patch = Matrix{Float32}(undef, block, kw * kh * channels)
+	product = Matrix{Float32}(undef, block, outputs)
+	patch = Matrix{Float32}(undef, direct ? 0 : block, kw * kh * channels)
 	y = Array{Float32, 4}(undef, width, height, outputs, batch)
 	for b in 1:batch
-		image[pw + 1:pw + width, ph + 1:ph + height, :] = view(x, :, :, :, b)
+		direct || (image[pw + 1:pw + width, ph + 1:ph + height, :] = view(x, :, :, :, b))
 		for start in 1:block:places
 			m = min(block, places - start + 1)
-			fill_patch!(patch, rows, m, start - 1, kw, kh, channels, padded)
-			LinearAlgebra.mul!(view(wide, start:start + m - 1, :), view(patch, 1:m, :), weights)
+			if direct
+				LinearAlgebra.mul!(view(product, 1:m, :), view(pixels, start:start + m - 1, :, b), weights)
+			else
+				fill_patch!(patch, rows, m, start - 1, kw, kh, channels, padded)
+				LinearAlgebra.mul!(view(product, 1:m, :), view(patch, 1:m, :), weights)
+			end
+			write_places!(y, b, product, m, start - 1, padded, layer.bias, layer.activation)
 		end
-		add_bias!(y, b, reshape(wide, padded, height, outputs), layer.bias, layer.activation === :relu)
 	end
-	layer.activation === :tanh ? tanh.(y) : y
+	y
 end
+
+"""The places of a block for a kernel of size `kernel`: its patch within 1.25 MiB, from 32 to 512 places."""
+patch_block(kernel::NTuple{4, Int}) = clamp(prevpow(2, max(1, 327_680 ÷ (kernel[1] * kernel[2] * kernel[3]))), 32, 512)
 
 """The patches of `m` places from place `before` + 1 of the padded image `rows`, into the first `m` rows of `patch`."""
 function fill_patch!(patch::Matrix{Float32}, rows::AbstractMatrix{Float32}, m::Int, before::Int, kw::Int, kh::Int,
@@ -72,12 +85,28 @@ function fill_patch!(patch::Matrix{Float32}, rows::AbstractMatrix{Float32}, m::I
 	nothing
 end
 
-"""The bias added to the output `wide` (computed on the padded width), and the ReLU applied when `relu`, into image `b` of `y`."""
-function add_bias!(y::Array{Float32, 4}, b::Int, wide::AbstractArray{Float32, 3}, bias::Vector{Float32}, relu::Bool)
-	@inbounds for o in axes(y, 3), h in axes(y, 2)
-		@simd for w in axes(y, 1)
-			v = wide[w, h, o] + bias[o]
-			y[w, h, o, b] = relu ? max(v, 0.0f0) : v
+"""
+The first `m` rows of `product`, the places from place `before` + 1 of the output computed on the padded width
+`padded`, with the bias added and the activation applied (ReLU and tanh here; a sigmoid is applied later, and linear is
+none), into image `b` of `y`, the places in the columns of the padding left out.
+"""
+function write_places!(y::Array{Float32, 4}, b::Int, product::Matrix{Float32}, m::Int, before::Int, padded::Int,
+		bias::Vector{Float32}, activation::Symbol)
+	width = size(y, 1)
+	relu, tanh = activation === :relu, activation === :tanh
+	@inbounds for o in axes(y, 3)
+		h, w = divrem(before, padded)
+		r = 1
+		while r <= m
+			# the places of this row of the output in the block, then those of the padding skipped
+			n = min(m - r + 1, padded - w)
+			last = min(n, width - w)
+			@simd for k in 1:last
+				v = product[r + k - 1, o] + bias[o]
+				y[w + k, h + 1, o, b] = relu ? max(v, 0.0f0) : tanh ? Base.tanh(v) : v
+			end
+			r += n
+			w, h = 0, h + 1
 		end
 	end
 	nothing

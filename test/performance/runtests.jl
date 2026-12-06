@@ -53,6 +53,10 @@ using Seshat, Test, Random, JET, AllocCheck
 		layer = Seshat.Convolution(rand(Xoshiro(22), Float32, 13, 3, 8, 4), rand(Xoshiro(23), Float32, 4), (6, 1), (1, 1), :relu)
 		@test_opt target_modules = (Seshat,) layer(rand(Xoshiro(24), Float32, 30, 12, 8, 1))
 		@test isempty(check_allocs(Seshat.fill_patch!, (Matrix{Float32}, Matrix{Float32}, Int, Int, Int, Int, Int, Int)))
-		@test isempty(check_allocs(Seshat.add_bias!, (Array{Float32, 4}, Int, Array{Float32, 3}, Vector{Float32}, Bool)))
+		@test isempty(check_allocs(Seshat.write_places!, (Array{Float32, 4}, Int, Matrix{Float32}, Int, Int, Int, Vector{Float32}, Symbol)))
+	end
+	@testset "a convolution of 1 by 1, the image its own patch" begin
+		layer = Seshat.Convolution(rand(Xoshiro(25), Float32, 1, 1, 8, 4), rand(Xoshiro(26), Float32, 4), (0, 0), (1, 1), :sigmoid)
+		@test_opt target_modules = (Seshat,) layer(rand(Xoshiro(27), Float32, 30, 12, 8, 1))
 	end
 end

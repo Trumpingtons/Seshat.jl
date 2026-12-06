@@ -265,10 +265,11 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int)
 	horizontal(img) = begin
 		bounds, kk = coefficients(size(img, 1), width)
 		out = Matrix{UInt8}(undef, width, size(img, 2))
-		for y in axes(img, 2), xx in 1:width
+		# sums of integers, the same in any order
+		@inbounds for y in axes(img, 2), xx in 1:width
 			xmin, xmax = bounds[xx]
 			s = Int32(1) << (PRECISION_BITS - 1)
-			for x in 1:xmax
+			@simd for x in 1:xmax
 				s += Int32(img[x + xmin, y]) * kk[x, xx]
 			end
 			out[xx, y] = clip8(s)
@@ -278,13 +279,20 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int)
 	vertical(img, rows) = begin
 		bounds, kk = rows
 		out = Matrix{UInt8}(undef, size(img, 1), height)
-		for yy in 1:height, x in axes(img, 1)
+		# a whole row of outputs at a time, each input row read in the order of memory
+		sums = Vector{Int32}(undef, size(img, 1))
+		@inbounds for yy in 1:height
 			ymin, ymax = bounds[yy]
-			s = Int32(1) << (PRECISION_BITS - 1)
+			fill!(sums, Int32(1) << (PRECISION_BITS - 1))
 			for y in 1:ymax
-				s += Int32(img[x, y + ymin]) * kk[y, yy]
+				k = kk[y, yy]
+				@simd for x in axes(img, 1)
+					sums[x] += Int32(img[x, y + ymin]) * k
+				end
 			end
-			out[x, yy] = clip8(s)
+			@simd for x in axes(img, 1)
+				out[x, yy] = clip8(sums[x])
+			end
 		end
 		out
 	end
