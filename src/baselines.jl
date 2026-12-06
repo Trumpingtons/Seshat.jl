@@ -370,23 +370,39 @@ function boundary_tracing(pixels::Vector{NTuple{2, Int}})
 	start = (0, 0)
 	while true
 		k > length(pixels) && error("The component has only isolated pixels.")
-		start = (ys[k], xs[k])
-		sum(set(start[1] + dy, start[2] + dx) for dy in -1:1, dx in -1:1) > 1 && break
+		# a name of this pass's own, since one the loop changes would be boxed for the generator
+		candidate = (ys[k], xs[k])
+		if sum(set(candidate[1] + dy, candidate[2] + dx) for dy in -1:1, dx in -1:1) > 1
+			start = candidate
+			break
+		end
 		k += 1
 	end
 	backtrack_start = !set(start[1] + 1, start[2]) && !set(start[1] + 1, start[2] - 1) ?
 		(start[1] + 1, start[2]) : (start[1], start[2] - 1)
 	current, backtrack = start, backtrack_start
 	boundary = NTuple{2, Int}[]
+	# the m-th neighbour of `pixel`, Moore's neighbourhood turned to start at its i-th step
+	neighbour(pixel, i, m) = (step = MOORE_STEPS[mod1(i + m - 1, 8)]; (pixel[1] + step[1], pixel[2] + step[2]))
 	for _ in 1:8 * length(binary)
-		neighbours = [(current[1] + dy, current[2] + dx) for (dy, dx) in MOORE_STEPS]
-		i = findfirst(==(backtrack), neighbours)
-		i === nothing && error("The backtrack pixel is not a neighbour.")
-		neighbours = vcat(neighbours[i:end], neighbours[1:i - 1])
-		idx = something(findfirst(p -> set(p...), neighbours), 1)
+		i = 0
+		for k in 1:8
+			if neighbour(current, k, 1) == backtrack
+				i = k
+				break
+			end
+		end
+		i == 0 && error("The backtrack pixel is not a neighbour.")
+		idx = 1
+		for m in 1:8
+			if set(neighbour(current, i, m)...)
+				idx = m
+				break
+			end
+		end
 		push!(boundary, current)
-		backtrack = neighbours[idx == 1 ? end : idx - 1]
-		current = neighbours[idx]
+		backtrack = neighbour(current, i, idx == 1 ? 8 : idx - 1)
+		current = neighbour(current, i, idx)
 		if current == start && backtrack == backtrack_start
 			return [(y + minr - 1, x + minc - 1) for (y, x) in boundary]
 		end

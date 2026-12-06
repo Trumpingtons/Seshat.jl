@@ -57,25 +57,23 @@ Prediction(id::AbstractString, text::AbstractString, characters::Vector{Characte
 	Prediction(id, text, characters, fill(:none, length(characters)))
 
 """
-The characters read on `line` of `image`, none where Kraken emits an empty record: a line without a boundary, one it
-cannot cut (outside the image, or a baseline shorter than 5 pixels), and one whose image is empty or of a single shade;
-with them, the line image cut out and the number of steps of the network's output, or `nothing` when none was read.
+`line` of `image` cut out and prepared for the network of `model`, `(; cut, input)`, or `nothing` where Kraken emits an
+empty record: a line without a boundary, one it cannot cut (outside the image, or a baseline shorter than 5 pixels),
+and one whose image is empty or of a single shade.
 """
-function read_line(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine)
-	unread = (Character[], nothing)
-	line.boundary === nothing && return unread
+function prepare_line(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine)
+	line.boundary === nothing && return nothing
 	cut = try
 		cut_line(image, line.baseline, line.boundary)
 	catch error
 		error isa ArgumentError || rethrow()
-		return unread
+		return nothing
 	end
 	prepared = line_image(model, cut)
-	prepared === nothing && return unread
+	prepared === nothing && return nothing
 	x = network_input(model, prepared)
-	minimum(x) == maximum(x) && return unread
-	output = network_output(model, x)
-	decode(model, output), (; cut, steps = size(output, 2))
+	minimum(x) == maximum(x) && return nothing
+	(; cut, input = x)
 end
 
 """
@@ -120,8 +118,17 @@ function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::Abs
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
 	predictions = Vector{Prediction}(undef, length(lines))
+	prepared = Vector{Any}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
-		characters, seen = read_line(model, image, lines[i])
+		prepared[i] = prepare_line(model, image, lines[i])
+	end
+	read = findall(!isnothing, prepared)
+	# the lines read together, as the model reads several (network_outputs)
+	outputs = network_outputs(model, [prepared[i].input for i in read])
+	output = Dict(zip(read, outputs))
+	Threads.@threads :dynamic for i in eachindex(lines)
+		seen = prepared[i] === nothing ? nothing : (; prepared[i].cut, steps = size(output[i], 2))
+		characters = seen === nothing ? Character[] : decode(model, output[i])
 		reorder && (characters = logical_order(characters, base_direction))
 		inks = colours && seen !== nothing && size(image, 1) == 3 ? word_colours(model, seen.cut, seen.steps, characters; red_share) :
 			fill(:none, length(characters))

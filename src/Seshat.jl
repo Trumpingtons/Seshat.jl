@@ -4,10 +4,17 @@
 Automated text recognition of historical documents in Julia: recognition and segmentation models that Kraken runs,
 such as CATMuS Medieval and BLLA, read from the files Kraken saves (Core ML or safetensors) and computed as Kraken
 computes them, behind an interface (`AbstractRecogniser`, `AbstractSegmenter`) that other kinds of model can implement.
+
+On macOS, loading Seshat makes Apple's Accelerate the matrix library of the Julia session, as it is PyTorch's in
+Kraken: AppleAccelerate.jl forwards Julia's BLAS and LAPACK to it through libblastrampoline, for every package of the
+session. Elsewhere, OpenBLAS stays; on Intel and AMD processors, `using MKL` before Seshat's models run makes oneMKL
+the matrix library instead.
 """
 module Seshat
 
 import ADTypes
+# loaded for its effect: on macOS 13.4 or later, Accelerate becomes the matrix library of the session; nothing elsewhere
+import AppleAccelerate
 import Base64
 import ColorTypes
 import Dates
@@ -23,6 +30,7 @@ import LibGEOS
 import LinearAlgebra
 import NNlib
 import Optimisers
+import PrecompileTools
 import Random
 import Scratch
 import SHA
@@ -49,6 +57,8 @@ export transcription_text, count_characters, character_kind, character_note, sho
 # automatic differentiation
 using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
+# the workflow of Steps 1 to 4 of Pollis's Transcription panel, from a REPL
+export Document, document, evaluate, transcribe
 
 include("interface.jl")
 include("protobuf.jl")
@@ -85,6 +95,7 @@ include("alphabet.jl")
 include("checks.jl")
 include("vision.jl")
 include("tesseract.jl")
+include("workflow.jl")
 
 # Seshat's names as they were first spelt, with a z, kept so that code written for them still runs; fine_tune takes
 # normalization as well as normalisation
@@ -94,5 +105,7 @@ const LineRecognizer = LineRecogniser
 const TesseractRecognizer = TesseractRecogniser
 const default_normalization = default_normalisation
 export recognize, AbstractRecognizer, LineRecognizer, TesseractRecognizer
+
+include("precompile.jl")
 
 end

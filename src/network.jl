@@ -20,8 +20,67 @@ struct Convolution
 end
 
 function (layer::Convolution)(x::Array{Float32, 4})
+	layer.stride == (1, 1) && return blocked_convolution(layer, x)
 	y = NNlib.conv(x, layer.weight; pad = layer.pad, stride = layer.stride, flipped = true) .+ reshape(layer.bias, 1, 1, :, 1)
 	activate(y, layer.activation)
+end
+
+"""
+`layer`, of stride 1, on `x`, its patches copied into a matrix a block of 512 places at a time, each block one product
+with the weights. NNlib copies the patches of the whole image first (im2col), a matrix as many times the image as the
+kernel has places, 39 for a kernel of 13 by 3, which no cache holds; a block of them stays in the cache while it is
+multiplied. The image is padded once and laid out row after row, so that the patch of a place of the kernel is a range
+of its rows; the output is computed on the padded width, the extra columns dropped.
+"""
+function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = 512)
+	layer.activation in (:relu, :tanh, :linear, :sigmoid) || error("The activation $(layer.activation) is not one Seshat computes.")
+	width, height, channels, batch = size(x)
+	kw, kh, _, outputs = size(layer.weight)
+	pw, ph = layer.pad
+	padded = width + 2pw
+	places = padded * height
+	# one row more than the padding, so that the last place's range stays in the array
+	image = zeros(Float32, padded, height + 2ph + 1, channels)
+	rows = reshape(image, :, channels)
+	# the weights in the order of the patch's columns: the place along the width first, then the height, then the channel
+	weights = reshape(layer.weight, kw * kh * channels, outputs)
+	wide = Matrix{Float32}(undef, places, outputs)
+	patch = Matrix{Float32}(undef, block, kw * kh * channels)
+	y = Array{Float32, 4}(undef, width, height, outputs, batch)
+	for b in 1:batch
+		image[pw + 1:pw + width, ph + 1:ph + height, :] = view(x, :, :, :, b)
+		for start in 1:block:places
+			m = min(block, places - start + 1)
+			fill_patch!(patch, rows, m, start - 1, kw, kh, channels, padded)
+			LinearAlgebra.mul!(view(wide, start:start + m - 1, :), view(patch, 1:m, :), weights)
+		end
+		add_bias!(y, b, reshape(wide, padded, height, outputs), layer.bias, layer.activation === :relu)
+	end
+	layer.activation === :tanh ? tanh.(y) : y
+end
+
+"""The patches of `m` places from place `before` + 1 of the padded image `rows`, into the first `m` rows of `patch`."""
+function fill_patch!(patch::Matrix{Float32}, rows::AbstractMatrix{Float32}, m::Int, before::Int, kw::Int, kh::Int,
+		channels::Int, padded::Int)
+	@inbounds for c in 1:channels, j in 1:kh, i in 1:kw
+		column = i + (j - 1) * kw + (c - 1) * kw * kh
+		shift = (i - 1) + (j - 1) * padded + before
+		@simd for r in 1:m
+			patch[r, column] = rows[shift + r, c]
+		end
+	end
+	nothing
+end
+
+"""The bias added to the output `wide` (computed on the padded width), and the ReLU applied when `relu`, into image `b` of `y`."""
+function add_bias!(y::Array{Float32, 4}, b::Int, wide::AbstractArray{Float32, 3}, bias::Vector{Float32}, relu::Bool)
+	@inbounds for o in axes(y, 3), h in axes(y, 2)
+		@simd for w in axes(y, 1)
+			v = wide[w, h, o] + bias[o]
+			y[w, h, o, b] = relu ? max(v, 0.0f0) : v
+		end
+	end
+	nothing
 end
 
 """
@@ -368,31 +427,121 @@ end
 BidirectionalLSTM(forward::LSTMDirection, backward::LSTMDirection) = BidirectionalLSTM(forward, backward, false)
 
 function (layer::BidirectionalLSTM)(x::Array{Float32, 4})
-	layer.vertical && return permutedims(horizontal_lstm(layer, permutedims(x, (2, 1, 3, 4))), (2, 1, 3, 4))
-	horizontal_lstm(layer, x)
+	width, height, _, batch = size(x)
+	# one sequence, a line of text: its steps, too small for the matrix library, in Seshat's own loop
+	!layer.vertical && height * batch == 1 && return single_lstm(layer, x)
+	# many: the sequences along the first dimension, the columns of the images as they are for a vertical layer, their
+	# rows, transposed, for a horizontal one
+	layer.vertical && return lstm_columns(layer, x)
+	permutedims(lstm_columns(layer, permutedims(x, (2, 1, 3, 4))), (2, 1, 3, 4))
 end
 
-function horizontal_lstm(layer::BidirectionalLSTM, x::Array{Float32, 4})
-	width, height, _, batch = size(x)
+function single_lstm(layer::BidirectionalLSTM, x::Array{Float32, 4})
 	n = size(layer.forward.recurrent, 2)
-	y = Array{Float32, 4}(undef, width, height, 2n, batch)
-	if height * batch == 1
-		sequence = permutedims(x[:, 1, :, 1])
-		# the two directions are independent: the backward one runs on another thread when Julia has one
-		task = Threads.@spawn run(layer.backward, sequence; backward = true)
-		y[:, 1, 1:n, 1] = permutedims(run(layer.forward, sequence))
-		y[:, 1, n + 1:2n, 1] = permutedims(fetch(task))
-		return y
-	end
-	# many sequences: each on a thread of its own
-	Threads.@threads for (r, b) in collect(Iterators.product(1:height, 1:batch))
-		# local: the name is also the single sequence's above, which the threads would otherwise share
-		local row = permutedims(x[:, r, :, b])
-		y[:, r, 1:n, b] = permutedims(run(layer.forward, row))
-		y[:, r, n + 1:2n, b] = permutedims(run(layer.backward, row; backward = true))
+	y = Array{Float32, 4}(undef, size(x, 1), 1, 2n, 1)
+	sequence = permutedims(x[:, 1, :, 1])
+	# the two directions are independent: the backward one runs on another thread when Julia has one
+	task = Threads.@spawn run(layer.backward, sequence; backward = true)
+	y[:, 1, 1:n, 1] = permutedims(run(layer.forward, sequence))
+	y[:, 1, n + 1:2n, 1] = permutedims(fetch(task)::Matrix{Float32})  # a task's result is of a type Julia does not infer
+	y
+end
+
+"""
+`layer` run over each column of each image `x` (sequences, steps, channels, images), the output of the same size with
+the forward hidden states followed by the backward ones as its channels. The products of the inputs with the input
+weights of both directions, for every step, are one product; then the columns are taken a step at a time together,
+those of a thread, each step one product of their hidden states with the recurrent weights, as PyTorch takes the
+sequences of a batch.
+"""
+function lstm_columns(layer::BidirectionalLSTM, x::Array{Float32, 4}, lengths::Union{Nothing, Vector{Int}} = nothing)
+	sequences, steps, channels, batch = size(x)
+	n = size(layer.forward.recurrent, 2)
+	input = vcat(layer.forward.input, layer.backward.input)
+	bias = vcat(layer.forward.bias, layer.backward.bias)
+	# zeros after the end of each sequence of its own length
+	y = lengths === nothing ? Array{Float32, 4}(undef, sequences, steps, 2n, batch) : zeros(Float32, sequences, steps, 2n, batch)
+	parts = collect(Iterators.partition(1:sequences, cld(sequences, Threads.nthreads())))
+	for b in 1:batch
+		image = batch == 1 ? x : x[:, :, :, b]
+		gates = reshape(reshape(image, sequences * steps, channels) * transpose(input), sequences, steps, 8n)
+		gates .+= reshape(bias, 1, 1, 8n)
+		Threads.@threads for (part, backward) in collect(Iterators.product(parts, (false, true)))
+			run_columns!(y, b, backward ? layer.backward : layer.forward, gates, backward ? 4n : 0, backward ? n : 0, part, backward,
+				lengths)
+		end
 	end
 	y
 end
+
+"""
+The hidden states of `direction` over the columns `part` of image `b`, written into the channels after `offset` of `y`,
+from `gates` (sequences, steps, gates), the input's products with the input weights and the bias, those of `direction`
+after `gate_offset`; read from the last step when `backward`. With `lengths`, each sequence has its own, the
+steps after it left as they are, and read backward from its own last step.
+"""
+function run_columns!(y::Array{Float32, 4}, b::Int, direction::LSTMDirection, gates::Array{Float32, 3}, gate_offset::Int,
+		offset::Int, part::UnitRange{Int}, backward::Bool, lengths::Union{Nothing, Vector{Int}} = nothing)
+	lengths === nothing || return run_lines!(y, b, direction, gates, gate_offset, offset, part, backward, lengths)
+	n, steps, m, before = size(direction.recurrent, 2), size(gates, 2), length(part), first(part) - 1
+	h, c, z = zeros(Float32, m, n), zeros(Float32, m, n), Matrix{Float32}(undef, m, 4n)
+	recurrent = transpose(direction.recurrent)
+	for s in 1:steps
+		t = backward ? steps + 1 - s : s
+		LinearAlgebra.mul!(z, h, recurrent)
+		@inbounds for k in 1:n
+			@simd for j in 1:m
+				q = before + j
+				i = NNlib.sigmoid(z[j, k] + gates[q, t, gate_offset + k])
+				f = NNlib.sigmoid(z[j, n + k] + gates[q, t, gate_offset + n + k])
+				# NNlib's tanh_fast, within 4 units of the last place of Julia's tanh and 14 times as fast, as the
+				# sequences of a step are many; PyTorch's tanh is not Julia's either
+				g = NNlib.tanh_fast(z[j, 2n + k] + gates[q, t, gate_offset + 2n + k])
+				o = NNlib.sigmoid(z[j, 3n + k] + gates[q, t, gate_offset + 3n + k])
+				cell = f * c[j, k] + i * g
+				c[j, k] = cell
+				hidden = o * NNlib.tanh_fast(cell)
+				h[j, k] = hidden
+				y[q, t, offset + k, b] = hidden
+			end
+		end
+	end
+	nothing
+end
+
+"""[`run_columns!`](@ref) on sequences each of its own length, `lengths`."""
+function run_lines!(y::Array{Float32, 4}, b::Int, direction::LSTMDirection, gates::Array{Float32, 3}, gate_offset::Int,
+		offset::Int, part::UnitRange{Int}, backward::Bool, lengths::Vector{Int})
+	n, m, before = size(direction.recurrent, 2), length(part), first(part) - 1
+	h, c, z = zeros(Float32, m, n), zeros(Float32, m, n), Matrix{Float32}(undef, m, 4n)
+	recurrent = transpose(direction.recurrent)
+	for s in 1:maximum(view(lengths, part))
+		LinearAlgebra.mul!(z, h, recurrent)
+		@inbounds for k in 1:n, j in 1:m
+			q = before + j
+			len = lengths[q]
+			s <= len || continue
+			t = backward ? len + 1 - s : s
+			i = NNlib.sigmoid(z[j, k] + gates[q, t, gate_offset + k])
+			f = NNlib.sigmoid(z[j, n + k] + gates[q, t, gate_offset + n + k])
+			g = NNlib.tanh_fast(z[j, 2n + k] + gates[q, t, gate_offset + 2n + k])
+			o = NNlib.sigmoid(z[j, 3n + k] + gates[q, t, gate_offset + 3n + k])
+			cell = f * c[j, k] + i * g
+			c[j, k] = cell
+			hidden = o * NNlib.tanh_fast(cell)
+			h[j, k] = hidden
+			y[q, t, offset + k, b] = hidden
+		end
+	end
+	nothing
+end
+
+"""
+`layer`, along the lines, run over the lines of `x` (steps, lines, channels, 1), one below the other, each of its own
+length in `lengths`: the lines read together, a step at a time.
+"""
+lstm_lines(layer::BidirectionalLSTM, x::Array{Float32, 4}, lengths::Vector{Int}) =
+	permutedims(lstm_columns(layer, permutedims(x, (2, 1, 3, 4)), lengths), (2, 1, 3, 4))
 
 """
 	Dropout

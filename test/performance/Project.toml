@@ -1,0 +1,13 @@
+[deps]
+AllocCheck = "9b6a8646-10ed-4001-bbdc-1d2f46dfbb1a"
+JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Seshat = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[sources]
+Seshat = {path = "../.."}
+
+[compat]
+AllocCheck = "0.2"
+JET = "0.13"

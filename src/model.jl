@@ -286,6 +286,41 @@ network_input(model::LineRecogniser, image::AbstractMatrix{UInt8}) = line_input(
 
 network_output(model::LineRecogniser, input::AbstractMatrix{<:Real}) = probabilities(model, input)
 
+"""
+The probabilities of `model` on each of `inputs`, the prepared lines of a page. The layers before the first LSTM layer,
+the convolutions and poolings, run on each line, on Julia's threads; from there, where the network is LSTM layers
+along the line, dropouts and the output layer, the lines run together, a step at a time, each with its own length
+(`lstm_lines`), each step of an LSTM layer one product for all of them, as PyTorch reads a batch.
+"""
+function network_outputs(model::LineRecogniser, inputs::AbstractVector)
+	layers = model.layers
+	first_lstm = findfirst(layer -> layer isa BidirectionalLSTM, layers)
+	together = length(inputs) > 1 && first_lstm !== nothing &&
+		all(layer -> (layer isa BidirectionalLSTM && !layer.vertical) || layer isa Dropout || layer isa Linear, layers[first_lstm:end])
+	together || return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)
+	features = Vector{Array{Float32, 4}}(undef, length(inputs))
+	Threads.@threads :dynamic for i in eachindex(inputs)
+		line = inputs[i]
+		x = reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1)
+		for layer in layers[1:first_lstm - 1]
+			x = layer(x)
+		end
+		features[i] = x
+	end
+	all(f -> size(f, 2) == 1 && size(f, 4) == 1, features) ||
+		return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)
+	# the lines one below the other, each from the first column, zeros after its end
+	lengths = [size(f, 1) for f in features]
+	x = zeros(Float32, maximum(lengths), length(features), size(features[1], 3), 1)
+	for (i, f) in enumerate(features)
+		x[1:lengths[i], i, :, 1] = view(f, :, 1, :, 1)
+	end
+	for layer in layers[first_lstm:end]
+		x = layer isa BidirectionalLSTM ? lstm_lines(layer, x, lengths) : layer(x)
+	end
+	[NNlib.softmax(permutedims(x[1:lengths[i], i, :, 1]); dims = 1) for i in eachindex(features)]
+end
+
 labels(model::LineRecogniser) = model.codec
 
 network_layers(model::LineRecogniser) = model.layers

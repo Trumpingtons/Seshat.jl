@@ -4,6 +4,7 @@
 \input{vignette_style}
 \usetikzlibrary{calc}
 \usepackage{listings}
+\usepackage{graphicx}
 
 % A package Pollis needs for a page of its own, not one that reproduces a paper: its own header, key facts and credit
 \renewcommand{\vignetteauthor}{Antonio Saragga Seabra}
@@ -1209,22 +1210,23 @@ and read the lines of the seven pages of the example, folios 228r to 231r of Lei
 with BLLA and CATMuS Medieval 1.6.2, the same files in both.
 \begin{valuetable}{@{}P{25mm} L@{}}
  & How the times were taken \\ \midrule
-Threads & One thread each: Julia started with one thread and OpenBLAS with one (\texttt{OPENBLAS\_NUM\_THREADS=1}); Kraken with its own default of one thread for PyTorch \\
-Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment\_pages} and reading them with \fn{recognise\_pages}, as Steps 2.7 and 3.8 of Pollis's Transcription panel do, each run a second time in the same session, so that the time of compiling Julia's code is left out; the first runs take about a minute more each \\
+Threads & One thread each: Julia started with one thread; Kraken with its own default of one thread for PyTorch; both multiply matrices with Apple's Accelerate, as it runs by default \\
+Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 2 and 3 of Seshat's workflow, as Steps 2.7 and 3.8 of Pollis's Transcription panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
 Kraken & Kraken 7.2 on PyTorch 2.14.0, in one call of \texttt{kraken segment -bl \ldots\ ocr} for the seven pages; its time reading the lines is the sum of the times of its progress bars \\
 \end{valuetable}
 
 \vspace{4pt}
 \begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{30mm} >{\raggedleft\arraybackslash}p{30mm} >{\raggedleft\arraybackslash}p{18mm}@{}}
-Task & Seshat (Julia) & Kraken (Python) & Ratio \\ \midrule
-Finding the lines, BLLA & 4 min 37 s & about 2 min 29 s & 1.9 \\
-Reading the lines, CATMuS Medieval & 3 min 34 s & 2 min 14 s & 1.6 \\
+Task & Seshat (Julia) & Kraken (Python) & Kraken / Seshat \\ \midrule
+Finding the lines, BLLA & 55 s & about 2 min 29 s & 2.7 \\
+Reading the lines, CATMuS Medieval & 43 s & 2 min 14 s & 3.1 \\
 \end{valuetable}
 
 Kraken's time finding the lines is the rest of its whole run, 4 min 43 s, after the 2 min 14 s of reading: it also
 holds the start of Python, the loading of both models and the writing of the ALTO files, so that Kraken alone finds the
 lines somewhat faster. Both read the six pages of the benchmark with the same mistakes: a character error rate of 3.8\%
-and a word error rate of 19.8\%.
+and a word error rate of 19.8\%. How Seshat came to these times, from 4~min~37~s and 3~min~34~s, is the subject of
+\emph{Profiling} below.
 
 \nmsub{PP-OCRv6 [Medium], run by Kraken}
 PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
@@ -1233,41 +1235,88 @@ Kraken 7.3, has a network of convolutions and attention that Seshat has no port 
 on one thread, it read the lines BLLA finds and the lines of the benchmark:
 \begin{valuetable}{@{}P{22mm} L P{12mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm}@{}}
 Lines & Model & Engine & Segmentation and recognition & Recognition & CER & WER \\ \midrule
-Found by BLLA & CATMuS Medieval 1.6.2 & Seshat & 8 min 11 s & 3 min 34 s & 3.8\% & 19.8\% \\
+Found by BLLA & CATMuS Medieval 1.6.2 & Seshat & 1 min 38 s & 43 s & 3.8\% & 19.8\% \\
 Found by BLLA & CATMuS Medieval 1.6.2 & Kraken & 4 min 43 s & 2 min 14 s & 3.8\% & 19.8\% \\
 Found by BLLA & PP-OCRv6 [Medium] & Kraken & 7 min 36 s & 5 min 39 s & 5.2\% & 28.3\% \\ \midrule
-The benchmark's & CATMuS Medieval 1.6.2 & Seshat & 3 min 2 s & 3 min 2 s & 2.1\% & 13.2\% \\
+The benchmark's & CATMuS Medieval 1.6.2 & Seshat & 32 s & 32 s & 2.1\% & 13.2\% \\
 The benchmark's & CATMuS Medieval 1.6.2 & Kraken & 2 min 5 s & 1 min 50 s & 2.1\% & 13.2\% \\
 The benchmark's & PP-OCRv6 [Medium] & Kraken & 5 min 19 s & 5 min 5 s & 4.5\% & 26.7\% \\
 \end{valuetable}
-On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2.7 (4 min 37 s) and 3.8 (3 min 34 s) of
-Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition only, Step 4.3 for
-Seshat. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
+On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2 (55 s) and 3 (43 s) of its workflow,
+Steps 2.7 and 3.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition
+only, Step 4 for Seshat, with the error rates computed, Step 4.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
 the times of its progress bars.
 The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error
 rates over the six pages of the benchmark. CATMuS Medieval reads the same text whichever engine runs it. On the lines
-BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 1.6 times slower than
+BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 7.9 times slower than
 CATMuS Medieval run by Seshat, with 1.4 times as many mistakes; on the benchmark's lines, 2.8 times slower than
-CATMuS Medieval run by Kraken and 1.7 times slower than run by Seshat, with twice as many mistakes. It writes the
+CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twice as many mistakes. It writes the
 abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as \emph{Sntut} for
 \emph{Sicut} and \emph{uerla} for \emph{uerba}.
 
-\nmsub{Where the time may go}
-The code points to two places, which a profile has to confirm:
-\begin{itemize}
-\item \textbf{Convolutions.} BLLA is mostly convolutions, over the whole page, and CATMuS Medieval starts with them.
-  Seshat computes them with \texttt{NNlib.conv}, which unrolls the patches of the image into one large matrix and
-  multiplies it with OpenBLAS. PyTorch has convolutions of its own for the processor, which mostly do without that
-  matrix. On a whole page this may be most of the ratio of 1.9.
-\item \textbf{The LSTM layers.} Most of reading a line is in its LSTM layers. Seshat multiplies the recurrent weights at
-  each point along the line in a loop of its own, without BLAS, whose threads cost more than such a small product;
-  PyTorch does the same step in its LSTM routines in C++. On one thread, this loop is a likely place for the ratio of 1.6.
-\end{itemize}
-Finding the lines also turns the network's maps into lines, in Seshat's own Julia, which may take part of its time.
-
 \nmsub{Profiling}
-A profile of \fn{segment\_pages} and of \fn{recognise\_pages} on the same pages, on one thread, says how the time divides among the
-convolutions, the LSTM layers and the rest, and so which of them to make faster first.
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{resources/transcription_flowchart_0119.png}
+\caption{\small The Transcription panel's flowchart after a run of all its steps on the seven pages of the example with Seshat 0.1.19, OpenBLAS and one thread, the models run a second time in the session: 4~min~37~s to find the lines (Step~2.7), 3~min~34~s to read them (Step~3.8) and 3~min~2~s to read the benchmark's own lines (Step~4.3).}
+\end{figure}
+Both engines were profiled on one page of the example, folio 228r, on one thread, the same day: BLLA finding its lines,
+and CATMuS Medieval 1.6.2 reading the 31 lines of the page's ALTO file, the same lines in both. Seshat was profiled with
+Julia's \texttt{Profile}, Kraken with PyTorch's profiler and Python's \texttt{cProfile}. Julia's profiler slows Seshat
+about twofold (79.6 s and 43.7 s on the page), so Seshat's parts are given as shares of the samples; Kraken's profilers
+slow it little (26.0 s and 19.3 s), so its parts are given in seconds, with their shares.
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{22mm} >{\raggedleft\arraybackslash}p{30mm}@{}}
+Finding the lines, BLLA & Seshat & Kraken \\ \midrule
+BLLA's network & 29\% & 12.9 s (50\%) \\
+\quad of which convolutions & 9\% & 8.8 s (34\%) \\
+\quad of which LSTM layers & 17\% & 3.4 s (13\%) \\
+Filters on the network's maps (Sato) & 37\% & 4.5 s (17\%) \\
+Outlines of the lines & 13\% & 5.2 s (20\%) \\
+Rest of turning the maps into lines & 8\% & 1.1 s (4\%) \\
+Reading and scaling the image, the rest & 12\% & 2.3 s (9\%) \\ \midrule
+Reading the lines, CATMuS Medieval & Seshat & Kraken \\ \midrule
+Convolutions & 56\% & 7.5 s (39\%) \\
+Max pooling & 2\% & 2.1 s (11\%) \\
+LSTM layers & 27\% & 4.6 s (24\%) \\
+Reading the image, cutting out and preparing the lines & 14\% & 4.0 s (21\%) \\
+Rest of the network & & 1.1 s (6\%) \\
+\end{valuetable}
+The profiler does not slow every part alike, far more the code that allocates most than the network's matrix
+products, so the shares point to the slow parts, and each part of Seshat 0.1.19 was then timed on its own, with
+\texttt{@timed}, on folio 228r:
+\begin{itemize}
+\item \textbf{Finding the lines.} BLLA's network takes 16 to 19 s in Seshat, against Kraken's 12.9 s, and turning its
+  maps into lines 16.6 s, against 11.0 s; of these, the Sato filter takes 10.6 s in Seshat's own Julia, against 4.5 s
+  in SciPy's \texttt{gaussian\_filter}, written in C. The profile shows Seshat's filters allocating new arrays and
+  checking bounds at each step.
+\item \textbf{Reading the lines.} Reading the 31 lines takes 20.6 s, and here the ratio of 1.6 is in the network: by
+  the shares, the convolutions take about 17 s in Seshat a page, against 7.5 s in Kraken, and the LSTM layers about
+  8 s, against 4.6 s. Cutting out the lines takes about as long in both.
+\end{itemize}
+These profiles, of Seshat 0.1.19 with OpenBLAS, pointed to the changes that brought Seshat to the times above, each
+checked to find the same lines and read the same text:
+\begin{itemize}
+\item \textbf{The filters.} Rewritten so that Julia infers every type in their loops, keeps their sums in the
+  processor's registers and reads memory in its order, the Sato filter takes 1.8 s a page, against 10.6 s, with the
+  same values, bit for bit; turning the maps into lines takes 5.2 s, against 16.6 s, with the outlines read from GEOS
+  at once, not point by point.
+\item \textbf{The matrix library.} OpenBLAS ran on the M4 with its kernel for Arm's Neoverse N1 server cores, at 16
+  billion operations a second; PyTorch is built with Accelerate, which uses the chip's matrix unit, at 170. Seshat
+  loads AppleAccelerate.jl, so that on a Mac Accelerate is its matrix library too; on a processor of Intel,
+  \texttt{using MKL} makes Intel's oneMKL the matrix library in the same way.
+\item \textbf{The LSTM layers.} BLLA's take the 300 or 450 rows, or columns, of the map a step at a time together,
+  and CATMuS Medieval's the lines of a page, each with its own length, each step one product for all of them, as
+  PyTorch takes a batch: BLLA's four layers take 0.5 s a page, against 2.1 s one row at a time and Kraken's 3.4 s.
+\item \textbf{The convolutions.} Of stride 1, they copy the patches of the image a block of 512 places at a time,
+  multiplied while the block is in the cache, where NNlib copies those of the whole image first, a matrix 39 times the
+  image for a kernel of 13 by 3; the output is NNlib's, bit for bit, in a quarter of the time or less.
+\item \textbf{Compiling.} A workload of small networks of the same layers is run when Seshat is precompiled, so that
+  the first page of a session compiles for 2.3 s in Step 2 and 6.6 s in Step 3, against 10.4 s and 11.8 s.
+\end{itemize}
+On folio 228r, with all of them, BLLA's network takes 2.8 s, against Kraken's 12.9 s. Seshat's tests check, on each
+system and matrix library, that the kernels make no call decided at run time and that the innermost allocate nothing
+(JET.jl and AllocCheck.jl), and that the seven pages give the same lines and text, each step within a limit of
+allocations.
 
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's

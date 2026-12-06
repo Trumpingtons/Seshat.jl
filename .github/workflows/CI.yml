@@ -1,0 +1,54 @@
+# Seshat's tests on each system and matrix library, on one thread as Kraken is compared: the tests of test/runtests.jl,
+# the kernels' types and allocations (test/performance/runtests.jl), and Steps 1 to 4 on the example (test/workflow.jl), whose
+# texts are checked against Seshat's on an Apple M4 and whose time, memory and allocations each runner prints.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: ${{ matrix.os }}, ${{ matrix.blas }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            blas: Accelerate
+          - os: ubuntu-latest
+            blas: OpenBLAS
+          - os: ubuntu-latest
+            blas: MKL
+          - os: windows-latest
+            blas: MKL
+    env:
+      SESHAT_WORKFLOW: 'true'
+      SESHAT_BLAS: ${{ matrix.blas }}
+      OPENBLAS_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      VECLIB_MAXIMUM_THREADS: '1'
+      JULIA_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - uses: julia-actions/julia-buildpkg@v1
+      - name: The processor of the runner
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) lscpu | grep -E 'Model name|^CPU\(s\)' ;;
+            macOS) sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu ;;
+            Windows) powershell -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_Processor).NumberOfLogicalProcessors" ;;
+          esac
+      - uses: julia-actions/julia-runtest@v1
+      - name: The kernels' types and allocations
+        run: julia --color=yes --project=test/performance -e 'using Pkg; Pkg.instantiate(); include("test/performance/runtests.jl")'

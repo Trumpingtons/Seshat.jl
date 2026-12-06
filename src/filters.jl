@@ -12,11 +12,10 @@ function numpy_sum(v::AbstractVector{Float64})
 	n = length(v)
 	n < 8 && return foldl(+, v; init = -0.0)
 	if n <= 128
-		r = [v[k] for k in 1:8]
+		# the eight partial sums, kept in the processor's registers
+		r = Base.Cartesian.@ntuple 8 k -> v[k]
 		for i in 9:8:n - (n % 8)
-			for k in 1:8
-				r[k] += v[i + k - 1]
-			end
+			r = Base.Cartesian.@ntuple 8 k -> r[k] + v[i + k - 1]
 		end
 		total = ((r[1] + r[2]) + (r[3] + r[4])) + ((r[5] + r[6]) + (r[7] + r[8]))
 		for i in n - (n % 8) + 1:n
@@ -26,7 +25,8 @@ function numpy_sum(v::AbstractVector{Float64})
 	end
 	half = n ÷ 2
 	half -= half % 8
-	numpy_sum(view(v, 1:half)) + numpy_sum(view(v, half + 1:n))
+	# the type asserted, as inference stops at the recursion and would leave the sum to be decided at run time
+	numpy_sum(view(v, 1:half))::Float64 + numpy_sum(view(v, half + 1:n))::Float64
 end
 
 """The C library's `exp`, which NumPy calls, and which Julia's own `exp` does not always match in the last bit."""
@@ -61,57 +61,216 @@ multiply-add as clang compiles it for arm64.
 """
 function correlate1d(input::Matrix{<:AbstractFloat}, weights::Vector{Float64}, dim::Int; mode::Symbol = :constant,
 		cval::Float64 = 0.0, T::Type{<:AbstractFloat} = eltype(input))
+	correlate1d!(Matrix{T}(undef, size(input)), input, weights, dim; mode, cval)
+end
+
+"""
+[`correlate1d`](@ref) written into `out`, of the size of `input`, its values stored as the element type of `out`.
+Each line is copied, extended, into a buffer of doubles, and each output computed from it with the steps of
+NI_Correlate1D in their order; the outputs of a line are computed together, step by step, which the processor does
+several at a time, each with the same steps as alone.
+"""
+function correlate1d!(out::Matrix{<:AbstractFloat}, input::Matrix{<:AbstractFloat}, weights::Vector{Float64}, dim::Int;
+		mode::Symbol = :constant, cval::Float64 = 0.0)
 	mode in (:constant, :reflect) || error("The mode is :constant or :reflect.")
+	dim in (1, 2) || error("The dimension is 1 or 2.")
+	size(out) == size(input) || error("The output is not of the size of the input.")
+	size1 = length(weights) ÷ 2
+	size2 = length(weights) - size1 - 1
+	mode == :reflect && size(input, dim) < max(size1, size2) && error("The line is shorter than the kernel's half.")
+	# each symmetry written out, so that the loops compiled for it are chosen when this is compiled, not at run time
+	symmetry = kernel_symmetry(weights)
+	if symmetry == 1
+		correlate_lines!(out, input, weights, Val(1), dim, mode == :reflect, cval)
+	elseif symmetry == -1
+		correlate_lines!(out, input, weights, Val(-1), dim, mode == :reflect, cval)
+	else
+		correlate_lines!(out, input, weights, Val(0), dim, mode == :reflect, cval)
+	end
+	out
+end
+
+"""The lines of `input` along dimension `dim` correlated with `weights`, of the symmetry `symmetry`, into `out`."""
+function correlate_lines!(out::Matrix{<:AbstractFloat}, input::Matrix{<:AbstractFloat}, weights::Vector{Float64},
+		symmetry::Val, dim::Int, reflect::Bool, cval::Float64)
+	if dim == 1
+		correlate_columns!(out, input, weights, symmetry, reflect, cval)
+	else
+		correlate_rows!(out, input, weights, symmetry, reflect, cval)
+	end
+	nothing
+end
+
+"""
+1 when the kernel `weights` is symmetric, -1 when antisymmetric, 0 otherwise or when its length is even, as
+NI_Correlate1D decides it.
+"""
+function kernel_symmetry(weights::Vector{Float64})
 	n = length(weights)
-	size1 = n ÷ 2
-	size2 = n - size1 - 1
-	symmetric = 0
-	if isodd(n)
-		symmetric = all(abs(weights[size1 + 1 + i] - weights[size1 + 1 - i]) <= eps(Float64) for i in 1:size1) ? 1 : 0
-		if symmetric == 0
-			symmetric = all(abs(weights[size1 + 1 + i] + weights[size1 + 1 - i]) <= eps(Float64) for i in 1:size1) ? -1 : 0
+	iseven(n) && return 0
+	half = n ÷ 2
+	all(abs(weights[half + 1 + i] - weights[half + 1 - i]) <= eps(Float64) for i in 1:half) && return 1
+	all(abs(weights[half + 1 + i] + weights[half + 1 - i]) <= eps(Float64) for i in 1:half) && return -1
+	0
+end
+
+"""
+Extends the line held in `buffer[size1 + 1:size1 + n]` by `size1` values before and `size2` after: its mirror image
+when `reflect`, `cval` otherwise.
+"""
+@inline function extend_line!(buffer::AbstractVector{Float64}, n::Int, size1::Int, size2::Int, reflect::Bool, cval::Float64)
+	@inbounds if reflect
+		for k in 1:size1
+			buffer[size1 + 1 - k] = buffer[size1 + k]
+		end
+		for k in 1:size2
+			buffer[size1 + n + k] = buffer[size1 + n + 1 - k]
+		end
+	else
+		for k in 1:size1
+			buffer[k] = cval
+		end
+		for k in 1:size2
+			buffer[size1 + n + k] = cval
 		end
 	end
-	fw(j) = weights[size1 + 1 + j]
-	x = dim == 1 ? input : permutedims(input)
-	length_, lines = size(x)
-	mode == :reflect && length_ < max(size1, size2) && error("The line is shorter than the kernel's half.")
-	out = Matrix{T}(undef, length_, lines)
-	Threads.@threads for line in 1:lines
-		buffer = fill(cval, size1 + length_ + size2)
-		@inbounds for i in 1:length_
-			buffer[size1 + i] = Float64(x[i, line])
+	buffer
+end
+
+"""
+The `length(sums)` outputs of one line, extended in `buffer`, correlated with `weights`, written into `sums`. Each output
+takes the steps of NI_Correlate1D in their order (`symmetry` 1, -1 or 0). Eight outputs at a time are computed
+together, their sums kept in the processor's registers from the first step to the last; the outputs left over, one
+at a time.
+"""
+function correlate_line!(sums::AbstractVector{Float64}, buffer::AbstractVector{Float64}, weights::Vector{Float64},
+		symmetry::Val)
+	n = length(sums)
+	full = n - n % 8
+	@inbounds for l in 1:8:full
+		eight = correlate_eight(buffer, weights, l, symmetry)
+		for k in 1:8
+			sums[l + k - 1] = eight[k]
 		end
-		if mode == :reflect
-			@inbounds for k in 1:size1
-				buffer[size1 + 1 - k] = Float64(x[k, line])
-			end
-			@inbounds for k in 1:size2
-				buffer[size1 + length_ + k] = Float64(x[length_ + 1 - k, line])
-			end
-		end
-		@inbounds for l in 1:length_
-			c = size1 + l
-			if symmetric > 0
-				s = buffer[c] * fw(0)
-				for j in -size1:-1
-					s = fma(buffer[c + j] + buffer[c - j], fw(j), s)
-				end
-			elseif symmetric < 0
-				s = buffer[c] * fw(0)
-				for j in -size1:-1
-					s = fma(buffer[c + j] - buffer[c - j], fw(j), s)
-				end
+	end
+	@inbounds for l in full + 1:n
+		sums[l] = correlate_one(buffer, weights, l, symmetry)
+	end
+	sums
+end
+
+"""The outputs `l` to `l + 7` of [`correlate_line!`](@ref), each with the steps of NI_Correlate1D in their order."""
+@inline function correlate_eight(buffer::AbstractVector{Float64}, weights::Vector{Float64}, l::Int,
+		::Val{symmetry}) where {symmetry}
+	size1 = length(weights) ÷ 2
+	size2 = length(weights) - size1 - 1
+	@inbounds if symmetry != 0
+		c = size1 + l
+		w = weights[size1 + 1]
+		sums = Base.Cartesian.@ntuple 8 k -> buffer[c + k - 1] * w
+		for j in -size1:-1
+			w = weights[size1 + 1 + j]
+			sums = if symmetry > 0
+				Base.Cartesian.@ntuple 8 k -> fma(buffer[c + k - 1 + j] + buffer[c + k - 1 - j], w, sums[k])
 			else
-				s = buffer[c + size2] * fw(size2)
-				for j in -size1:size2 - 1
-					s = fma(buffer[c + j], fw(j), s)
-				end
+				Base.Cartesian.@ntuple 8 k -> fma(buffer[c + k - 1 + j] - buffer[c + k - 1 - j], w, sums[k])
 			end
-			out[l, line] = T(s)
+		end
+	else
+		c = size1 + l
+		w = weights[size1 + 1 + size2]
+		sums = Base.Cartesian.@ntuple 8 k -> buffer[c + k - 1 + size2] * w
+		for j in -size1:size2 - 1
+			w = weights[size1 + 1 + j]
+			sums = Base.Cartesian.@ntuple 8 k -> fma(buffer[c + k - 1 + j], w, sums[k])
 		end
 	end
-	dim == 1 ? out : permutedims(out)
+	sums
+end
+
+"""The output `l` of [`correlate_line!`](@ref), with the steps of NI_Correlate1D in their order."""
+@inline function correlate_one(buffer::AbstractVector{Float64}, weights::Vector{Float64}, l::Int,
+		::Val{symmetry}) where {symmetry}
+	size1 = length(weights) ÷ 2
+	size2 = length(weights) - size1 - 1
+	c = size1 + l
+	@inbounds if symmetry != 0
+		s = buffer[c] * weights[size1 + 1]
+		for j in -size1:-1
+			pair = symmetry > 0 ? buffer[c + j] + buffer[c - j] : buffer[c + j] - buffer[c - j]
+			s = fma(pair, weights[size1 + 1 + j], s)
+		end
+	else
+		s = buffer[c + size2] * weights[size1 + 1 + size2]
+		for j in -size1:size2 - 1
+			s = fma(buffer[c + j], weights[size1 + 1 + j], s)
+		end
+	end
+	s
+end
+
+"""Runs `f` on parts of `1:n`, one part to each of Julia's threads; on one thread, on `1:n` itself."""
+function on_threads(f, n::Int)
+	threads = Threads.nthreads()
+	(threads == 1 || n <= 1) && return f(1:n)
+	@sync for part in Iterators.partition(1:n, cld(n, threads))
+		Threads.@spawn f(part)
+	end
+	nothing
+end
+
+"""`correlate1d!` along dimension 1: each column is a line."""
+function correlate_columns!(out::Matrix{<:AbstractFloat}, input::Matrix{<:AbstractFloat}, weights::Vector{Float64},
+		symmetry::Val, reflect::Bool, cval::Float64)
+	n, lines = size(input)
+	size1 = length(weights) ÷ 2
+	size2 = length(weights) - size1 - 1
+	on_threads(lines) do part
+		buffer = Vector{Float64}(undef, size1 + n + size2)
+		sums = Vector{Float64}(undef, n)
+		for line in part
+			@inbounds for i in 1:n
+				buffer[size1 + i] = Float64(input[i, line])
+			end
+			extend_line!(buffer, n, size1, size2, reflect, cval)
+			correlate_line!(sums, buffer, weights, symmetry)
+			@inbounds for i in 1:n
+				out[i, line] = sums[i]
+			end
+		end
+	end
+	out
+end
+
+"""
+`correlate1d!` along dimension 2: each row is a line. The rows are taken a block at a time, copied into the columns of a
+buffer, so that each is read and written in the order of memory.
+"""
+function correlate_rows!(out::Matrix{<:AbstractFloat}, input::Matrix{<:AbstractFloat}, weights::Vector{Float64},
+		symmetry::Val, reflect::Bool, cval::Float64)
+	width, n = size(input)
+	size1 = length(weights) ÷ 2
+	size2 = length(weights) - size1 - 1
+	block = 64
+	on_threads(cld(width, block)) do part
+		buffers = Matrix{Float64}(undef, size1 + n + size2, block)
+		sums = Matrix{Float64}(undef, n, block)
+		for b in part
+			start = (b - 1) * block + 1
+			rows = min(block, width - start + 1)
+			@inbounds for i in 1:n, r in 1:rows
+				buffers[size1 + i, r] = Float64(input[start + r - 1, i])
+			end
+			for r in 1:rows
+				extend_line!(view(buffers, :, r), n, size1, size2, reflect, cval)
+				correlate_line!(view(sums, :, r), view(buffers, :, r), weights, symmetry)
+			end
+			@inbounds for i in 1:n, r in 1:rows
+				out[start + r - 1, i] = sums[i, r]
+			end
+		end
+	end
+	out
 end
 
 """
@@ -119,10 +278,16 @@ SciPy's `gaussian_filter` of `x` with standard deviation `sd` and the derivative
 rows, then axis 1), mode "constant", the kernels truncated at `truncate` standard deviations.
 """
 function gaussian_filter(x::Matrix{Float32}, sd::Float64, orders::NTuple{2, Int}; truncate::Float64 = 4.0)
+	gaussian_filter!(similar(x), similar(x), x, sd, orders; truncate)
+end
+
+"""[`gaussian_filter`](@ref) written into `out`, the pass along the rows kept in `rows`."""
+function gaussian_filter!(out::Matrix{Float32}, rows::Matrix{Float32}, x::Matrix{Float32}, sd::Float64,
+		orders::NTuple{2, Int}; truncate::Float64 = 4.0)
 	radius = unsafe_trunc(Int, truncate * sd + 0.5)
 	# SciPy reverses the kernel, since it correlates
-	y = correlate1d(x, reverse(gaussian_kernel(sd, orders[1], radius)), 2)
-	correlate1d(y, reverse(gaussian_kernel(sd, orders[2], radius)), 1)
+	correlate1d!(rows, x, reverse(gaussian_kernel(sd, orders[1], radius)), 2)
+	correlate1d!(out, rows, reverse(gaussian_kernel(sd, orders[2], radius)), 1)
 end
 
 """
@@ -132,22 +297,30 @@ scale, in single precision as NumPy computes it.
 """
 function sato(im::Matrix{Float32})
 	x = -im
-	scales = 1:2:9
-	results = Vector{Matrix{Float32}}(undef, length(scales))
-	for (k, sigma) in enumerate(scales)
+	rows, gr, gc, hrr, hrc, hcc = (similar(x) for _ in 1:6)
+	result = similar(x)
+	for (k, sigma) in enumerate(1:2:9)
 		sd = sigma / sqrt(2)
-		gr = gaussian_filter(x, sd, (1, 0); truncate = 8.0)
-		gc = gaussian_filter(x, sd, (0, 1); truncate = 8.0)
-		hrr = gaussian_filter(gr, sd, (1, 0); truncate = 8.0)
-		hrc = gaussian_filter(gr, sd, (0, 1); truncate = 8.0)
-		hcc = gaussian_filter(gc, sd, (0, 1); truncate = 8.0)
+		gaussian_filter!(gr, rows, x, sd, (1, 0); truncate = 8.0)
+		gaussian_filter!(gc, rows, x, sd, (0, 1); truncate = 8.0)
+		gaussian_filter!(hrr, rows, gr, sd, (1, 0); truncate = 8.0)
+		gaussian_filter!(hrc, rows, gr, sd, (0, 1); truncate = 8.0)
+		gaussian_filter!(hcc, rows, gc, sd, (0, 1); truncate = 8.0)
 		s2 = Float32(sigma^2)
-		results[k] = map(hrr, hrc, hcc) do rr, rc, cc
-			largest = (rr + cc) / 2.0f0 + sqrt(rc * rc + ((rr - cc) / 2.0f0) * ((rr - cc) / 2.0f0))
-			s2 * max(largest, 0.0f0)
+		if k == 1
+			result .= tubeness.(hrr, hrc, hcc, s2)
+		else
+			# the largest so far, scale after scale, as the reduction of the maps of all scales
+			result .= max.(result, tubeness.(hrr, hrc, hcc, s2))
 		end
 	end
-	reduce((a, b) -> max.(a, b), results)
+	result
+end
+
+"""The largest eigenvalue of the Hessian (`rr`, `rc`, `cc`) if positive, else 0, times `s2`, in single precision."""
+@inline function tubeness(rr::Float32, rc::Float32, cc::Float32, s2::Float32)
+	largest = (rr + cc) / 2.0f0 + sqrt(rc * rc + ((rr - cc) / 2.0f0) * ((rr - cc) / 2.0f0))
+	s2 * max(largest, 0.0f0)
 end
 
 """

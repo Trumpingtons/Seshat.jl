@@ -8,7 +8,35 @@
 #
 # Points are (x, y) at the scale of the network's maps, the features a grid (rows, columns) as `image_features` makes it.
 
+"""
+The coordinates of `g`, as GeoInterface's `coordinates` gives them: a vector of points, each a vector (x, y), for a
+line or a ring; a vector of rings, the outer first, for a polygon. The coordinates of a line or a ring are read from
+its coordinate sequence at once, where GeoInterface makes a GEOS point of each.
+"""
+function geos_coordinates(g::Union{LibGEOS.LineString, LibGEOS.LinearRing})
+	xs, ys = geos_xy(g)
+	[[x, y] for (x, y) in zip(xs, ys)]
+end
+
+function geos_coordinates(g::LibGEOS.Polygon)
+	rings = [geos_coordinates(LibGEOS.exteriorRing(g))]
+	for k in 1:LibGEOS.numInteriorRings(g)
+		push!(rings, geos_coordinates(LibGEOS.interiorRing(g, k)))
+	end
+	rings
+end
+
 geos_coordinates(g) = LibGEOS.GeoInterface.coordinates(g)
+
+"""The x and the y of the points of the line or ring `g`, read from its coordinate sequence."""
+function geos_xy(g::Union{LibGEOS.LineString, LibGEOS.LinearRing})
+	context = LibGEOS.get_context(g)
+	sequence = LibGEOS.getCoordSeq(g, context)
+	LibGEOS.getX(sequence, context), LibGEOS.getY(sequence, context)
+end
+
+"""The points (x, y) of `g`, a line or a ring."""
+geos_points(g::Union{LibGEOS.LineString, LibGEOS.LinearRing}) = collect(zip(geos_xy(g)...))
 geos_points(g) = [(c[1], c[2]) for c in geos_coordinates(g)]
 
 """A Shapely polygon of `points`, closed as Shapely closes it, when its last point is not its first."""
@@ -262,7 +290,10 @@ function closest_intersects(pts::Vector{NTuple{2, Float64}}, bounds::Vector{NTup
 		found = [index[g] for g in LibGEOS.query(tree, short)]
 		inter = nothing
 		if !isempty(found)
-			nearby = LibGEOS.MultiLineString([geos_coordinates(parts[k]) for k in found])
+			# the nearby lines cloned by GEOS, their points never read out; other parts as their coordinates
+			nearby = all(k -> parts[k] isa LibGEOS.LineString, found) ?
+				LibGEOS.MultiLineString(LibGEOS.LineString[parts[k] for k in found]) :
+				LibGEOS.MultiLineString([geos_coordinates(parts[k]) for k in found])
 			inter = LibGEOS.intersection(ray, nearby)
 		end
 		point = LibGEOS.Point(p[1], p[2])

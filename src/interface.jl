@@ -65,6 +65,20 @@ blank first) at each step along the line (columns); for a segmentation model, wh
 function network_output end
 
 """
+	network_outputs(model::AbstractRecogniser, inputs) -> Vector
+
+`network_output` of `model` on each of `inputs`, the lines of a page as `network_input` prepares them; by default each
+line on its own, on Julia's threads. A kind of model may read them together, as `LineRecogniser` does.
+"""
+function network_outputs(model::AbstractRecogniser, inputs::AbstractVector)
+	outputs = Vector{Any}(undef, length(inputs))
+	Threads.@threads :dynamic for i in eachindex(inputs)
+		outputs[i] = network_output(model, inputs[i])
+	end
+	outputs
+end
+
+"""
 	labels(model::AbstractRecogniser) -> Vector{String}
 
 The text of each output label of `model`, `""` for the blank, label 0, the first.

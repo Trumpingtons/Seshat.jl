@@ -5,6 +5,7 @@ authors = ["Antonio Saragga Seabra"]
 
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
+AppleAccelerate = "13e28ba4-7ad8-5781-acae-3021b1ed3924"
 Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
 ColorTypes = "3da002f7-5984-5a60-b8a6-cbb66c0b333f"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
@@ -20,6 +21,7 @@ LibGEOS = "a90b1aa1-3769-5649-ba7e-abc5a9d163eb"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NNlib = "872c559c-99b0-510c-b3b7-b6c96a88d5cd"
 Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Scratch = "6c6a2e73-6563-6170-7368-637461726353"
@@ -36,6 +38,7 @@ SeshatTesseractExt = "Tesseract_jll"
 
 [compat]
 ADTypes = "1"
+AppleAccelerate = "0.8"
 Base64 = "1"
 ColorTypes = "0.11, 0.12"
 Dates = "1"
@@ -45,13 +48,16 @@ Enzyme = "0.13"
 EzXML = "1"
 FileIO = "1"
 FixedPointNumbers = "0.8"
+GEOS_jll = "3.13"
 ImageIO = "0.6"
 JSON = "0.21, 1"
 LibGEOS = "0.9.6"
 LinearAlgebra = "1"
+MKL = "0.9"
 Mooncake = "0.5"
 NNlib = "0.9"
 Optimisers = "0.4"
+PrecompileTools = "1"
 Random = "1"
 SHA = "0.7, 1"
 Scratch = "1"
@@ -61,11 +67,13 @@ UUIDs = "1"
 julia = "1.10"
 
 [extras]
+GEOS_jll = "d604d12d-fa86-5845-992e-78dc15976526"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+MKL = "33e6dc65-8f57-5167-99aa-e5a354878fb2"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Tesseract_jll = "efd95c89-babc-5260-8753-618084eaf9d7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["JSON", "Mooncake", "Random", "Tesseract_jll", "Test"]
+test = ["GEOS_jll", "JSON", "MKL", "Mooncake", "Random", "Tesseract_jll", "Test"]
