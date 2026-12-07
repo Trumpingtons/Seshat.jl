@@ -59,9 +59,11 @@ end
 
 The architecture of the model saved at `path`, a Core ML (`.mlmodel`) or safetensors (`.safetensors`) file, or
 of the published model `name` (`:catmus_medieval`, `:default_segmentation`), read without building its network or loading
-its weights into it: its `task`, `"recognition"` or `"segmentation"`; its VGSL specification, `vgsl`; the `height` its
-input is scaled to (0 for none) and its `channels`; its `layers`, each with its block of the specification (`vgsl`),
-what it computes (`layer`), and whether Seshat computes it (`computed`); and for a recognition model its
+its weights into it: its `task`, `"recognition"` or `"segmentation"`; its `architecture`, `"VGSL"`, or the name of a
+network of another kind, as `"PP-OCRv6 [Medium]"`; its VGSL specification, `vgsl`, empty for a network of another kind;
+the `height` its input is scaled to (0 for none) and its `channels`; its `layers`, each with its block of the
+specification (`vgsl`), what it computes (`layer`), and whether Seshat computes it (`computed`), none for a network of
+another kind; and for a recognition model its
 `alphabet`, the text of each output label after the blank, in the order of the labels, and its `normalisation`, the
 Unicode normalisation form its training texts were put in and its alphabet is written in (`:NFD`, `:NFC`, `:NFKD`,
 `:NFKC`, or `nothing` when the file names none), as [`default_normalisation`](@ref) gives it for a model loaded; or for
@@ -76,8 +78,10 @@ function model_specification(path::AbstractString)
 		models = JSON.parse(get(metadata, "kraken_meta", "{}"))
 		tasks = [task for (_, m) in models for task in something(get(m, "_tasks", nothing), Any[])]
 		task = "recognition" in tasks ? "recognition" : "segmentation" in tasks ? "segmentation" : error("$(path) holds no model in Kraken's format.")
-		_, kraken = kraken_model(metadata, path, task)
-		vgsl = String(kraken["vgsl"])
+		_, kraken = kraken_model(metadata, path, task; kinds = ("TorchVGSLModel", "PPOCRv6Model"))
+		ppocr = get(kraken, "_model", nothing) == "PPOCRv6Model"
+		architecture = ppocr ? "PP-OCRv6 [$(uppercasefirst(String(get(kraken, "variant", "medium"))))]" : "VGSL"
+		vgsl = ppocr ? "" : String(kraken["vgsl"])
 		codec = task == "recognition" && haskey(kraken, "codec") ? json_value(kraken["codec"]) : nothing
 		mapping = task == "segmentation" ? json_value(get(kraken, "class_mapping", Dict())) : nothing
 		parameters = json_value(get(kraken, "hyper_params", Dict()))
@@ -85,6 +89,7 @@ function model_specification(path::AbstractString)
 	else
 		user, meta, _, _ = read_kraken_file(path)
 		task = get(meta, "model_type", "recognition") in ("segmentation", ["segmentation"]) ? "segmentation" : "recognition"
+		architecture, ppocr = "VGSL", false
 		vgsl = String(user["vgsl"])
 		codec = task == "recognition" && haskey(user, "codec") ? JSON.parse(user["codec"]) : nothing
 		mapping = task == "segmentation" ? json_value(get(meta, "class_mapping", Dict())) : nothing
@@ -92,9 +97,10 @@ function model_specification(path::AbstractString)
 	end
 	form = task == "recognition" && parameters isa AbstractDict ? get(parameters, "normalization", nothing) : nothing
 	normalisation = form isa AbstractString && !isempty(form) ? Symbol(form) : nothing
-	height, _, channels = input_shape(vgsl, path)
+	# PP-OCRv6 reads each line in colour, at the height its metadata gives
+	height, _, channels = ppocr ? (Int(get(meta, "height", 96)), 0, 3) : input_shape(vgsl, path)
 	spec = strip(vgsl)
-	blocks = split(spec[2:end - 1], ' '; keepempty = false)[2:end]
+	blocks = ppocr ? SubString{String}[] : split(spec[2:end - 1], ' '; keepempty = false)[2:end]
 	alphabet = String[]
 	if codec !== nothing
 		labels = fill("", maximum(maximum, values(codec)) + 1)
@@ -110,7 +116,7 @@ function model_specification(path::AbstractString)
 	topline = task == "segmentation" ? get(meta, "topline", false) : nothing
 	bounding = task == "segmentation" ? get(meta, "bounding_regions", nothing) : nothing
 	bounding_regions = bounding === nothing ? String[] : String.(json_value(bounding))
-	return (task = task, vgsl = vgsl, height = height, channels = channels, layers = vgsl_layer.(blocks), alphabet = alphabet,
+	return (task = task, architecture = architecture, vgsl = vgsl, height = height, channels = channels, layers = vgsl_layer.(blocks), alphabet = alphabet,
 		normalisation = normalisation, classes = classes, class_mapping = class_mapping, topline = topline, bounding_regions = bounding_regions)
 end
 

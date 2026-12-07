@@ -307,9 +307,13 @@ end
 	show_layers(specification)
 
 Prints the VGSL specification of a model, as [`model_specification`](@ref) gives it, then each of its layers with what
-it computes, and those Seshat does not compute.
+it computes, and those Seshat does not compute; for a network of another kind, as PP-OCRv6, that it has none.
 """
 function show_layers(specification)
+	if isempty(specification.vgsl)
+		println(specification.architecture, ": a network of its own kind, ported to Julia, without a VGSL specification")
+		return
+	end
 	println(specification.vgsl)
 	for layer in specification.layers
 		println(rpad(layer.vgsl, 22), layer.layer, layer.computed ? "" : "  (not computed by Seshat)")
@@ -340,7 +344,8 @@ function show_rules(specification)
 	else
 		println("Input: each line scaled to ", specification.height, " pixels high, ", colours)
 		println("Output: ", length(specification.alphabet) + 1, " labels, the blank and ", length(specification.alphabet),
-			" characters, written in ", something(specification.normalisation, "NFD (not said)"))
+			" characters, written in ", something(specification.normalisation,
+			specification.architecture == "VGSL" ? "NFD (not said)" : "no Unicode form (not normalised)"))
 	end
 end
 

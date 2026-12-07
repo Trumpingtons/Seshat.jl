@@ -230,7 +230,8 @@ function write_rules_summary(path::AbstractString, file::AbstractString; name::A
 		for group in ("aux", "baselines", "regions") if haskey(spec.class_mapping, group)
 		for (class, channel) in spec.class_mapping[group]]
 	sort!(classes; by = class -> class["channel"])
-	summary = Dict{String, Any}("name" => name, "model_type" => spec.task, "vgsl" => spec.vgsl,
+	summary = Dict{String, Any}("name" => name, "model_type" => spec.task, "vgsl" => isempty(spec.vgsl) ? nothing : spec.vgsl,
+		"architecture" => spec.architecture,
 		"input" => Dict("height" => spec.height, "channels" => spec.channels), "labels" => labels, "classes" => classes,
 		"normalization" => spec.normalisation === nothing ? nothing : string(spec.normalisation))
 	if segmentation
