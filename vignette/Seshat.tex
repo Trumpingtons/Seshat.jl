@@ -103,8 +103,8 @@ other reading models are.
 Seshat reads BLLA and CATMuS Medieval from the files in which Kraken saves them, Core ML or safetensors, and PP-OCRv6
 from its safetensors file, and does with them exactly what Kraken 7.2 does. None of the models is bundled with the
 package. BLLA, published with Kraken under the Apache 2.0 licence, is downloaded from Kraken's repository as Kraken 7.2
-ships it, CATMuS Medieval, under the Creative Commons Attribution 4.0 licence, from Zenodo, and PP-OCRv6 [Medium],
-under the Apache 2.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum (a fingerprint of
+ships it, CATMuS Medieval and CATMuS-Print [Large], under the Creative Commons Attribution 4.0 licence, from Zenodo,
+and PP-OCRv6 [Medium], under the Apache 2.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum (a fingerprint of
 the file), and each model keeps its licence.
 
 \textbf{The steps in Pollis.} The Transcription panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
@@ -153,7 +153,7 @@ taken in step 3.7, make the Segmentation Phase (step 2) unneeded.
 Step & Function & What it does \\ \midrule
 Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
 Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once \\
-Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB), and PP-OCRv6 [Medium] (\fn{:ppocr\_medium}) from Zenodo (64 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
+Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB), PP-OCRv6 [Medium] (\fn{:ppocr\_medium}) from Zenodo (64 MB), and CATMuS-Print [Large] (\fn{:catmus\_print\_large}) from Zenodo (23 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
 Lines & \fn{segment}, \fn{write\_alto}, \fn{write\_page\_xml} & The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it \\
 Page file & \fn{read\_page}, \fn{read\_image}, \fn{page\_files} & The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers \\
 Line image & \fn{cut\_line}, \fn{prepare\_line} & Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model's height and padded, ready for the network \\
@@ -1313,7 +1313,7 @@ GitHub's runners check the text of the 257 lines again on each system, with each
   is built with. Seshat.jl uses the GEOS of the Julia environment it is installed in. With GEOS 3.15.0, on the same 91
   pages, the lines and baselines are those BLLA finds when Kraken runs it, but 2 of the 6,924 outlines, and the blocks of 10 of the 91 pages, differ
   slightly.
-\item \textbf{Other models.} Reading was compared with CATMuS Medieval and PP-OCRv6 [Medium], and finding the
+\item \textbf{Other models.} Reading was compared with CATMuS Medieval, PP-OCRv6 [Medium] and CATMuS-Print [Large], and finding the
   lines with BLLA. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
   The gradient of group normalisation was compared on a small network that Kraken built, not on a
   trained model that has it.
@@ -1498,6 +1498,10 @@ read them, with the same text on every line, with CATMuS-Print and with two othe
 models, McCATMuS (\nmcite{chague2024}{Chagué, 2024}) and CATMuS Medieval. They were compared with TCP's text, the lines
 of each page joined in reading order and both texts written in TCP's way. On the lines of text of the four plain pages,
 CATMuS-Print has a character error rate of 0.54\% (word error rate 4.00\%), McCATMuS 2.34\% and CATMuS Medieval 5.43\%.
+On 7 December 2026, Seshat 0.1.27 read with CATMuS-Print all 766 lines that BLLA, run by Kraken 7.2, found on 22
+pages, the six included, with the same text on every line as Kraken, in 41 s on 4 threads. Its second convolution has a
+kernel of even size, 4 by 2, whose output is one place shorter each way than its input: Seshat computes it with NNlib,
+its own faster convolution being for outputs the size of their input. Seshat downloads it as \fn{:catmus\_print\_large}.
 None writes the long s: CATMuS-Print writes its texts in a Unicode form (NFKD) that turns ſ into s. On the page of
 mathematics, the line-finding model cuts fractions and powers, which are stacked above one another, into pieces, and
 every model is near 30\%.

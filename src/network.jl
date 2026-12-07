@@ -20,13 +20,18 @@ struct Convolution
 end
 
 function (layer::Convolution)(x::Array{Float32, 4})
-	layer.stride == (1, 1) && return blocked_convolution(layer, x)
+	same_size(layer) && return blocked_convolution(layer, x)
 	y = NNlib.conv(x, layer.weight; pad = layer.pad, stride = layer.stride, flipped = true) .+ reshape(layer.bias, 1, 1, :, 1)
 	activate(y, layer.activation)
 end
 
+"""Whether `layer`'s output is the size of its input: a stride of 1 and a kernel of odd size along both axes, padded by
+half of one less than its size, which [`blocked_convolution`](@ref) takes; a kernel of even size, as the 4 by 2 of
+CATMuS-Print [Large], makes an output smaller by one, which NNlib computes."""
+same_size(layer::Convolution) = layer.stride == (1, 1) && all(2 .* layer.pad .== size(layer.weight)[1:2] .- 1)
+
 """
-`layer`, of stride 1, on `x`, its patches copied into a matrix a block of `block` places at a time, each block one
+`layer`, of stride 1 and an output the size of its input ([`same_size`](@ref)), on `x`, its patches copied into a matrix a block of `block` places at a time, each block one
 product with the weights. NNlib copies the patches of the whole image first (im2col), a matrix as many times the image
 as the kernel has places, 39 for a kernel of 13 by 3, which no cache holds; a block of them stays in the cache while it
 is multiplied. The image is padded once and laid out row after row, so that the patch of a place of the kernel is a
@@ -180,7 +185,7 @@ function run_layers(layers::AbstractVector, x::Array{Float32, 4})
 		while next <= length(layers) && layers[next] isa Dropout
 			next += 1
 		end
-		if layer isa Convolution && layer.stride == (1, 1) && layer.activation === :relu && next <= length(layers) &&
+		if layer isa Convolution && same_size(layer) && layer.activation === :relu && next <= length(layers) &&
 				layers[next] isa MaxPool && layers[next].window == layers[next].stride
 			x = blocked_convolution(layer, x; pool = layers[next].window)
 			k = next + 1

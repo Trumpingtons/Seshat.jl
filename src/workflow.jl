@@ -136,7 +136,7 @@ const SESHAT_REPOSITORY = "https://github.com/Trumpingtons/Seshat.jl"
 
 # The work each published model Seshat runs in Julia is based on
 const MODEL_SOURCES = Dict(:default_segmentation => "Kiessling (2020)", :catmus_medieval => "Clérice et al. (2024), CATMuS Medieval 1.6.2",
-	:ppocr_medium => "Kiessling (2026), PP-OCRv6 [Medium]")
+	:ppocr_medium => "Kiessling (2026), PP-OCRv6 [Medium]", :catmus_print_large => "Gabay, Clérice and Reul (2023), CATMuS-Print [Large]")
 
 """
 Prints what the `task` model `model` is: a published model, the work it is based on, its network weights those of its

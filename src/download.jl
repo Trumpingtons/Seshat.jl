@@ -45,10 +45,19 @@ const MODELS = Dict(
 		"15313b51ace64cbfa81f8f6ef25ad64f04e5a6fb7f7823e67b107527bc081ac9",
 		"pp-ocrv6-medium", "Ancient Greek, Arabic, Catalan, Church Slavonic, Classical Armenian, Corsican, Czech, Danish, Dutch, English, Finnish, French, Georgian, German, German (shorthand), Geʽez, Hebrew, Hungarian, Irish, Italian, Latin, Latvian, Lithuanian, Malayalam, Middle Dutch, Middle French, Norwegian, Occitan, Ottoman Turkish, Persian, Picard, Polish, Portuguese, Romanian, Russian, Serbian (Cyrillic), Slovak, Slovenian, Spanish, Swedish, Syriac, Ukrainian, Urdu, Yiddish",
 		"160 published and 55 private datasets, and synthetic lines", ["Kie2026a"], "pp-ocrv6-medium"),
+	# CATMuS-Print [Large] (Zenodo 10.5281/zenodo.10592716, CC BY 4.0), a model of printed books of the 16th to the 21st
+	# century, the largest of its three sizes; its record names its languages, not the collection it was trained on
+	:catmus_print_large => PublishedModel(
+		"https://zenodo.org/api/records/10592716/files/catmus-print-fondue-large.mlmodel/content",
+		"catmus-print-fondue-large.mlmodel",
+		"1ed39e732b26ccdd0f14b9abd3edc66c4b04a02e3d827d7f9e96a7fe7b585b64",
+		"catmus-print-large", "French, Spanish, German, English, Corsican, Catalan, Latin, Italian",
+		"", ["GCR2023a"], "catmus-print-large"),
 )
 
 # The published recognition models, by the name Seshat prints for them
-const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]")
+const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
+	:catmus_print_large => "CATMuS-Print [Large]")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -70,7 +79,7 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` (`:catmus_medieval`, `:default_segmentation`, also loaded by its earlier names
-`:blla` and `:kraken_default`, or `:ppocr_medium`) in its folder (`model_folder`), downloaded the first time it is asked for and
+`:blla` and `:kraken_default`, `:ppocr_medium` or `:catmus_print_large`) in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
 """
@@ -99,8 +108,8 @@ end
 """
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser}
 
-The published recognition model `name`, `:catmus_medieval` (a [`LineRecogniser`](@ref)) or `:ppocr_medium` (a
-[`PPOCRRecogniser`](@ref)), downloaded the first time.
+The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)) or
+`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 
