@@ -234,7 +234,7 @@ path of a model file, named after it.
 """
 function kraken_model(model::Union{Symbol, AbstractString})
 	model isa Symbol || return (expanduser(String(model)), first(splitext(basename(String(model)))))
-	name = model === :catmus_medieval ? "CATMuS Medieval 1.6.2" : get(KRAKEN_ONLY_MODELS, model, String(model))
+	name = get(MODEL_NAMES, model, String(model))
 	(model_path(model), name)
 end
 
@@ -251,7 +251,7 @@ end
 
 BLLA and a recognition model, run by Kraken 7.2 (Kiessling, 2019) in Python, on the page images `images`: BLLA,
 the segmentation model Kraken runs by default, finds the lines of each page and `model` reads them ([`kraken_model`](@ref)),
-CATMuS Medieval 1.6.2 by default, or PP-OCRv6 [Medium] (`:ppocr_medium`), which only Kraken runs, on the processor. Writes for each image an ALTO or PAGE file (`format`, `:alto` or
+CATMuS Medieval 1.6.2 by default, or PP-OCRv6 [Medium] (`:ppocr_medium`), on the processor. Writes for each image an ALTO or PAGE file (`format`, `:alto` or
 `:page`) into `folder`, named after the image as `f228v.kraken.alto.xml`, in place of an earlier one, and gives the pages
 read from them; an image Kraken gives nothing for is printed and left out. `text_direction` is that of the lines
 (`"horizontal-lr"`...), and `base_direction` that of the characters, `:L`, `:R` or `nothing` for that of each line's first

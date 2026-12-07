@@ -2,7 +2,7 @@
 article = ""
 author = "Antonio Saragga Seabra"
 citation = ""
-description = "Kraken's default segmentation model and its recognition models, such as CATMuS Medieval for manuscripts and CATMuS-Print for early printed books, run in Julia, with fine-tuning on transcribed pages and saving as a Kraken model, checked against Kraken 7.2 and PyTorch"
+description = "Kraken's default segmentation model and its recognition models, such as CATMuS Medieval for manuscripts, CATMuS-Print for early printed books and PP-OCRv6 [Medium] for both, run in Julia, with fine-tuning on transcribed pages and saving as a Kraken model, checked against Kraken 7.2 and PyTorch"
 license = "MIT"
 method = "Automated text recognition of historical documents"
 package = "Seshat"

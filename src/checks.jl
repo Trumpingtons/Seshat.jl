@@ -156,10 +156,17 @@ function show_checks(io::IO, checks)
 		show_metadata(io, checks)
 		return nothing
 	end
-	println(io, mark(checks.architecture_matches), " Architecture: ", checks.architecture_matches ? "the weights match the VGSL specification, layer by layer" :
-		(n = count(layer -> !layer.matches, checks.architecture); "the weights do not match the VGSL specification in $(n) layer$(n == 1 ? "" : "s")"))
+	network = haskey(checks, :network) ? checks.network : "the VGSL specification"
+	unit = haskey(checks, :unit) ? checks.unit : "layer"
+	println(io, mark(checks.architecture_matches), " Architecture: ", checks.architecture_matches ? "the weights match $(network), $(unit) by $(unit)" :
+		(n = count(layer -> !layer.matches, checks.architecture); "the weights do not match $(network) in $(n) $(unit)$(n == 1 ? "" : "s")"))
 	for layer in checks.architecture
 		layer.matches && continue
+		if unit == "tensor"
+			println(io, "    ", layer.layer, ": ", isempty(layer.found) ? "not in the file" : isempty(layer.expected) ?
+				"$(layer.found) in the file, not in the network" : "$(layer.found) in the file, $(layer.expected) in the network")
+			continue
+		end
 		println(io, "    ", layer.index == 0 ? "Input" : "Layer $(layer.index)", ": specification ", isempty(layer.expected) ? "none" : layer.expected,
 			", model ", isempty(layer.found) ? "none" : layer.found, layer.expected_weights == layer.found_weights ? "" :
 			"; weights $(join(join.(layer.expected_weights, "×"), ", ")) against $(join(join.(layer.found_weights, "×"), ", "))")
@@ -197,7 +204,7 @@ end
 # The entries of the metadata in words, and their values
 const METADATA_NAMES = Dict("normalization" => "Normalisation form", "normalize_whitespace" => "Runs of whitespace made one space",
 	"seg_type" => "Lines read", "one_channel_mode" => "Colour mode", "best_accuracy" => "Best accuracy on the validation lines",
-	"checkpoints" => "Checkpoints of the training", "topline" => "Lines found")
+	"checkpoints" => "Checkpoints of the training", "topline" => "Lines found", "variant" => "Size")
 function check_metadata_text(key::AbstractString, value)
 	key == "normalization" && return value == "none" ? "none named (NFD assumed)" : string(value)
 	key == "best_accuracy" && return string(round(100value; digits = 2), "%")

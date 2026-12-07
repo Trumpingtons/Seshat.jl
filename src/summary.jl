@@ -257,7 +257,8 @@ entry it lacks `nothing`:
   was trained on; and `references`, the keys of the works that describe it, in the Pollis library of references,
   separated by `; `. A published model Seshat downloads (`model_path`) is known by its checksum; a model saved after
   [`fine_tune`](@ref) by the entry `seshat` of its metadata; another file says none of these;
-- its network: `vgsl`, its VGSL specification, the layers it is built of;
+- its network: `vgsl`, its VGSL specification, the layers it is built of, and `architecture`, `VGSL`; or, for a
+  network of another kind, its name, as PP-OCRv6 [Medium], and no `vgsl`;
 - how it reads: `model_type`; for a recognition model `normalization` (the Unicode normalisation form of its texts),
   `normalize_whitespace`, `seg_type` (the kind of line it reads) and `labels` (the labels of its output, the blank left
   out); for a segmentation model `topline` (whether it finds toplines) and `kinds` (the kinds of line and region it
@@ -266,7 +267,7 @@ entry it lacks `nothing`:
   to check it, `checkpoints`, the times they were measured, `last_train_loss`, the loss on the training lines at the
   last of them, and `hyper_params`, every setting of its training as its metadata keeps it.
 """
-function model_record(model::Union{LineRecogniser, BaselineSegmenter}; name::AbstractString = "",
+function model_record(model::Union{AbstractRecogniser, BaselineSegmenter}; name::AbstractString = "",
 		source::Union{Nothing, AbstractString} = nothing, weights = nothing)
 	metadata = model.metadata
 	sha = source === nothing ? "" : bytes2hex(open(SHA.sha256, source))
@@ -280,17 +281,17 @@ function model_record(model::Union{LineRecogniser, BaselineSegmenter}; name::Abs
 		"base_model" => blank_nothing(origin.base_model), "languages" => blank_nothing(origin.languages),
 		"training_data" => blank_nothing(origin.training_data),
 		"references" => isempty(origin.references) ? nothing : join(origin.references, "; "),
-		"model_type" => model isa LineRecogniser ? "recognition" : "segmentation",
-		"vgsl" => model.vgsl, "one_channel_mode" => text("one_channel_mode"), "legacy_polygons" => flag("legacy_polygons"),
+		"model_type" => model isa AbstractRecogniser ? "recognition" : "segmentation",
+		"vgsl" => model_vgsl(model), "architecture" => model_architecture(model), "one_channel_mode" => text("one_channel_mode"), "legacy_polygons" => flag("legacy_polygons"),
 		"weights" => weights,
 		"best_accuracy" => training.best_accuracy, "best_word_accuracy" => training.best_word_accuracy,
 		"checkpoints" => training.checkpoints, "last_train_loss" => training.last_train_loss,
 		"hyper_params" => parameters isa AbstractDict ? parameters : nothing)
-	if model isa LineRecogniser
+	if model isa AbstractRecogniser
 		record["normalization"] = (form = default_normalisation(model); form === nothing ? nothing : string(form))
 		record["normalize_whitespace"] = parameters isa AbstractDict ? get(parameters, "normalize_whitespace", nothing) : nothing
 		record["seg_type"] = text("seg_type")
-		record["labels"] = count(!isempty, model.codec)
+		record["labels"] = count(!isempty, labels(model))
 	else
 		record["topline"] = model.topline
 		record["kinds"] = join([class for group in ("baselines", "regions") if haskey(model.class_mapping, group)
@@ -300,6 +301,10 @@ function model_record(model::Union{LineRecogniser, BaselineSegmenter}; name::Abs
 end
 
 blank_nothing(text::AbstractString) = isempty(text) ? nothing : text
+
+# The VGSL specification of a model's network, and the name of its network: VGSL for a model of Kraken's VGSL format
+model_vgsl(model) = model.vgsl
+model_architecture(model) = "VGSL"
 
 # Where a model comes from: the entry `seshat` of its metadata, which fine_tune writes, else the published model whose
 # file has the SHA-256 checksum `sha`, else nothing known

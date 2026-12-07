@@ -94,11 +94,18 @@ collection of transcribed pages (\nmcite{clerice2024}{Clérice et al., 2024}). I
 written: short forms (abbreviations) are kept as the scribe wrote them, and each accent or mark is a character of its
 own (NFD).
 
-Seshat reads both models from the files in which Kraken saves them, Core ML or safetensors, and does with them exactly
-what Kraken 7.2 does. Neither model is bundled with the package. BLLA, published with
-Kraken under the Apache 2.0 licence, is downloaded from Kraken's repository as Kraken 7.2 ships it, and CATMuS Medieval,
-under the Creative Commons Attribution 4.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum
-(a fingerprint of the file), and both keep their licences.
+PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the reading model Kraken runs by default from Kraken 7.3,
+is of another kind. Its network is not written in VGSL: it reads the line in colour, through convolutions and then
+Transformer blocks, in which each column of the line looks at every other column (\emph{attention}), and writes 1,622
+characters of 44 languages in 10 scripts, from manuscripts and print. It is trained with CTC too, and read as the
+other reading models are.
+
+Seshat reads BLLA and CATMuS Medieval from the files in which Kraken saves them, Core ML or safetensors, and PP-OCRv6
+from its safetensors file, and does with them exactly what Kraken 7.2 does. None of the models is bundled with the
+package. BLLA, published with Kraken under the Apache 2.0 licence, is downloaded from Kraken's repository as Kraken 7.2
+ships it, CATMuS Medieval, under the Creative Commons Attribution 4.0 licence, from Zenodo, and PP-OCRv6 [Medium],
+under the Apache 2.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum (a fingerprint of
+the file), and each model keeps its licence.
 
 \textbf{The steps in Pollis.} The Transcription panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
 \menupath{Transcribe a Document...}) runs Seshat in five steps, drawn below from left to right. Not every step is
@@ -146,7 +153,7 @@ taken in step 3.7, make the Segmentation Phase (step 2) unneeded.
 Step & Function & What it does \\ \midrule
 Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
 Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once \\
-Models & \fn{load\_segmenter}, \fn{load\_model} & The two models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), and CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB). \fn{load\_model} with a path reads any reading model Kraken runs, from a Core ML or safetensors file \\
+Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB), and PP-OCRv6 [Medium] (\fn{:ppocr\_medium}) from Zenodo (64 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
 Lines & \fn{segment}, \fn{write\_alto}, \fn{write\_page\_xml} & The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it \\
 Page file & \fn{read\_page}, \fn{read\_image}, \fn{page\_files} & The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers \\
 Line image & \fn{cut\_line}, \fn{prepare\_line} & Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model's height and padded, ready for the network \\
@@ -474,6 +481,41 @@ the mistakes. By default (\texttt{backend = NoAutoDiff()}) this is calculated by
 for every layer. Two other choices calculate it automatically (\emph{automatic differentiation}): Enzyme
 (\texttt{AutoEnzyme()}) and Mooncake (\texttt{AutoMooncake()}), through DifferentiationInterface (\emph{The gradient},
 below).
+
+\nmsub{The network of PP-OCRv6 [Medium]}
+PP-OCRv6 [Medium] is saved in one safetensors file, \texttt{medium.safetensors} (64 MB): its 15.9 million weights,
+the 1,622 characters it writes, and its size, medium, of the three Kraken builds. Seshat builds its network from that
+file, as Kraken's \texttt{kraken/lib/ppocr} builds it, and reads it with the same functions as the other reading models:
+{\small\begin{verbatim}
+model = load_model(:ppocr_medium)          # downloaded the first time (64 MB), then kept
+predictions = recognise(model, page)       # a page read from its ALTO or PAGE file
+result = transcribe(:leipzig_ms758; recognition = :ppocr_medium)
+\end{verbatim}
+}
+\begin{valuetable}{@{}P{30mm} L@{}}
+Part & What it computes \\ \midrule
+Line image & The line cut out as for the other models, kept in colour, scaled to 96 pixels high with Pillow's Lanczos filter, each colour as Pillow scales the colours of an image, with 16 white columns at each end; each value divided by 255 and taken from the largest, so that the ink is bright on a dark ground \\
+Backbone & PPLCNetV4: a stem of convolutions in two branches, then 14 blocks in four stages, each a \emph{depthwise} convolution, which filters each channel alone, and convolutions of 1 by 1, which mix the channels, some blocks with a squeeze-and-excitation, which weighs each channel by the whole line; the height pooled away, leaving one column of 768 features for every 8 pixels of the line's width \\
+Neck & LightSVTR: the columns reduced to 192 features, a local convolution along the line, then two Transformer blocks, each of 8 heads of attention and a small network after them, with a skip of the features around the blocks \\
+Head & A linear layer from each column to 1,623 outputs, the blank and the 1,622 characters, turned into probabilities and read by greedy CTC decoding, as for the other models \\
+\end{valuetable}
+
+\textbf{The length of the output.} Kraken 7.2 computes how many columns of the output to read in single precision,
+which for some widths of line comes out one column short; it then leaves that last column out of the neck's local
+convolution, of its attention and of the text read, and places the characters along the line by the shorter length.
+Seshat keeps every column. On the 257 lines found on the pages of the example, the text is the same either way; the
+places of the characters along the line differ on 8 of them.
+
+\textbf{How it is computed.} The network is written twice. \fn{faithful\_probabilities} runs it layer by layer as
+Kraken's modules compute it; \fn{recognise} runs it laid out for speed: the features with their channels first, so
+that each convolution of 1 by 1 is one product of matrices, multiplied by Accelerate on Apple's processors and by
+OpenBLAS or oneMKL elsewhere; each batch normalisation folded into the convolution before it, and each depthwise block
+of three branches into one convolution, as PaddleOCR prepares it for reading; the depthwise convolutions written as
+loops that compute four outputs side by side; and GELU and SiLU with an \texttt{exp} and an \texttt{erf} of their own,
+so that their loops run on the processor's vector units. The two agree within 0.00002 in the probabilities on the
+lines of the tests. The arrays of each line are kept and used again for the next line, one set for each thread, so
+that a line allocates little more than its probabilities, and are let go once a document has been read
+(\fn{free\_buffers!}). Seshat does not fine-tune PP-OCRv6: its layers have no training pass in Seshat.
 
 \nmsection{The direction of writing}
 Scripts run in different directions: the Latin, Greek and Cyrillic alphabets in lines from left to right; Hebrew,
@@ -1154,17 +1196,18 @@ and the languages given with \texttt{languages}. \fn{model\_record} reads it.
 \nmsection{Models of other kinds}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
 of it (its \emph{interface}). The models Kraken runs, in either of its formats, are \fn{LineRecogniser} and
-\fn{BaselineSegmenter}.
+\fn{BaselineSegmenter}; PP-OCRv6 is a \fn{PPOCRRecogniser}.
 
 \begin{valuetable}{@{}P{38mm} L@{}}
 Function & What the model provides \\ \midrule
 \multicolumn{2}{@{}l}{\fn{AbstractRecogniser} (a reading model)} \\
 \fn{line\_image} & The line image cut out and prepared as the model reads it, or \fn{nothing} for a line it cannot read \\
-\fn{network\_input} & That image as its network takes it, a matrix (height, width) \\
+\fn{network\_input} & That image as its network takes it: a matrix (height, width) for the models in VGSL, an array (width, height, colour) for PP-OCRv6 \\
 \fn{network\_output} & How likely each output of the network is at each point along the line \\
 \fn{decode} & The characters read from that output (greedy CTC decoding for a model Kraken runs) \\
 \fn{labels}, \fn{network\_layers}, \fn{with\_layers} & For training: the outputs and the characters they stand for, the layers of the network with their weights, and the model with new layers and outputs \\
 \fn{record\_training}, \fn{default\_normalisation} & Optional: the record of a training kept in the model, and the Unicode form of its texts \\
+\fn{free\_buffers!} & Optional: the memory it keeps from one line to the next let go, once a document has been read \\
 \fn{save\_model} & A way to save it \\
 \multicolumn{2}{@{}l}{\fn{AbstractSegmenter} (a line-finding model)} \\
 \fn{segmentation\_input} & The page prepared for the network \\
@@ -1217,7 +1260,8 @@ The package's tests compare Seshat with values calculated by Pillow 13 and Krake
 Lanczos scaling, the reading of ALTO and PAGE files, the lines of a small drawn page, cut out, prepared and read, the
 CTC loss of Kraken's training on those lines, its gradient and two steps of training, the gradient of a small network
 with group normalisation that Kraken built, the line-finding network on that page, and the lines, blocks and ALTO file
-that Kraken makes from drawn maps standing in for the network's. They also save a model, unchanged and changed, and read
+that Kraken makes from drawn maps standing in for the network's, and the two drawn lines read by PP-OCRv6 [Medium],
+with the places of their characters and their confidences. They also save a model, unchanged and changed, and read
 it back. With \texttt{SESHAT\_TEST\_BACKENDS=true}, the gradients by Enzyme and Mooncake are tested against
 PyTorch's too.
 
@@ -1236,6 +1280,30 @@ Task 1, the average of French, Latin and Spanish & 9.29\% & 32.24\% \\
 Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
 \end{valuetable}
 
+\nmsub{PP-OCRv6 [Medium]}
+On 7 December 2026, PP-OCRv6 [Medium] was run both in Julia and in Kraken on the seven pages of the example, folios
+228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, and the output of each part of its network was compared on
+three lines of folio 228r.
+\begin{valuetable}{@{}P{25mm} L@{}}
+ & What was compared \\ \midrule
+Data & The 257 lines BLLA finds on the seven pages, in their ALTO files, and the 263 lines of the benchmark, the transcription of the pages made by hand \\
+Model & PP-OCRv6 [Medium], \texttt{medium.safetensors}, the same file in both \\
+Reference & Kraken 7.2 on PyTorch 2.14.0, with one thread for PyTorch \\
+Julia & Julia 1.13.4 on an Apple M4, with Accelerate \\
+\end{valuetable}
+
+\vspace{4pt}
+\begin{valuetable}{@{}P{38mm} L@{}}
+What & How close \\ \midrule
+Line images & On the three lines, the same line cut out in colour and the same input to the network, to the pixel \\
+Each part of the network & Each part run on Kraken's output of the part before it: the stem, each of the 14 blocks of the backbone, the backbone, each part of the neck and its two Transformer blocks, within 0.0000034 of the largest value of the part; the probabilities within 0.000034, with the same character most likely at every column \\
+Text & \fn{recognise} reads the same text as Kraken on all 257 lines \\
+Places and confidences & With Kraken's length of the output, the same places of the characters along the line on all 257 lines, and their confidences within 0.00058; with Seshat's, every column read, the places differ on 8 lines (\emph{The length of the output}, above) \\
+Error rates & 5.2\% of characters and 28.3\% of words on the lines BLLA finds, and 4.5\% and 26.7\% on the benchmark's lines, the same as Kraken's \\
+\end{valuetable}
+
+GitHub's runners check the text of the 257 lines again on each system, with each matrix library.
+
 \nmsub{What the check does not cover}
 \begin{itemize}
 \item \textbf{Other processors.} The images and outlines follow the arithmetic of Pillow, NumPy and GEOS as built for
@@ -1245,7 +1313,8 @@ Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
   is built with. Seshat.jl uses the GEOS of the Julia environment it is installed in. With GEOS 3.15.0, on the same 91
   pages, the lines and baselines are those BLLA finds when Kraken runs it, but 2 of the 6,924 outlines, and the blocks of 10 of the 91 pages, differ
   slightly.
-\item \textbf{Other models.} Reading was compared with CATMuS Medieval, and finding the lines with BLLA.
+\item \textbf{Other models.} Reading was compared with CATMuS Medieval and PP-OCRv6 [Medium], and finding the
+  lines with BLLA. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
   The gradient of group normalisation was compared on a small network that Kraken built, not on a
   trained model that has it.
 \item \textbf{Whole trainings.} The gradient and two steps of AdamW were compared with PyTorch, not a whole training:
@@ -1259,7 +1328,7 @@ and read the lines of the seven pages of the example, folios 228r to 231r of Lei
 with BLLA and CATMuS Medieval 1.6.2, the same files in both.
 \begin{valuetable}{@{}P{25mm} L@{}}
  & How the times were taken \\ \midrule
-Threads & One thread each: Julia started with one thread; Kraken with its own default of one thread for PyTorch; both multiply matrices with Apple's Accelerate, as it runs by default \\
+Threads & Julia and PyTorch each on one thread: Julia started with one thread, Kraken with its own default of one thread for PyTorch; the products of matrices by Apple's Accelerate in both, in its default mode, which uses several threads \\
 Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 2 and 3 of Seshat's workflow, as Steps 2.7 and 3.8 of Pollis's Transcription panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
 Kraken & Kraken 7.2 on PyTorch 2.14.0, in one call of \texttt{kraken segment -bl \ldots\ ocr} for the seven pages; its time reading the lines is the sum of the times of its progress bars \\
 \end{valuetable}
@@ -1277,27 +1346,33 @@ lines somewhat faster. Both read the six pages of the benchmark with the same mi
 and a word error rate of 19.8\%. How Seshat came to these times, from 4~min~37~s and 3~min~34~s, is the subject of
 \emph{Profiling} below.
 
-\nmsub{PP-OCRv6 [Medium], run by Kraken}
+\nmsub{PP-OCRv6 [Medium], run by Seshat and by Kraken}
 PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
-Kraken 7.3, has a network of convolutions and attention that Seshat has no port of; Kraken 7.2 runs it, through
-\fn{kraken\_pages} and \fn{kraken\_readings} with \texttt{model = :ppocr\_medium}. On the same seven pages, the same day,
-on one thread, it read the lines BLLA finds and the lines of the benchmark:
+Kraken 7.3, is run by Kraken 7.2 through \fn{kraken\_pages} and \fn{kraken\_readings} with
+\texttt{model = :ppocr\_medium}, and by Seshat with \texttt{recognition = :ppocr\_medium}. On the same seven pages, Julia and PyTorch each on one
+thread and Accelerate in its default mode, as above, Kraken on 6 December and Seshat on 7 December 2026, each read the lines BLLA finds and the lines of the
+benchmark:
 \begin{valuetable}{@{}P{22mm} L P{12mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm}@{}}
 Lines & Model & Engine & Segmentation and recognition & Recognition & CER & WER \\ \midrule
 Found by BLLA & CATMuS Medieval 1.6.2 & Seshat & 1 min 38 s & 43 s & 3.8\% & 19.8\% \\
 Found by BLLA & CATMuS Medieval 1.6.2 & Kraken & 4 min 43 s & 2 min 14 s & 3.8\% & 19.8\% \\
+Found by BLLA & PP-OCRv6 [Medium] & Seshat & 4 min 9 s & 3 min 8 s & 5.2\% & 28.3\% \\
 Found by BLLA & PP-OCRv6 [Medium] & Kraken & 7 min 36 s & 5 min 39 s & 5.2\% & 28.3\% \\ \midrule
 The benchmark's & CATMuS Medieval 1.6.2 & Seshat & 32 s & 32 s & 2.1\% & 13.2\% \\
 The benchmark's & CATMuS Medieval 1.6.2 & Kraken & 2 min 5 s & 1 min 50 s & 2.1\% & 13.2\% \\
+The benchmark's & PP-OCRv6 [Medium] & Seshat & 2 min 34 s & 2 min 34 s & 4.5\% & 26.7\% \\
 The benchmark's & PP-OCRv6 [Medium] & Kraken & 5 min 19 s & 5 min 5 s & 4.5\% & 26.7\% \\
 \end{valuetable}
-On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2 (55 s) and 3 (43 s) of its workflow,
+On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2 (55 s) and 3 (43 s) of its workflow
+(1 min 1 s and 3 min 8 s with PP-OCRv6 [Medium]),
 Steps 2.7 and 3.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition
 only, Step 4 for Seshat, with the error rates computed, Step 4.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
 the times of its progress bars.
 The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error
-rates over the six pages of the benchmark. CATMuS Medieval reads the same text whichever engine runs it. On the lines
-BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 7.9 times slower than
+rates over the six pages of the benchmark. CATMuS Medieval and PP-OCRv6 [Medium] each read the same text whichever
+engine runs them. Seshat reads with PP-OCRv6 [Medium] 1.8 times as fast as Kraken on the lines BLLA finds, and 2.0
+times as fast on the benchmark's lines: less than with CATMuS Medieval, as much of its time goes to products of
+matrices, which Accelerate computes for both engines alike. Run by Kraken, on the lines BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 7.9 times slower than
 CATMuS Medieval run by Seshat, with 1.4 times as many mistakes; on the benchmark's lines, 2.8 times slower than
 CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twice as many mistakes. It writes the
 abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as \emph{Sntut} for

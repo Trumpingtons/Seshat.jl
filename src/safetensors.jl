@@ -28,6 +28,8 @@ function read_safetensors(bytes::Vector{UInt8}, source::AbstractString)
 	tensors = Dict{String, Tensor}()
 	for (name, entry) in header
 		name == "__metadata__" && continue
+		# the count of a batch normalisation's training batches, which inference does not use
+		entry["dtype"] == "I64" && endswith(name, "num_batches_tracked") && continue
 		entry["dtype"] == "F32" || error("The tensor $(name) of $(source) is of type $(entry["dtype"]); Seshat reads F32.")
 		from, to = entry["data_offsets"]
 		values = Vector{Float32}(undef, (to - from) ÷ 4)
@@ -279,7 +281,7 @@ end
 The prefix and Kraken's metadata of the model of the safetensors file `path` (read as `metadata`) for the task `task`
 (`"recognition"` or `"segmentation"`), which must be the only one for it, and a Kraken VGSL model.
 """
-function kraken_model(metadata::AbstractDict, path::AbstractString, task::AbstractString)
+function kraken_model(metadata::AbstractDict, path::AbstractString, task::AbstractString; kinds = ("TorchVGSLModel",))
 	haskey(metadata, "kraken_meta") || error("$(path) has no Kraken metadata (kraken_meta): it is not a model Kraken saved.")
 	models = JSON.parse(metadata["kraken_meta"])
 	found = [(String(prefix), m) for (prefix, m) in models if task in something(get(m, "_tasks", nothing), Any[])]
@@ -287,8 +289,8 @@ function kraken_model(metadata::AbstractDict, path::AbstractString, task::Abstra
 	length(found) == 1 || error("$(path) holds $(length(found)) $(task) models; Seshat reads a file with one.")
 	prefix, model = only(found)
 	kind = get(model, "_model", nothing)
-	kind == "TorchVGSLModel" || error("The $(task) model of $(path) is a $(kind), which Seshat does not read.")
-	haskey(model, "vgsl") || error("The $(task) model of $(path) has no VGSL specification.")
+	kind in kinds || error("The $(task) model of $(path) is a $(kind), which Seshat does not read.")
+	kind == "TorchVGSLModel" && !haskey(model, "vgsl") && error("The $(task) model of $(path) has no VGSL specification.")
 	prefix, model
 end
 

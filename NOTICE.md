@@ -17,6 +17,7 @@ with Kraken's copyright, Copyright 2015–2026 Benjamin Kiessling. Kraken 7.2 ha
 | `src/model.jl` | `kraken/lib/vgsl/layers.py`, `kraken/lib/ctc_decoder.py` |
 | `src/network.jl` | `kraken/lib/vgsl/layers.py` |
 | `src/outlines.jl` | `kraken/lib/segmentation.py` |
+| `src/ppocr.jl` | `kraken/lib/ppocr/backbone.py`, `necks.py`, `heads.py`, `network.py`, `model.py` |
 | `src/recognise.jl` | `kraken/rpred.py` |
 | `src/regions.jl` | `kraken/lib/segmentation.py`, `kraken/lib/vgsl/spred.py`, `kraken/serialization.py` |
 | `src/safetensors.jl` | `kraken/models/loaders.py`, `kraken/models/writers.py`, `kraken/lib/vgsl/model.py` |

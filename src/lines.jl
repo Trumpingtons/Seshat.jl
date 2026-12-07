@@ -216,6 +216,20 @@ function scaled_line(line::Array{UInt8, 3}, height::Int; pad::Int = 16)
 	padded
 end
 
+"""
+The line `line` (3, width, height) in colour scaled to `height` by Pillow's Lanczos filter and padded with `pad` white
+columns on each side (3, width, height): each band scaled as Pillow scales the bands of an RGB image, with the same
+coefficients and rounding as a grey image's.
+"""
+function colour_line(line::Array{UInt8, 3}, height::Int; pad::Int = 16)
+	width = trunc(Int, size(line, 2) * height / size(line, 3))
+	padded = fill(0xff, 3, width + 2pad, height)
+	for band in 1:3
+		padded[band, pad + 1:pad + width, :] = resize(line[band, :, :], width, height)
+	end
+	padded
+end
+
 """The network's input (height, width) for a scaled and padded grey line (width, height): 0 to 1, inverted."""
 function line_input(padded::AbstractMatrix{UInt8})
 	x = permutedims(Float32.(padded) .* Float32(1 / 255))

@@ -184,7 +184,9 @@ function load_model(path::AbstractString)
 	bytes = read(path)
 	if is_safetensors(bytes)
 		metadata, tensors = read_safetensors(bytes, path)
-		prefix, kraken = kraken_model(metadata, path, "recognition")
+		prefix, kraken = kraken_model(metadata, path, "recognition"; kinds = ("TorchVGSLModel", "PPOCRv6Model"))
+		kraken["_model"] == "PPOCRv6Model" &&
+			return ppocr_model(kraken, tensors, prefix, codec_labels(json_value(kraken["codec"]), path), path)
 		vgsl = String(kraken["vgsl"])
 		layers, biases = safetensors_layers(vgsl_blocks(vgsl, path), tensors, prefix, path)
 		codec = haskey(kraken, "codec") ? json_value(kraken["codec"]) : nothing
@@ -201,16 +203,21 @@ function load_model(path::AbstractString)
 		prefix = ""
 	end
 	codec === nothing && error("$(path) has no codec: it is not a recognition model.")
+	height, _, channels = input_shape(vgsl, path)
+	LineRecogniser(layers, codec_labels(codec, path), height, channels, vgsl, metadata, file, prefix, biases)
+end
+
+"""The text of each output label (the blank, label 0, first, as `""`) of Kraken's `codec` (texts to labels) of the model at `path`."""
+function codec_labels(codec::AbstractDict, path::AbstractString)
 	labels = fill("", maximum(maximum, values(codec)) + 1)
 	for (code, label) in codec
 		length(label) == 1 || error("The codec of $(path) maps a text to several labels, which Seshat does not decode.")
 		# Two characters on one output could not be told apart: refused, as Kraken refuses such a codec
 		isempty(labels[label[1] + 1]) || error("The codec of $(path) gives output $(label[1]) to two characters, ",
 			repr(labels[label[1] + 1]), " and ", repr(code), ": the file is damaged or badly made.")
-		labels[label[1] + 1] = code
+		labels[label[1] + 1] = String(code)
 	end
-	height, _, channels = input_shape(vgsl, path)
-	LineRecogniser(layers, labels, height, channels, vgsl, metadata, file, prefix, biases)
+	labels
 end
 
 """
@@ -244,7 +251,10 @@ end
 The characters of the line, by greedy (best path) CTC decoding as Kraken's `greedy_decoder`: the most probable label
 at each step, runs of the same label merged, blanks dropped.
 """
-function decode(model::LineRecogniser, probabilities::AbstractMatrix{Float32})
+decode(model::LineRecogniser, probabilities::AbstractMatrix{Float32}) = ctc_greedy(model.codec, probabilities)
+
+"""Greedy CTC decoding of `probabilities` (labels, steps) into characters, the text of each label from `codec`."""
+function ctc_greedy(codec::Vector{String}, probabilities::AbstractMatrix{Float32})
 	characters = Character[]
 	steps = size(probabilities, 2)
 	t = 1
@@ -255,7 +265,7 @@ function decode(model::LineRecogniser, probabilities::AbstractMatrix{Float32})
 			t += 1
 			confidence = max(confidence, probabilities[best, t])
 		end
-		label == 0 || push!(characters, Character(model.codec[label + 1], start, t, confidence))
+		label == 0 || push!(characters, Character(codec[label + 1], start, t, confidence))
 		t += 1
 	end
 	characters

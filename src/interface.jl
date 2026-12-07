@@ -79,6 +79,14 @@ function network_outputs(model::AbstractRecogniser, inputs::AbstractVector)
 end
 
 """
+	free_buffers!(model::AbstractRecogniser) -> model
+
+Releases the buffers `model` keeps from one page to the next to read its lines, as PP-OCRv6 keeps a workspace for each
+thread ([`PPOCRRecogniser`](@ref)); they are made again when it next reads. A model that keeps none is left as it is.
+"""
+free_buffers!(model::AbstractRecogniser) = model
+
+"""
 	labels(model::AbstractRecogniser) -> Vector{String}
 
 The text of each output label of `model`, `""` for the blank, label 0, the first.

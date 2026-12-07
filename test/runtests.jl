@@ -3,8 +3,9 @@
 # small drawn page as Kraken cuts, prepares and reads them, a transcription cut into those lines and written into ALTO
 # and PAGE files, the text read written in ALTO, PAGE XML, hOCR, plain text and LaTeX, the CTC loss of Kraken's training on those lines, its
 # gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
-# lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files. The
-# models are downloaded the first time, CATMuS Medieval from Zenodo and BLLA from Kraken's repository. The gradient is
+# lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
+# lines of the drawn page read by PP-OCRv6 [Medium]. The models are downloaded the first time, CATMuS Medieval and
+# PP-OCRv6 from Zenodo and BLLA from Kraken's repository. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
 # Tesseract's Latin model and its layout analysis are tested in tesseract.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
@@ -116,6 +117,32 @@ end
 		end
 		lines = [TextLine(l["id"], points(l["baseline"]), points(l["boundary"]), "") for l in FIXTURES["lines"]]
 		@test [p.text for p in recognise(model, page, lines)] == [l["text"] for l in FIXTURES["lines"]]
+	end
+
+	@testset "PP-OCRv6 [Medium] on the lines of a drawn page, as Kraken 7.2 reads them" begin
+		model = load_model(:ppocr_medium)
+		page = read_image(joinpath(DATA, FIXTURES["page"]))
+		case = FIXTURES["ppocr"]["lines"]
+		workspace = Seshat.PPOCRWorkspace()
+		for (l, k) in zip(FIXTURES["lines"], case)
+			x = Seshat.network_input(model, Seshat.line_image(model, cut_line(page, points(l["baseline"]), points(l["boundary"]))))
+			probs = Seshat.ppocr_probabilities(model, x, workspace)
+			# Kraken reads every column of these lines: its output length, computed in single precision, is one short only for some widths
+			@test k["output_length"] == k["columns"]
+			@test (size(x, 1), size(probs, 2), vec(map(i -> i[1] - 1, argmax(probs; dims = 1)))) ==
+				(k["input_width"], k["columns"], Vector{Int}(k["labels"]))
+			# the probabilities add up in another order than PyTorch's, by some hundred thousandths at most
+			@test maximum(abs.(vec(maximum(probs; dims = 1)) .- Float64.(k["peaks"]))) < 1e-4
+			# the network of fused layers written in place, as Seshat runs it, against the network written layer by layer
+			@test maximum(abs.(probs .- Seshat.faithful_probabilities(model, x))) < 1e-4
+			# with its workspace kept, a line allocates little more than its probabilities
+			@test (@allocated Seshat.ppocr_probabilities(model, x, workspace)) <= sizeof(probs) + 2^18
+		end
+		lines = [TextLine(l["id"], points(l["baseline"]), points(l["boundary"]), "") for l in FIXTURES["lines"]]
+		predictions = recognise(model, page, lines)
+		@test [(p.text, [collect(t) for t in p.positions]) for p in predictions] ==
+			[(k["text"], [Int.(t) for t in k["positions"]]) for k in case]
+		@test maximum(maximum(abs.([c.confidence for c in p.characters] .- Float64.(k["confidences"]))) for (p, k) in zip(predictions, case)) < 1e-4
 	end
 
 	@testset "a transcription without line breaks cut into the lines, and written into ALTO and PAGE files" begin

@@ -1,6 +1,7 @@
 # Seshat's tests on each system and matrix library, on one thread as Kraken is compared: the tests of test/runtests.jl,
 # the kernels' types and allocations (test/performance/runtests.jl), and Steps 1 to 4 on the example (test/workflow.jl), whose
-# texts are checked against Seshat's on an Apple M4 and whose time, memory and allocations each runner prints.
+# texts are checked against Seshat's on an Apple M4, the lines found read by PP-OCRv6 [Medium] against Kraken 7.2's
+# reading, and whose time, memory and allocations each runner prints.
 name: CI
 on:
   push:

@@ -131,14 +131,19 @@ end
 	recognise_pages(model, pages; kwargs...) -> Vector{Vector{Prediction}}
 
 The lines of each of `pages` read by `model`: `recognise` without the colours of the ink, with `kwargs`
-(`base_direction`...). Prints, for each page, the number of its lines transcribed and the time it took.
+(`base_direction`...). Prints, for each page, the number of its lines transcribed and the time it took. The buffers
+the model keeps from page to page are released at the end ([`free_buffers!`](@ref)).
 """
 function recognise_pages(model::AbstractRecogniser, pages; kwargs...)
-	map(pages) do page
-		started = time()
-		predictions = recognise(model, page; colours = false, kwargs...)
-		println(basename(page.image), ": ", length(predictions), length(predictions) == 1 ? " line" : " lines", " transcribed in ", page_time(time() - started))
-		predictions
+	try
+		map(pages) do page
+			started = time()
+			predictions = recognise(model, page; colours = false, kwargs...)
+			println(basename(page.image), ": ", length(predictions), length(predictions) == 1 ? " line" : " lines", " transcribed in ", page_time(time() - started))
+			predictions
+		end
+	finally
+		free_buffers!(model)
 	end
 end
 

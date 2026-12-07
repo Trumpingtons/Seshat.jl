@@ -12,10 +12,14 @@ The column of the line image `cut` (bands, width, height) at the step `step` (fr
 step_position(model::AbstractRecogniser, cut::Array{UInt8, 3}, steps::Integer, step::Integer) =
 	clamp(round(Int, (step - 1) * size(cut, 2) / steps), 0, size(cut, 2) - 1)
 
-# Kraken's `_scale_val`: the step scaled to the network's input, less its padding of 16 columns, scaled to the line image
-function step_position(model::LineRecogniser, cut::Array{UInt8, 3}, steps::Integer, step::Integer)
+step_position(model::LineRecogniser, cut::Array{UInt8, 3}, steps::Integer, step::Integer) =
+	padded_step_position(model.height, cut, steps, step)
+
+# Kraken's `_scale_val`: the step scaled to the network's input, the line scaled to `model_height` and padded with 16
+# columns on each side, less that padding, scaled to the line image
+function padded_step_position(model_height::Integer, cut::Array{UInt8, 3}, steps::Integer, step::Integer)
 	width, height = size(cut, 2), size(cut, 3)
-	padded = trunc(Int, width * model.height / height) + 32
+	padded = trunc(Int, width * model_height / height) + 32
 	net_scale, in_scale = padded / steps, width / (padded - 32)
 	round(Int, min(max(((step - 1) * net_scale - 16) * in_scale, 0), width - 1))
 end
@@ -106,7 +110,7 @@ function extended_baseline(baseline, boundary)
 		# Kraken's fallback, Shapely's nearest point of the outline, is the point itself, inside it
 		hit === nothing || (bl[tip] = trunc.(Int, hit))
 	end
-	dists = cumsum([0.0; [hypot((bl[i + 1] - bl[i])...) for i in 1:length(bl) - 1]])
+	dists = cumsum([0.0; [hypot(bl[i + 1][1] - bl[i][1], bl[i + 1][2] - bl[i][2]) for i in 1:length(bl) - 1]])
 	bl, dists
 end
 

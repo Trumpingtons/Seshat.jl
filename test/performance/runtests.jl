@@ -64,4 +64,12 @@ using Seshat, Test, Random, JET, AllocCheck
 		layer = Seshat.Convolution(rand(Xoshiro(25), Float32, 1, 1, 8, 4), rand(Xoshiro(26), Float32, 4), (0, 0), (1, 1), :sigmoid)
 		@test_opt target_modules = (Seshat,) layer(rand(Xoshiro(27), Float32, 30, 12, 8, 1))
 	end
+	@testset "the depthwise convolution and the GELU of PP-OCRv6" begin
+		x, w = rand(Xoshiro(31), Float32, 16, 40, 12), rand(Xoshiro(32), Float32, 16, 3, 3)
+		y = similar(x)
+		@test_opt target_modules = (Seshat,) Seshat.depthwise!(y, w, x, (1, 1), (1, 1, 1, 1), Val(3), Val(3))
+		@test isempty(check_allocs(Seshat.depthwise!, (Array{Float32, 3}, Array{Float32, 3}, Array{Float32, 3}, NTuple{2, Int}, NTuple{4, Int}, Val{3}, Val{3})))
+		@test_opt target_modules = (Seshat,) Seshat.bias_activate!(y, rand(Xoshiro(33), Float32, 16), Val(:gelu))
+		@test isempty(check_allocs(Seshat.erf32, (Float32,)))
+	end
 end

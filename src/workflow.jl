@@ -135,7 +135,8 @@ model_file(model::AbstractString) = expanduser(model)
 const SESHAT_REPOSITORY = "https://github.com/Trumpingtons/Seshat.jl"
 
 # The work each published model Seshat runs in Julia is based on
-const MODEL_SOURCES = Dict(:default_segmentation => "Kiessling (2020)", :catmus_medieval => "Clérice et al. (2024), CATMuS Medieval 1.6.2")
+const MODEL_SOURCES = Dict(:default_segmentation => "Kiessling (2020)", :catmus_medieval => "Clérice et al. (2024), CATMuS Medieval 1.6.2",
+	:ppocr_medium => "Kiessling (2026), PP-OCRv6 [Medium]")
 
 """
 Prints what the `task` model `model` is: a published model, the work it is based on, its network weights those of its
@@ -199,15 +200,22 @@ function recognise(doc::Document; model::Union{Symbol, AbstractString} = :catmus
 end
 
 """
+The checks of the recognition model `model`, read from `file`, against its file and the characters `text` of the
+document: the weights of a VGSL network against the layers of its specification, those of PP-OCRv6 against its tensors.
+"""
+recognition_checks(model::LineRecogniser, file, text) =
+	check_model(model, model_specification(file).vgsl; text, source = file, architecture = file)
+recognition_checks(model::PPOCRRecogniser, file, text) = check_model(model; text, source = file)
+
+"""
 The lines of the lines files `files` of `doc` read by `model` and written, as [`recognise`](@ref) gives them: those of
 `segmentations` when Step 2 found them, else those the files hold.
 """
 function read_document(doc::Document, files, model, lines::Symbol, segmentations)
 	file = model_file(model)
-	specification = model_specification(file)
-	show_model_source(model, specification.task)
+	show_model_source(model, "recognition")
 	recogniser = load_model(file)
-	show_checks(check_model(recogniser, specification.vgsl; text = doc.characters, source = file, architecture = file))
+	show_checks(recognition_checks(recogniser, file, doc.characters))
 	# the lines Step 2 found, as they are in memory and as its files hold them; or those of the files
 	pages = segmentations === nothing ? read_pages(files) :
 		[Page(abspath(joinpath(dirname(image), s.image)), s.width, s.height, s.lines) for (image, s) in zip(doc.images, segmentations)]

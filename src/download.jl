@@ -37,8 +37,8 @@ const MODELS = Dict(
 		"a3ccc7309fe8df62d1cbd372706edc73db6a2a32806e3758522ed8528a734073",
 		"default-segmentation", "", "", ["Kie2020a"], "kiessling-2020"),
 	# PP-OCRv6 [Medium] (Zenodo 10.5281/zenodo.21788410, Apache 2.0), the recognition model Kraken runs by default from Kraken 7.3,
-	# the medium of its three sizes: a network Seshat has no port of, which only Kraken runs (kraken_pages and
-	# kraken_readings with model = :ppocr_medium); its languages are the 44 of the table of its training data
+	# the medium of its three sizes, run in Julia by Seshat's port (ppocr.jl) and by Kraken (kraken_pages and kraken_readings
+	# with model = :ppocr_medium); its languages are the 44 of the table of its training data
 	:ppocr_medium => PublishedModel(
 		"https://zenodo.org/api/records/21788410/files/medium.safetensors/content",
 		"medium.safetensors",
@@ -47,8 +47,8 @@ const MODELS = Dict(
 		"160 published and 55 private datasets, and synthetic lines", ["Kie2026a"], "pp-ocrv6-medium"),
 )
 
-# The published models only Kraken runs, which load_model refuses, by the name Seshat prints for them
-const KRAKEN_ONLY_MODELS = Dict(:ppocr_medium => "PP-OCRv6 [Medium]")
+# The published recognition models, by the name Seshat prints for them
+const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -70,7 +70,7 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` (`:catmus_medieval`, `:default_segmentation`, also loaded by its earlier names
-`:blla` and `:kraken_default`, or `:ppocr_medium`, which only Kraken runs) in its folder (`model_folder`), downloaded the first time it is asked for and
+`:blla` and `:kraken_default`, or `:ppocr_medium`) in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
 """
@@ -97,15 +97,12 @@ function model_path(name::Symbol)
 end
 
 """
-	load_model(name::Symbol) -> LineRecogniser
+	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser}
 
-The published model `name` (`:catmus_medieval`), downloaded the first time.
+The published recognition model `name`, `:catmus_medieval` (a [`LineRecogniser`](@ref)) or `:ppocr_medium` (a
+[`PPOCRRecogniser`](@ref)), downloaded the first time.
 """
-function load_model(name::Symbol)
-	haskey(KRAKEN_ONLY_MODELS, name) && throw(ArgumentError("Seshat has no port of $(KRAKEN_ONLY_MODELS[name]): Kraken runs it, " *
-		"with kraken_pages or kraken_readings and model = :$(name)."))
-	load_model(model_path(name))
-end
+load_model(name::Symbol) = load_model(model_path(name))
 
 """
 	load_segmenter(name::Symbol) -> BaselineSegmenter
