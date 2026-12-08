@@ -40,15 +40,40 @@ function read_safetensors(bytes::Vector{UInt8}, source::AbstractString)
 end
 
 """
-Writes the safetensors file `path` with the metadata `metadata` (names to texts) and the tensors `tensors` (names to
-`Tensor`s), as the safetensors library writes it: the tensors in the order of their names, the header padded with
-spaces to a multiple of 8 bytes.
+The counts of training batches of the batch normalisations of the model `prefix` of the safetensors file `bytes`
+(`num_batches_tracked`, a 64-bit integer each), by the names of their tensors.
 """
-function write_safetensors(path::AbstractString, metadata::AbstractDict, tensors::AbstractDict{String, Tensor})
-	names = sort!(collect(keys(tensors)))
+function batch_counts(bytes::Vector{UInt8}, prefix::AbstractString)
+	n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
+	header = JSON.parse(String(bytes[9:8 + n]))
+	counts = Dict{String, Int64}()
+	for (name, entry) in header
+		name == "__metadata__" && continue
+		startswith(name, prefix * ".") && endswith(name, "num_batches_tracked") && entry["dtype"] == "I64" || continue
+		from, to = entry["data_offsets"]
+		to - from == 8 || continue
+		counts[String(name)] = ltoh(reinterpret(Int64, bytes[8 + n + from + 1:8 + n + to])[1])
+	end
+	counts
+end
+
+"""
+Writes the safetensors file `path` with the metadata `metadata` (names to texts), the tensors `tensors` (names to
+`Tensor`s) and the 64-bit integers `counts` (names to numbers, each a tensor of no dimensions, as the counts of training
+batches of batch normalisations), as the safetensors library writes it: the tensors in the order of their names, the
+header padded with spaces to a multiple of 8 bytes.
+"""
+function write_safetensors(path::AbstractString, metadata::AbstractDict, tensors::AbstractDict{String, Tensor},
+		counts::AbstractDict{String, Int64} = Dict{String, Int64}())
+	names = sort!(collect(union(keys(tensors), keys(counts))))
 	header = Dict{String, Any}("__metadata__" => Dict{String, String}(metadata))
 	offset = 0
 	for name in names
+		if haskey(counts, name)
+			header[name] = Dict{String, Any}("dtype" => "I64", "shape" => Int[], "data_offsets" => [offset, offset + 8])
+			offset += 8
+			continue
+		end
 		t = tensors[name]
 		length(t.values) == prod(t.shape; init = 1) || error("The tensor $(name) has $(length(t.values)) values for the shape $(t.shape).")
 		header[name] = Dict{String, Any}("dtype" => "F32", "shape" => t.shape, "data_offsets" => [offset, offset + 4length(t.values)])
@@ -60,7 +85,7 @@ function write_safetensors(path::AbstractString, metadata::AbstractDict, tensors
 		write(io, htol(UInt64(ncodeunits(text))))
 		write(io, text)
 		for name in names
-			write(io, htol.(tensors[name].values))
+			haskey(counts, name) ? write(io, htol(counts[name])) : write(io, htol.(tensors[name].values))
 		end
 	end
 	path

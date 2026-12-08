@@ -515,7 +515,8 @@ loops that compute four outputs side by side; and GELU and SiLU with an \texttt{
 so that their loops run on the processor's vector units. The two agree within 0.00002 in the probabilities on the
 lines of the tests. The arrays of each line are kept and used again for the next line, one set for each thread, so
 that a line allocates little more than its probabilities, and are let go once a document has been read
-(\fn{free\_buffers!}). Seshat does not fine-tune PP-OCRv6: its layers have no training pass in Seshat.
+(\fn{free\_buffers!}). \fn{fine\_tune} trains PP-OCRv6 further, as Kraken does (\emph{Fine-tuning PP-OCRv6
+[Medium]}, below).
 
 \nmsection{The direction of writing}
 Scripts run in different directions: the Latin, Greek and Cyrillic alphabets in lines from left to right; Hebrew,
@@ -1156,10 +1157,47 @@ can crash Julia. With Enzyme, the garbage collector is therefore switched off wh
 frees memory after it. Mooncake gives the same gradient without that problem, but on CATMuS Medieval's lines it takes
 about ten times longer than Enzyme.
 
+\nmsub{Fine-tuning PP-OCRv6 [Medium]}
+PP-OCRv6 is trained further with Kraken 7.2's settings for it, not those of a VGSL model:
+\begin{itemize}
+\item \textbf{Optimiser.} \texttt{KrakenMuon(5e-4)}, Kraken's AdamW+Muon (\texttt{MuonWithAuxAdam}). The weight
+  matrices of the two Transformer blocks of the neck take steps of Muon, Optimisers.jl's, with Nesterov's momentum of
+  0.95, a weight decay of 0.01, and its learning rate scaled as PyTorch's Muon scales it, to match the size of AdamW's
+  steps (0.2 times the square root of the larger side of the matrix). The other weights of two or more dimensions take
+  steps of AdamW with a weight decay of 0.01, and the biases and the weights of the normalisations steps of AdamW
+  without it. Muon makes each step of a matrix orthogonal in single precision, where PyTorch's does it in bfloat16.
+\item \textbf{Schedule.} With \texttt{schedule = :cosine}, the learning rate of the first step is 0; it rises over
+  \texttt{warmup} steps (1,000 by default) to \texttt{learning\_rate}, then falls along a cosine to
+  \texttt{cosine\_minimum} at the end of the training, set after every step. The steps are counted as PyTorch
+  Lightning estimates them: the epochs times the batches of all the training lines. With \texttt{schedule = :constant},
+  the rate is the same at every step, with no warm-up.
+\item \textbf{Loss.} The CTC loss of a batch is the mean over its lines of each line's loss divided by its number of
+  characters, where for a VGSL model it is their sum.
+\item \textbf{Lines.} A line wider than 2,560 columns, or with more characters than an eighth of its columns can hold,
+  is left out; Kraken puts another training line in its place. Each line goes through the network at its own width,
+  where Kraken pads the lines of a batch to the widest and masks the padding.
+\item \textbf{Defaults.} 100 epochs and batches of 64 lines.
+\item \textbf{Left out.} The batch normalisations keep the means and variances they were trained with, their weights
+  and biases trained, where Kraken updates them from each batch; the CTC loss is the only loss, where Kraken adds that
+  of the model's second head (NRTR), which reading does not use; and there is no distortion yet, since the lines are in
+  colour.
+\end{itemize}
+The backward pass is written for the network as it is laid out for speed, each batch normalisation folded into the
+convolution before it. The gradient of a folded convolution is carried back to the three things it was made of: the
+weight of the convolution, scaled by the normalisation of its output, and the weight and bias of the batch
+normalisation. The neck's dropout switches off the same values again.
+
+\textbf{A fault of PyTorch on the processor.} In PyTorch 2.14.0, the backward pass of \texttt{BatchNorm2d} on the
+processor (not on Apple's graphics, MPS) gives a wrong gradient of its input when the gradient of its output is laid
+out in memory otherwise than its input, in single and double precision alike. In PP-OCRv6, the neck hands the batch
+normalisation of its local convolution such a gradient, so every part of the network before it, the whole backbone
+included, gets a wrong gradient: 204 of its 235 tensors in training. \texttt{ketos train} of PP-OCRv6 on the processor
+therefore trains it with wrong gradients; on MPS it does not. To check Seshat against PyTorch on the processor, the
+gradient of each batch normalisation's output is laid out as its input before its backward pass.
+
 \nmsub{What is not carried over from Kraken}
-Two of Kraken's options are not in \fn{fine\_tune}: gradient accumulation (adding up the gradients of several batches
-before a step), which a larger batch also gives; and AdamW combined with Muon, another optimiser, which Optimisers.jl
-does not have. Texts written from right to left are put in order as Kraken does (see above). \texttt{ketos train -i}
+Gradient accumulation (adding up the gradients of several batches before a step), which a larger batch also gives, is
+not in \fn{fine\_tune}. Texts written from right to left are put in order as Kraken does (see above). \texttt{ketos train -i}
 loads the model, trains it with PyTorch Lightning, on a graphics card when there is one, saves a copy after each epoch
 (a \emph{checkpoint}) and turns the best one into a model file (safetensors by default, Core ML with
 \texttt{-{}-weights-format coreml}). \fn{fine\_tune} does the same in one function, on the processor's threads, and
@@ -1192,6 +1230,15 @@ empty. Seshat adds an entry of its own, \texttt{seshat}, that says where the mod
 it started from with \texttt{label} after a colon (\texttt{catmus-medieval-1.6.2:czech} for \texttt{label =
 "czech"}, \texttt{fine-tuned} by default), the label and references of the model it started from, the folders of the pages trained on,
 and the languages given with \texttt{languages}. \fn{model\_record} reads it.
+
+A fine-tuning of many epochs can take hours, and can be followed, or stopped, while it runs. \texttt{on\_epoch} is a
+function \fn{fine\_tune} calls after each epoch with the report so far and, when the epoch is the best so far, its
+model. \fn{training\_progress}\texttt{(folder)} gives one that writes, after each epoch, \texttt{progress.json}, the
+epochs so far with their loss, error rates, learning rate and time, and, after each best epoch, its model as
+\texttt{best.safetensors}, each written under another name first and then renamed, so that it is never read half
+written. A training run in another Julia process can then be followed from its files, and stopping it keeps the model
+of its best epoch so far. Before training, \fn{missing\_characters}\texttt{(model, pages)} lists the characters of the
+training texts the model has no output for, which \texttt{resize} decides what to do with.
 
 \nmsection{Models of other kinds}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
@@ -1304,6 +1351,48 @@ Error rates & 5.2\% of characters and 28.3\% of words on the lines BLLA finds, a
 
 GitHub's runners check the text of the 257 lines again on each system, with each matrix library.
 
+\nmsub{Fine-tuning PP-OCRv6 [Medium]}
+The gradient of PP-OCRv6 [Medium] on the two drawn lines and two steps of AdamW+Muon were compared with PyTorch's on
+the processor, each batch normalisation's gradient laid out as its input (\emph{A fault of PyTorch on the processor},
+above); the package's tests hold every sampled value of the gradient within 0.0005 of the largest of its tensor, the
+lengths of the gradients within a relative 0.0001, and the change of each weight within 0.001 of the largest change of
+its tensor. On a line of folio 230v, the gradient with the neck's dropout was compared with central differences of the
+loss, with steps of 0.01 and 0.003, the dropout drawn from the same seed, along a random direction of the weights of
+each part of the network:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{28mm} >{\raggedleft\arraybackslash}p{40mm}@{}}
+Part & Gradient & Finite differences \\ \midrule
+Backbone & $-0.0232$ & $-0.0218$, $-0.0202$ \\
+Neck, but its Transformer blocks & $-0.0949$ & $-0.0948$, $-0.0944$ \\
+Transformer blocks & $-0.0313$ & $-0.0312$, $-0.0316$ \\
+Head & $0.00575$ & $0.00563$, $0.00572$ \\
+\end{valuetable}
+The loss is calculated in single precision, so the differences vary with the step, the most for the backbone. The schedule of the learning rate is tested against the factors that
+Kraken's \texttt{LambdaLR} gives, step by step.
+
+\textbf{A fine-tuning on the example.} On 8 December 2026, PP-OCRv6 [Medium] was fine-tuned on four pages of the
+example (folios 228r to 229v, 141 lines) by Seshat and by \texttt{ketos train -i}, with the same settings: 10 epochs,
+batches of 8 lines, AdamW+Muon at $5 \times 10^{-4}$, the cosine schedule with a warm-up of 18 steps, and the
+characters the model lacks added (\texttt{resize = :union}). Folio 230r (41 lines) was the validation page, from which
+each kept the model of its best epoch, and folio 230v with the two transcribed lines of folio 231r (42 lines) were held
+out. Seshat trained on 4 threads of an Apple M4 with 16~GB of memory; Kraken on its graphics (MPS), with batches of 2
+lines and the gradients of 4 added up before each step (\texttt{-B 2 -{}-accumulate-grad-batches 4}), since batches of 8
+lines, padded to 2,560 columns, did not fit in its memory, and with \texttt{TORCHDYNAMO\_DISABLE=1}, since PyTorch's
+compiler failed on the last batch, of a single line. All three models were scored by \fn{recognise} on the same lines:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{36mm} >{\raggedleft\arraybackslash}p{36mm}@{}}
+Model & Validation, folio 230r & Held out \\ \midrule
+PP-OCRv6 [Medium], as published & 4.71\% (111 characters) & 4.77\% (107) \\
+Fine-tuned by Seshat, epoch 5 & 4.28\% (101) & 3.57\% (80) \\
+Fine-tuned by Kraken, epoch 8 & 5.68\% (134) & 4.63\% (104) \\
+\end{valuetable}
+Seshat's validation error rate at each epoch was 4.45\%, 5.72\%, 4.83\%, 4.45\%, 4.28\%, 4.28\%, 4.66\%, 4.45\%,
+4.37\% and 4.37\%, its training loss falling from 8.03 to 0.08; Kraken's own measure of its validation accuracy, at each
+epoch, was 0.927, 0.947, 0.943, 0.945, 0.946, 0.944, 0.941, 0.950, 0.949 and 0.948. Both fine-tuned models learned the
+edition's spellings: on folio 230r, a \emph{v} read for a \emph{u} fell from 12 times to none, and a \emph{j} for an
+\emph{i} from 6 to none. Both dropped more tildes, the marks of abbreviation, than the published model: 14 (Seshat's)
+and 10 (Kraken's), against 3. Seshat's model added more spaces (13, against 5); Kraken's made more small misreadings,
+such as \emph{m} for \emph{i}, \emph{l} for \emph{h} and \emph{g} for \emph{t}, reading 20 lines of folio 230r worse
+than the published model and 10 better. Seshat took 105 minutes, Kraken 38.5.
+
 \nmsub{What the check does not cover}
 \begin{itemize}
 \item \textbf{Other processors.} The images and outlines follow the arithmetic of Pillow, NumPy and GEOS as built for
@@ -1317,9 +1406,9 @@ GitHub's runners check the text of the 257 lines again on each system, with each
   lines with BLLA. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
   The gradient of group normalisation was compared on a small network that Kraken built, not on a
   trained model that has it.
-\item \textbf{Whole trainings.} The gradient and two steps of AdamW were compared with PyTorch, not a whole training:
-  the shuffling, the dropout and the weights of new outputs are drawn by Julia's random generator, not PyTorch's, so a
-  training does not follow Kraken's step for step.
+\item \textbf{Whole trainings.} The gradient and two steps of the optimiser were compared with PyTorch step for step,
+  a whole training only by its results: the shuffling, the dropout and the weights of new outputs are drawn by Julia's
+  random generator, not PyTorch's, so a training does not follow Kraken's step for step.
 \end{itemize}
 
 \nmsection{Timing comparisons and profiling}

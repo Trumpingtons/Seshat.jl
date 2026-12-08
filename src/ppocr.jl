@@ -707,7 +707,9 @@ backbone (`stem` and `blocks`), `neck` and head (`head_weight`, `head_bias`, an 
 its `codec` (the text of each label), the `height` it scales its lines to, in colour, and Kraken's `metadata`; and its
 network laid out for speed (`fast`), which reads its lines; the tensors it was read from (`tensors`), as
 [`weight_tensors`](@ref) gives them; and the workspaces its readings reuse (`workspaces`, one for each thread reading at
-a time, guarded by `workspaces_lock`), kept from page to page until [`free_buffers!`](@ref) releases them.
+a time, guarded by `workspaces_lock`), kept from page to page until [`free_buffers!`](@ref) releases them; the
+checksum of the file it was read from (`sha256`, empty when unknown), and the counts of training batches of its batch
+normalisations (`counts`, by the names of their tensors), which it does not use but saves again.
 """
 struct PPOCRRecogniser <: AbstractRecogniser
 	variant::String
@@ -724,6 +726,8 @@ struct PPOCRRecogniser <: AbstractRecogniser
 	fast::FastNetwork
 	workspaces::Vector{PPOCRWorkspace}
 	workspaces_lock::ReentrantLock
+	sha256::String
+	counts::Dict{String, Int64}
 end
 
 function Base.show(io::IO, model::PPOCRRecogniser)
@@ -732,10 +736,11 @@ end
 
 """
 The PP-OCRv6 model `kraken` (Kraken's metadata) of the tensors `tensors` of the safetensors file `source`, its tensors
-named after `prefix`, with the labels `codec`.
+named after `prefix`, with the labels `codec`, the checksum `sha256` of the file and the counts of training batches
+of its batch normalisations, `counts`.
 """
 function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}, prefix::AbstractString, codec::Vector{String},
-		source::AbstractString)
+		source::AbstractString; sha256::AbstractString = "", counts::AbstractDict{String, Int64} = Dict{String, Int64}())
 	variant = String(get(kraken, "variant", ""))
 	haskey(PPOCR_VARIANTS, variant) ||
 		error("The PP-OCRv6 model of $(source) is of the size $(repr(variant)); Seshat reads the sizes small and medium.")
@@ -801,7 +806,7 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	head_weight, head_bias = linear("head.fc", dims, length(codec))
 	PPOCRRecogniser(variant, stem, blocks, neck, head_weight, head_bias, codec, Int(get(kraken, "height", 96)),
 		Dict{String, Any}(String(k) => v for (k, v) in kraken), String(prefix), read, FastNetwork(stem, blocks, neck),
-		PPOCRWorkspace[], ReentrantLock())
+		PPOCRWorkspace[], ReentrantLock(), String(sha256), Dict{String, Int64}(counts))
 end
 
 """
@@ -838,7 +843,18 @@ the neck's local convolution, its attention and the text read, and scales the po
 shorter length.
 """
 function ppocr_probabilities(model::PPOCRRecogniser, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace = PPOCRWorkspace())
-	net = model.fast
+	seq = ppocr_sequence(model.fast, model.neck, x, workspace)
+	logits = LinearAlgebra.mul!(buffer(workspace, :logits, size(model.head_weight, 1), size(seq, 2)), model.head_weight, seq)
+	logits .+= model.head_bias
+	NNlib.softmax!(similar(logits), logits; dims = 1)
+end
+
+"""
+The output of the neck (channels, columns) for the prepared line `x` (width, height, 3), by the network laid out for
+speed `net` and the Transformer blocks and layer normalisation of `neck`, in the buffer `:norm` of `workspace`, as
+[`ppocr_probabilities`](@ref) reads it before the head.
+"""
+function ppocr_sequence(net::FastNetwork, neck::LightSVTR, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace)
 	stem1, stem2a, stem2b, stem3 = net.stem
 	input = permutedims!(buffer(workspace, :input, size(x, 3), size(x, 1), size(x, 2)), x, (3, 1, 2))
 	a = dense!(buffer(workspace, :stem1, output_size(stem1, input)...), stem1, input, workspace)
@@ -861,7 +877,6 @@ function ppocr_probabilities(model::PPOCRRecogniser, x::AbstractArray{Float32, 3
 		end
 	end
 	features ./= Float32(2height)
-	neck = model.neck
 	z = pointwise!(buffer(workspace, :reduce, output_size(net.reduce, features)...), net.reduce, features)
 	z .+= depthwise!(buffer(workspace, :local, output_size(net.local_conv, z)...), net.local_conv, z)
 	seq = reshape(z, size(z, 1), size(z, 2))
@@ -870,9 +885,6 @@ function ppocr_probabilities(model::PPOCRRecogniser, x::AbstractArray{Float32, 3
 	end
 	seq = layer_norm!(buffer(workspace, :norm, size(seq)...), neck.norm, seq)
 	seq .+= reshape(pointwise!(buffer(workspace, :skip, output_size(net.skip, features)...), net.skip, features), size(seq))
-	logits = LinearAlgebra.mul!(buffer(workspace, :logits, size(model.head_weight, 1), size(seq, 2)), model.head_weight, seq)
-	logits .+= model.head_bias
-	NNlib.softmax!(similar(logits), logits; dims = 1)
 end
 
 # PPOCRRecogniser's methods of the interface of a recognition model (see AbstractRecogniser)

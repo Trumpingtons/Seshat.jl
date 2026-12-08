@@ -186,7 +186,8 @@ function load_model(path::AbstractString)
 		metadata, tensors = read_safetensors(bytes, path)
 		prefix, kraken = kraken_model(metadata, path, "recognition"; kinds = ("TorchVGSLModel", "PPOCRv6Model"))
 		kraken["_model"] == "PPOCRv6Model" &&
-			return ppocr_model(kraken, tensors, prefix, codec_labels(json_value(kraken["codec"]), path), path)
+			return ppocr_model(kraken, tensors, prefix, codec_labels(json_value(kraken["codec"]), path), path;
+				sha256 = bytes2hex(SHA.sha256(bytes)), counts = batch_counts(bytes, prefix))
 		vgsl = String(kraken["vgsl"])
 		layers, biases = safetensors_layers(vgsl_blocks(vgsl, path), tensors, prefix, path)
 		codec = haskey(kraken, "codec") ? json_value(kraken["codec"]) : nothing

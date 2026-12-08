@@ -4,7 +4,7 @@
 # and PAGE files, the text read written in ALTO, PAGE XML, hOCR, plain text and LaTeX, the CTC loss of Kraken's training on those lines, its
 # gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
 # lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
-# lines of the drawn page read by PP-OCRv6 [Medium]. The models are downloaded the first time, CATMuS Medieval and
+# lines of the drawn page read by PP-OCRv6 [Medium], its gradient on them and two steps of Kraken's AdamW+Muon. The models are downloaded the first time, CATMuS Medieval and
 # PP-OCRv6 from Zenodo and BLLA from Kraken's repository. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
@@ -63,6 +63,24 @@ function against_pytorch(model, lines, texts, backend, case = FIXTURES["gradient
 	at = [f for (f, copies) in torch_order(gradients) for _ in 1:copies]
 	difference(f, p) = maximum(abs(f(Int.(i)) - v) for (i, v) in zip(p["indices"], p["values"])) / maximum(abs, p["values"])
 	loss, length(at) == length(case["parameters"]) ? maximum(difference.(at, case["parameters"])) : Inf
+end
+
+"""
+Functions reading PP-OCRv6's weights in `layers` by PyTorch's name at PyTorch's indices (from 0): each tensor is laid
+out as PyTorch's with its dimensions reversed, the linear layers' weights as PyTorch's.
+"""
+function ppocr_order(layers)
+	out = Dict{String, Function}()
+	for p in Seshat.ppocr_parameters(layers[1])
+		p.trainable || continue
+		a, shape = p.array, p.shape
+		out[p.name] = p.transposed ? i -> a[i[1] + 1, i[2] + 1] :
+			i -> a[1 + sum(i[k] * prod(shape[k + 1:end]; init = 1) for k in eachindex(i); init = 0)]
+	end
+	head = layers[2]
+	out["head.fc.weight"] = i -> head.weight[i[1] + 1, i[2] + 1]
+	out["head.fc.bias"] = i -> head.bias[i[1] + 1]
+	out
 end
 
 """The filled runs [y, first x, last x] of a mask (width, height), counted from 0."""
@@ -246,6 +264,107 @@ end
 			maximum(abs(after(Int.(i)) - start(Int.(i)) - c) for (i, c) in zip(indices, changes)) / maximum(abs, changes)
 		end
 		@test j == length(expected) + 1 && maximum(differences) < 1e-3
+	end
+
+	@testset "PP-OCRv6 [Medium]: its gradient on those lines and two steps of Kraken's AdamW+Muon, as PyTorch computes them" begin
+		model = load_model(:ppocr_medium)
+		page = read_image(joinpath(DATA, FIXTURES["page"]))
+		case = FIXTURES["ppocr_training"]
+		lines = [Seshat.network_input(model, Seshat.line_image(model, cut_line(page, points(l["baseline"]), points(l["boundary"]))))
+			for l in FIXTURES["lines"]]
+		texts = String.(case["texts"])
+		@test [Seshat.encode(model, t) for t in texts] == [Int.(l) for l in case["labels"]]
+		loss, gradients = ctc_gradient(model, lines, texts)
+		@test isapprox(ctc_loss(model, lines, texts), loss; rtol = 1e-6)
+		# the losses agree to some hundred thousandths
+		@test isapprox(loss, sum(case["losses"]); rtol = 1e-4)
+		# each gradient's sampled values against PyTorch's, relative to its largest: rounding, at most some ten thousandths
+		at = ppocr_order(Tuple(gradients))
+		@test Set(keys(at)) == Set(p["name"] for p in case["parameters"])
+		difference(p) = maximum(abs(at[p["name"]](Int.(i)) - v) for (i, v) in zip(p["indices"], p["values"])) / maximum(abs, p["values"])
+		@test maximum(difference, case["parameters"]) < 5e-4
+		# two steps, one line each, the loss's mean over the labels of the line, the gradient clipped to a norm of 1
+		layers = Tuple(Seshat.network_layers(model))
+		before = ppocr_order(deepcopy(layers))
+		weights = Seshat.weights(layers)
+		optimizer = Seshat.Optimiser(KrakenMuon(5e-4), weights, Seshat.weight_groups(layers))
+		norms = map(lines, texts) do line, text
+			target = Seshat.encode(model, text)
+			_, gradient = Seshat.batch_gradient(layers, Seshat.padded_lines([line]), [Seshat.input_width(line)], [target], [nothing];
+				scales = [1.0f0 / length(target)])
+			gradients = [g for (g, _) in Seshat.weights(gradient)]
+			norm = Seshat.clip!(gradients, weights, 1.0)
+			Seshat.step!(optimizer, weights, gradients)
+			norm
+		end
+		@test isapprox(norms, case["muon"]["norms"]; rtol = 1e-4)
+		# the change of each weight against PyTorch's, relative to the largest change of its tensor. AdamW moves every
+		# weight by about its learning rate, however small its gradient, so that a weight whose gradient is a few
+		# thousandths of its tensor's largest moves by the rounding of that gradient: those weights are left out
+		after = ppocr_order(layers)
+		muon = Set(String.(case["muon"]["muon_names"]))
+		steps = Dict(p["name"] => p for p in case["muon"]["parameters"])
+		differences = map(case["parameters"]) do p
+			name = p["name"]
+			changes = Float64.(steps[name]["changes"])
+			large = abs.(Float64.(p["values"])) .>= 1e-2 * maximum(abs, p["values"])
+			kept = name in muon ? eachindex(changes) : findall(large)
+			maximum(abs(after[name](Int.(i)) - before[name](Int.(i)) - c) for (i, c) in zip(steps[name]["indices"][kept], changes[kept])) /
+				maximum(abs, changes)
+		end
+		@test sort!(collect(muon)) == sort!([p.name for p in Seshat.ppocr_parameters(layers[1]) if p.group === :muon])
+		@test maximum(differences) < 1e-3
+	end
+
+	@testset "the learning rate of each step of Kraken's AdamW+Muon, as its LambdaLR gives it" begin
+		# 10 steps, 4 of warmup, down to 1e-6 from 5e-4: the factors of PyTorch's LambdaLR with Kraken's lr_lambda
+		cosine = [Seshat.muon_factor(:cosine, 4, 10, 1e-6 / 5e-4, t) for t in 0:9]
+		constant = [Seshat.muon_factor(:constant, 4, 10, 1e-6 / 5e-4, t) for t in 0:9]
+		@test (round.(cosine; digits = 4), constant) ==
+			([0.0, 0.25, 0.5, 0.75, 1.0, 0.9331, 0.7505, 0.501, 0.2515, 0.0689], ones(10))
+	end
+
+	@testset "fine_tune reports each epoch, with the model of the best epoch when it is the best so far" begin
+		page = joinpath(DATA, "page.alto.xml")
+		calls = []
+		folder = mktempdir()
+		progress = training_progress(folder)
+		_, report = fine_tune(load_model(:catmus_medieval), [page]; validation = [page], epochs = 2, batch_size = 2,
+			verbose = false, rng = Xoshiro(1), on_epoch = (r, best) -> begin
+				progress(r, best)
+				push!(calls, (epochs = length(r.epochs), best = r.best, label = best === nothing ? nothing : best.metadata["seshat"]["label"]))
+			end)
+		progress(report, nothing; state = "finished")
+		kept = JSON.parsefile(joinpath(folder, "progress.json"))
+		@test (calls[1], length(calls), calls[end].best, calls[end].epochs, kept["state"], kept["best"], length(kept["epochs"]),
+				load_model(joinpath(folder, "best.safetensors")).metadata["seshat"]["label"]) ==
+			((epochs = 1, best = 1, label = "catmus-medieval-1.6.2:fine-tuned"), 2, report.best, length(report.epochs), "finished",
+				report.best, length(report.epochs), "catmus-medieval-1.6.2:fine-tuned")
+		# a character CATMuS Medieval has no label for, in a transcription of the page
+		written = write_texts(page, joinpath(mktempdir(), "page.alto.xml"), Dict("l1" => "In principio ☙ erat");
+			image = joinpath(DATA, "page.png"))
+		@test missing_characters(load_model(:catmus_medieval), [written]) == ["☙"]
+	end
+
+	@testset "PP-OCRv6 [Medium] saved with labels added, its weights changed and its training recorded" begin
+		model = load_model(:ppocr_medium)
+		mktempdir() do dir
+			added = ["☙", "⸿"]
+			@test !any(in(model.codec), added)
+			tuned = Seshat.add_labels(model, added, Xoshiro(1))
+			layers = Tuple(Seshat.network_layers(tuned))
+			for (w, _) in Seshat.weights(layers)
+				w .+= 0.001f0 .* randn(Xoshiro(2), Float32, size(w))
+			end
+			tuned = Seshat.with_layers(tuned, collect(layers), tuned.codec)
+			epochs = [(epoch = 1, loss = 1.0, accuracy = 0.9, word_accuracy = 0.7, seconds = 1.0)]
+			tuned = Seshat.record_training(tuned, epochs, [Seshat.TrainingLine(fill(0xff, 40, model.height), "a")])
+			saved = load_model(save_model(joinpath(dir, "tuned.safetensors"), tuned))
+			summary(m) = (m.codec, m.metadata["num_classes"], m.metadata["metrics"], m.counts,
+				[w for (w, _) in Seshat.weights(Tuple(Seshat.network_layers(m)))])
+			@test summary(saved) == summary(tuned)
+			@test (length(saved.codec), saved.codec[end - 1:end]) == (length(model.codec) + 2, added)
+		end
 	end
 
 	@testset "a network with group normalisation: its gradient as PyTorch computes it, and saved with its weights changed" begin

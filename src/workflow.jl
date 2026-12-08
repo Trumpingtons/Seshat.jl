@@ -153,14 +153,19 @@ function show_model_source(model::Union{Symbol, AbstractString}, task::AbstractS
 end
 
 """
-	segment(doc::Document; model = :default_segmentation, format = :alto) -> (files, segmentations)
+	segment(doc::Document; model = :default_segmentation, formats = (:alto,)) -> (pages, files, segmentations)
 
 Step 2: the lines of each page of `doc` found by the segmentation model `model`, a published model by its name or a
 model file (.mlmodel or .safetensors): the model is read, its weights checked against its layers, the lines found on
-each page and written beside it, in ALTO (`format = :alto`) or PAGE XML (`:page`). Returns the files written, which
-[`recognise`](@ref) reads, and the lines and regions of each page.
+each page and written beside it in each of `formats`, ALTO (`:alto`) and PAGE XML (`:page`), none when `formats` is
+empty. Returns the pages with their lines, as they are in memory, which [`recognise`](@ref) reads; the lines files of
+each page, in ALTO when it is among `formats`, else in PAGE XML, or `nothing` when none is written; and the lines and
+regions of each page.
 """
-function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_segmentation, format::Symbol = :alto)
+function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_segmentation, formats = (:alto,))
+	formats = Symbol.(collect(formats))
+	unknown = setdiff(formats, (:alto, :page))
+	isempty(unknown) || throw(ArgumentError("The formats of the lines files are :alto and :page, not $(join(repr.(unknown), ", "))."))
 	run_step("Step 2: Segmentation") do
 		file = model_file(model)
 		specification = model_specification(file)
@@ -168,18 +173,29 @@ function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_
 		segmenter = load_segmenter(file)
 		show_checks(check_model(segmenter, specification.vgsl; source = file, architecture = file))
 		segmentations = segment_pages(segmenter, doc.images, doc.page_images; text_direction = doc.text_direction)
-		files = write_lines(doc.images, segmentations; format)
-		(files = files, segmentations = segmentations)
+		# a lines file in each format, PAGE XML first, so that the ALTO files, when there are, are those given
+		files = nothing
+		for format in sort(unique(formats); rev = true)
+			files = write_lines(doc.images, segmentations; format)
+		end
+		(pages = found_pages(doc.images, segmentations), files = files, segmentations = segmentations)
 	end
 end
+
+"""
+The pages of the lines found on `images` (`segmentations`, from [`segment_pages`](@ref)), as they are in memory: each
+with the path of the image its lines were found on and its lines, as the lines files written from them give them.
+"""
+found_pages(images, segmentations) =
+	[Page(abspath(joinpath(dirname(image), s.image)), s.width, s.height, s.lines) for (image, s) in zip(images, segmentations)]
 
 """
 	recognise(doc::Document, lines; model = :catmus_medieval) -> (pages, predictions, lines, model, segmentations)
 	recognise(doc::Document; model = :catmus_medieval)
 
 Step 3: the text of the lines of `doc` read by the recognition model `model`, a published model by its name or a model
-file: the lines found by [`segment`](@ref) (`lines`), or, without `lines`, those of the document's benchmark
-(recognition alone). The model is read and its weights checked against its layers, and its characters against those
+file: the lines found by [`segment`](@ref) (`lines`), taken from memory, whether or not their files were written, or,
+without `lines`, those of the document's benchmark, read from its files (recognition alone). The model is read and its weights checked against its layers, and its characters against those
 the document holds; the lines are read, and the text written by [`write_transcription`](@ref) in the folder
 `transcription` beside the pages: each page in ALTO and PAGE XML, and the whole document in hOCR, plain text and LaTeX,
 named after its folder or file. Returns the pages, the
@@ -187,7 +203,7 @@ text read on each line, which lines they are (`:found` or `:benchmark`), the mod
 """
 function recognise(doc::Document, lines::NamedTuple; model::Union{Symbol, AbstractString} = :catmus_medieval)
 	run_step("Step 3: Recognition") do
-		read_document(doc, lines.files, model, :found, lines.segmentations)
+		read_document(doc, lines.files, model, :found, lines.segmentations, lines.pages)
 	end
 end
 
@@ -208,17 +224,17 @@ recognition_checks(model::LineRecogniser, file, text) =
 recognition_checks(model::PPOCRRecogniser, file, text) = check_model(model; text, source = file)
 
 """
-The lines of the lines files `files` of `doc` read by `model` and written, as [`recognise`](@ref) gives them: those of
-`segmentations` when Step 2 found them, else those the files hold.
+The lines of `doc` read by `model` and written, as [`recognise`](@ref) gives them: `pages`, those Step 2 found, as they
+are in memory, or, when there are none, those the lines files `files` hold. `files`, when given, lend their layout to the
+transcription's ALTO or PAGE files.
 """
-function read_document(doc::Document, files, model, lines::Symbol, segmentations)
+function read_document(doc::Document, files, model, lines::Symbol, segmentations, pages = nothing)
 	file = model_file(model)
 	show_model_source(model, "recognition")
 	recogniser = load_model(file)
 	show_checks(recognition_checks(recogniser, file, doc.characters))
-	# the lines Step 2 found, as they are in memory and as its files hold them; or those of the files
-	pages = segmentations === nothing ? read_pages(files) :
-		[Page(abspath(joinpath(dirname(image), s.image)), s.width, s.height, s.lines) for (image, s) in zip(doc.images, segmentations)]
+	# the lines Step 2 found, as they are in memory; or those of the files, the benchmark's
+	pages === nothing && (pages = read_pages(files))
 	predictions = recognise_pages(recogniser, pages; base_direction = doc.base_direction)
 	write_transcription(joinpath(doc.folder, "transcription"), basename(document_path(doc.source)), pages, predictions;
 		files, tex = (; right_to_left = doc.base_direction === :R))
@@ -299,11 +315,11 @@ end
 
 """
 	transcribe(source; benchmark = nothing, direction = :auto, segmentation = :default_segmentation,
-		recognition = :catmus_medieval, format = :alto) -> Transcription
+		recognition = :catmus_medieval, formats = (:alto,)) -> Transcription
 	transcribe(name::Symbol; folder = string(name), ...)
 
 Steps 1 to 4 in one call: the [`document`](@ref) of `source` (or the example document `name`), its lines found by
-[`segment`](@ref) with the model `segmentation`, read by [`recognise`](@ref) with the model `recognition`, and, when
+[`segment`](@ref) with the model `segmentation`, its lines files written in `formats`, read by [`recognise`](@ref) with the model `recognition`, and, when
 it has a benchmark, compared with it by [`evaluate`](@ref). Gives a [`Transcription`](@ref): `document`, `lines`,
 `texts` and `rates` (`nothing` without a benchmark).
 
@@ -316,9 +332,9 @@ result.texts.predictions[1]  # the lines read on the first page
 function transcribe(source::Union{AbstractString, Symbol}; benchmark::Union{AbstractString, Nothing} = nothing,
 		folder::AbstractString = string(source), direction::Symbol = :auto,
 		segmentation::Union{Symbol, AbstractString} = :default_segmentation,
-		recognition::Union{Symbol, AbstractString} = :catmus_medieval, format::Symbol = :alto)
+		recognition::Union{Symbol, AbstractString} = :catmus_medieval, formats = (:alto,))
 	doc = source isa Symbol ? document(source; folder, direction) : document(source; benchmark, direction)
-	lines = segment(doc; model = segmentation, format)
+	lines = segment(doc; model = segmentation, formats)
 	texts = recognise(doc, lines; model = recognition)
 	rates = doc.truth === nothing ? nothing : evaluate(doc, texts)
 	Transcription(doc, lines, texts, rates)

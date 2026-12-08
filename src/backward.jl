@@ -57,6 +57,21 @@ layer_forward(layer, x, len, seed, k) =
 	throw(ArgumentError("Seshat has no backward pass of $(typeof(layer)) in training."))
 
 """
+What the forward pass of `layer` can compute once for all the lines of a batch, its weights being the same for each
+(`nothing`, by default), given to [`layer_forward`](@ref) as its last argument.
+"""
+prepare_layer(layer) = nothing
+
+layer_forward(layer, x, len, seed, k, ::Nothing) = layer_forward(layer, x, len, seed, k)
+
+"""
+The gradient `grad` of `layer`, summed over the lines of a batch, made whole once for the batch: a layer whose backward
+pass leaves part of the gradient of each line in another form, which is linear in it, turns the sum into the gradient
+of its weights here. By default, `grad` as it is.
+"""
+finish_gradient!(grad, layer) = grad
+
+"""
 The backward pass of `layer`, from what its forward pass `saved` and `dy`, the gradient with respect to its output: the
 gradients of its weights added to `grad` (of the same type), and the gradient with respect to its input returned, or
 `nothing` when the layer is the network's first (`first_layer`), whose input (the line) needs none.
@@ -155,23 +170,27 @@ end
 
 """
 The CTC loss of the line `x` of `len` columns (padded) with the labels `target`, in training with the dropout of
-`seed`, and its gradient with respect to `layers`, in the form of `layers`, by the backward pass of each layer, written
+`seed`, and its gradient with respect to `layers`, in the form of `layers`, times `scale`, by the backward pass of each layer, written
 by hand: one pass forward and one back, with no automatic differentiation. The pass back stops at the
-`first_trained`-th layer, the gradients of the layers before it left at zero.
+`first_trained`-th layer, the gradients of the layers before it left at zero. `prepared` is what
+[`prepare_layer`](@ref) gives for each layer, computed once for a batch; with `finish = false`, the gradient is left
+for [`finish_gradient!`](@ref) to make whole once the gradients of the lines of a batch are added up.
 """
 function backpropagation(layers::Tuple, x::Array{Float32, 4}, len::Int, seed, target::AbstractVector{Int},
-		first_trained::Int = 1)
+		first_trained::Int = 1, scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), finish::Bool = true)
 	saved = Vector{Any}(undef, length(layers))
 	y = x
 	for (k, layer) in enumerate(layers)
-		y, len, saved[k] = layer_forward(layer, y, len, seed, k)
+		y, len, saved[k] = layer_forward(layer, y, len, seed, k, prepared[k])
 	end
 	loss, weights = ctc_loss_and_gradient(permutedims(y[1:len, 1, :, 1]), target)
+	weights .*= scale
 	dy = zeros(Float32, size(y))
 	dy[1:len, 1, :, 1] = permutedims(weights)
 	grads = Enzyme.make_zero(layers)
 	for k in length(saved):-1:first_trained
 		dy = layer_backward!(grads[k], layers[k], saved[k], dy, k == first_trained)
 	end
+	finish && foreach(finish_gradient!, grads, layers)
 	loss, grads
 end

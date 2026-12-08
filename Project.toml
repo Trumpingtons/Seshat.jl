@@ -1,6 +1,6 @@
 name = "Seshat"
 uuid = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
-version = "0.1.27"
+version = "0.1.28"
 authors = ["Antonio Saragga Seabra"]
 
 [deps]
@@ -57,7 +57,7 @@ LinearAlgebra = "1"
 MKL = "0.9"
 Mooncake = "0.5"
 NNlib = "0.9"
-Optimisers = "0.4"
+Optimisers = "0.4.12"
 PrecompileTools = "1"
 Random = "1"
 SHA = "0.7, 1"

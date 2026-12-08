@@ -363,21 +363,38 @@ function weighted_logits(layers::Tuple, x::Array{Float32, 4}, len::Int, seed, we
 	LinearAlgebra.dot(logits, weights)
 end
 
-"""The lines (height, width) padded with zeros to the widest, as Kraken pads a batch, each (width, height, 1, 1)."""
-function padded_lines(lines::AbstractVector{<:AbstractMatrix{<:Real}})
-	width = maximum(size(line, 2) for line in lines)
-	map(lines) do line
-		x = zeros(Float32, width, size(line, 1), 1, 1)
-		x[1:size(line, 2), :, 1, 1] = permutedims(line)
-		x
-	end
+"""
+The number of columns of a line as `network_input` gives it: a matrix (height, width) of a model in Kraken's format, or
+an array (width, height, bands) of a model in colour, as PP-OCRv6.
+"""
+input_width(line::AbstractMatrix) = size(line, 2)
+input_width(line::AbstractArray{<:Real, 3}) = size(line, 1)
+
+"""The line `line` (from `network_input`) padded with zeros to `width` columns, as the network takes it (width, height, bands, 1)."""
+function padded_line(line::AbstractMatrix, width::Int)
+	x = zeros(Float32, width, size(line, 1), 1, 1)
+	x[1:size(line, 2), :, 1, 1] = permutedims(line)
+	x
+end
+
+function padded_line(line::AbstractArray{<:Real, 3}, width::Int)
+	x = zeros(Float32, width, size(line, 2), size(line, 3), 1)
+	x[1:size(line, 1), :, :, 1] = line
+	x
+end
+
+"""The lines (from `network_input`) padded with zeros to the widest, as Kraken pads a batch, each (width, height, bands, 1)."""
+function padded_lines(lines::AbstractVector)
+	width = maximum(input_width(line) for line in lines)
+	[padded_line(line, width) for line in lines]
 end
 
 """The gradients `b` added to the gradients `a`, weight by weight (in layers, or tuples of layers)."""
 function add!(a, b)
 	if a isa Array{Float32}
 		a .+= b
-	elseif a isa Tuple
+	elseif a isa Union{Tuple, AbstractVector}
+		# a tuple of layers, or a vector of blocks
 		foreach(add!, a, b)
 	elseif !(a isa Number || a isa Symbol)
 		for f in fieldnames(typeof(a))
@@ -394,28 +411,31 @@ end
 
 """
 Whether `backend` differentiates every layer of `layers`: group normalisation only by Seshat's own backward pass,
-since its moments are PyTorch's sums, in an order of PyTorch's, which no automatic differentiation is given a rule for.
+since its moments are PyTorch's sums, in an order of PyTorch's, which no automatic differentiation is given a rule for;
+and PP-OCRv6 only by Seshat's own too, whose forward pass folds its batch normalisations into its convolutions.
 """
 function check_backend(layers, backend::ADTypes.AbstractADType)
 	backend isa ADTypes.NoAutoDiff || !any(layer -> layer isa GroupNorm, layers) ||
 		throw(ArgumentError("A model with group normalisation is trained with Seshat's own backward pass, backend = NoAutoDiff()."))
+	backend isa ADTypes.NoAutoDiff || !any(layer -> layer isa PPOCRBody, layers) ||
+		throw(ArgumentError("PP-OCRv6 is trained with Seshat's own backward pass, backend = NoAutoDiff()."))
 end
 
 """
 	ctc_loss(model, lines, texts) -> Float32
 
 The loss of Kraken's training of `model` on the batch of `lines` (prepared line images, height × width, as
-`network_input` makes them, as `prepare_line` for a model in Kraken's format) and their transcriptions `texts`: the CTC loss of each line on the log-softmax of the
+`network_input` makes them, as `prepare_line` for a model in Kraken's format; width × height × 3 for PP-OCRv6) and their transcriptions `texts`: the CTC loss of each line on the log-softmax of the
 network's output, summed over the lines, as Kraken 7.2 computes it with PyTorch on a batch padded to its widest line,
 the network in evaluation mode (without dropout). A line whose text cannot be aligned with its output adds 0.
 """
-function ctc_loss(model::AbstractRecogniser, lines::AbstractVector{<:AbstractMatrix{<:Real}}, texts::AbstractVector{<:AbstractString})
+function ctc_loss(model::AbstractRecogniser, lines::AbstractVector{<:AbstractArray{<:Real}}, texts::AbstractVector{<:AbstractString})
 	check_batch(model, lines, texts)
 	layers = Tuple(network_layers(model))
 	xs = padded_lines(lines)
 	losses = zeros(Float32, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
-		logits, _ = training_logits(layers, xs[i], size(lines[i], 2))
+		logits, _ = training_logits(layers, xs[i], input_width(lines[i]))
 		losses[i] = first(ctc_loss_and_gradient(logits, encode(model, texts[i])))
 	end
 	sum(losses)
@@ -430,12 +450,12 @@ itself). The gradient of the network is computed, the lines on Julia's threads, 
 Seshat's own backward pass, written by hand for every layer; or an automatic differentiation, through
 DifferentiationInterface: `AutoEnzyme()` (Enzyme) or `AutoMooncake()` (with Mooncake loaded).
 """
-function ctc_gradient(model::AbstractRecogniser, lines::AbstractVector{<:AbstractMatrix{<:Real}}, texts::AbstractVector{<:AbstractString};
+function ctc_gradient(model::AbstractRecogniser, lines::AbstractVector{<:AbstractArray{<:Real}}, texts::AbstractVector{<:AbstractString};
 		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff())
 	check_batch(model, lines, texts)
 	layers = Tuple(network_layers(model))
 	check_backend(layers, backend)
-	loss, total = batch_gradient(layers, padded_lines(lines), [size(line, 2) for line in lines], [encode(model, t) for t in texts],
+	loss, total = batch_gradient(layers, padded_lines(lines), [input_width(line) for line in lines], [encode(model, t) for t in texts],
 		fill(nothing, length(lines)); backend)
 	loss, collect(Any, total)
 end
@@ -457,24 +477,27 @@ end
 
 """
 The CTC loss of one line, `x` of `len` columns (padded) with the labels `target` and the dropout of `seed`, and its
-gradient with respect to `layers`, in the form of `layers`. With `NoAutoDiff()`, by Seshat's own backward pass
+gradient with respect to `layers`, in the form of `layers`, times `scale`. With `NoAutoDiff()`, by Seshat's own backward pass
 ([`backpropagation`](@ref)), of the layers from the `first_trained`-th on, the others' left at zero; otherwise, of
 every layer, by `backend` through DifferentiationInterface, as the gradient of
 `weighted_logits`, whose preparation is made under `preparing`, one line at a time, since not every backend prepares
 safely on several threads at once.
 """
 function line_gradient(backend::ADTypes.AbstractADType, preparing::ReentrantLock, layers::Tuple, x, len, seed, target,
-		first_trained::Int)
+		first_trained::Int, scale::Float32 = 1.0f0)
 	logits, _ = training_logits(layers, x, len, seed)
 	loss, weights = ctc_loss_and_gradient(logits, target)
+	weights .*= scale
 	DI = DifferentiationInterface
 	contexts = (DI.Constant(x), DI.Constant(len), DI.Constant(seed), DI.Constant(weights))
 	prep = lock(() -> DI.prepare_gradient(weighted_logits, backend, layers, contexts...), preparing)
 	loss, as_layers(layers, DI.gradient(weighted_logits, prep, backend, layers, contexts...))
 end
 
-line_gradient(::ADTypes.NoAutoDiff, preparing::ReentrantLock, layers::Tuple, x, len, seed, target, first_trained::Int) =
-	backpropagation(layers, x, len, seed, target, first_trained)
+# by the backward pass written by hand: each layer prepared once for the batch, the gradient made whole once for it
+line_gradient(::ADTypes.NoAutoDiff, preparing::ReentrantLock, layers::Tuple, x, len, seed, target, first_trained::Int,
+	scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers)) =
+	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false)
 
 """
 The number of lines of `width` columns (padded) to differentiate at a time: one for each of Julia's threads, at most
@@ -486,29 +509,35 @@ group_size(width::Integer) = clamp(Int(Sys.total_memory() ÷ 2 ÷ (350_000 * max
 
 """
 The loss summed over the lines `xs` (padded, of `lens` columns) with the labels `targets`, and its gradient with respect
-to `layers` (a tuple, of the same layers) by `backend` ([`line_gradient`](@ref)), each line with the dropout of its
+to `layers` (a tuple, of the same layers) by `backend` ([`line_gradient`](@ref)), each line's gradient times its
+number in `scales` (by default 1, the gradient of the sum) and with the dropout of its
 seed in `seeds` (`nothing` for none), on Julia's threads, in groups of [`group_size`](@ref) lines. The gradients of the lines are added in their
 order, so that the result does not depend on the threads nor on which line is done first. With Enzyme, the garbage
 collector is off while a group is differentiated and collects after it: Enzyme 0.13's code for the network does not
 always keep the arrays it passes from layer to layer alive for the collector, which then frees them in use (on Julia
 1.12 and 1.13), so a collection during its pass can crash Julia. A group's memory is that of its lines, whatever the
-size of the batch.
+size of the batch. By the backward pass written by hand, what a layer can compute once for the batch is computed once
+([`prepare_layer`](@ref)), and the sum of the lines' gradients made whole once ([`finish_gradient!`](@ref)).
 """
 function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(),
-		first_trained::Int = 1)
+		first_trained::Int = 1, scales::AbstractVector{Float32} = ones(Float32, length(xs)))
 	total = Enzyme.make_zero(layers)
 	losses = zeros(Float32, length(xs))
 	isempty(xs) && return 0f0, total
 	preparing = ReentrantLock()
 	enzyme = backend isa ADTypes.AutoEnzyme
+	by_hand = backend isa ADTypes.NoAutoDiff
+	prepared = by_hand ? map(prepare_layer, layers) : nothing
 	for group in Iterators.partition(eachindex(xs), group_size(size(first(xs), 1)))
 		shadows = Vector{typeof(total)}(undef, length(group))
 		collecting = enzyme ? GC.enable(false) : false
 		try
 			Threads.@threads :dynamic for j in eachindex(group)
 				i = group[j]
-				losses[i], shadows[j] = line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i],
-					first_trained)
+				losses[i], shadows[j] = by_hand ?
+					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i];
+						prepared) :
+					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i])
 			end
 		finally
 			enzyme && GC.enable(collecting)
@@ -516,5 +545,6 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 		foreach(shadow -> add!(total, shadow), shadows)
 		collecting && GC.gc(false)
 	end
+	by_hand && foreach(finish_gradient!, total, layers)
 	sum(losses), total
 end
