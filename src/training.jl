@@ -121,6 +121,10 @@ end
 training_set(model::AbstractRecogniser, set::AbstractVector, form; kwargs...) = isempty(set) ? (TrainingLine[], 0) :
 	throw(ArgumentError("The lines to train or validate on are paths of ALTO or PAGE files, (page, line) pairs or TrainingLines, not $(eltype(set))."))
 
+"""The transcribed lines of `pages`, those with a text and a boundary, each a pair of its page file and its number on the page."""
+transcribed_lines(pages::AbstractVector{<:AbstractString}) = [(String(page), number) for page in pages
+	for (number, line) in enumerate(read_page(page).lines) if !isempty(strip(line.text)) && line.boundary !== nothing]
+
 """
 	draw_lines(pages; validation = 0.1, held_out = 0.1, rng = Random.Xoshiro(1)) -> (training, validation, held_out)
 
@@ -139,8 +143,7 @@ function draw_lines(pages::AbstractVector{<:AbstractString}; validation::Real = 
 		rng = Random.Xoshiro(1))
 	0 < validation < 1 && 0 <= held_out < 1 && validation + held_out < 1 ||
 		throw(ArgumentError("validation (more than 0) and held_out (0 or more) are shares of the lines, less than 1 together."))
-	lines = [(String(page), number) for page in pages
-		for (number, line) in enumerate(read_page(page).lines) if !isempty(strip(line.text)) && line.boundary !== nothing]
+	lines = transcribed_lines(pages)
 	n = length(lines)
 	order = Random.randperm(rng, n)
 	tested, validated = round(Int, held_out * n), max(1, round(Int, validation * n))
@@ -741,7 +744,9 @@ end
 An `on_epoch` function for [`fine_tune`](@ref) that keeps the progress of a training in `folder`, made when it is not
 there, so that another process, or a panel, can follow it while it runs: after each epoch, `progress.json`, the report
 so far (each epoch with its mean loss, character and word error rates on the validation lines, learning rate and
-seconds; the best epoch; the lines trained and validated on, and those left out; the characters added and removed),
+seconds; the best epoch; the lines trained and validated on, and those left out; the characters added and removed; for
+a layout model, each epoch's mean IU, pixel accuracy, frequency-weighted IU and baseline precision, recall and F1, the
+pages trained and validated on, and its classes, with those added and removed),
 with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors`. Stopping the
 training keeps the model of the best epoch so far. Each file is written under another name, then put in place, so
 that it is never read half written. Once `fine_tune` returns, `progress(report, nothing; state = "finished")` marks the
@@ -764,7 +769,15 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 	end
 	summary = Dict{String, Any}("state" => state, "message" => message)
 	r = progress.report
-	if r !== nothing
+	if r !== nothing && hasproperty(r, :training_pages)
+		# a layout model's: its validation metrics, pages and classes
+		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "mean_iu" => e.mean_iu,
+			"accuracy" => e.accuracy, "freq_iu" => e.freq_iu, "precision" => e.precision, "recall" => e.recall, "f1" => e.f1,
+			"learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
+		merge!(summary, Dict{String, Any}("best" => r.best, "training_pages" => basename.(r.training_pages),
+			"validation_pages" => basename.(r.validation_pages), "class_mapping" => r.class_mapping,
+			"added_classes" => r.added_classes, "removed_classes" => r.removed_classes))
+	elseif r !== nothing
 		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "cer" => 1 - e.accuracy,
 			"wer" => 1 - e.word_accuracy, "learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
 		merge!(summary, Dict{String, Any}("best" => r.best, "training_lines" => r.training_lines,

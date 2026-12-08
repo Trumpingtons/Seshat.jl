@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#">
+  <Description><MeasurementUnit>pixel</MeasurementUnit><sourceImageInformation><fileName>page.png</fileName></sourceImageInformation></Description>
+  <Tags>
+    <OtherTag ID="t1" LABEL="DefaultLine"/><OtherTag ID="t2" LABEL="HeadingLine"/>
+    <OtherTag ID="t3" LABEL="MainZone"/><OtherTag ID="t4" LABEL="MarginTextZone"/>
+  </Tags>
+  <Layout><Page WIDTH="420" HEIGHT="130" PHYSICAL_IMG_NR="1" ID="p1"><PrintSpace HPOS="0" VPOS="0" WIDTH="420" HEIGHT="130">
+    <TextBlock ID="r1" TAGREFS="t3"><Shape><Polygon POINTS="4,6 330,8 334,122 6,124"/></Shape>
+      <TextLine ID="l1" TAGREFS="t2" BASELINE="10 42 300 44"/>
+      <TextLine ID="l2" TAGREFS="t1" BASELINE="10 98 120 102 120 102 230 106 300 109"/>
+    </TextBlock>
+    <TextBlock ID="r2" TAGREFS="t4" HPOS="345" VPOS="20" WIDTH="68" HEIGHT="90">
+      <TextLine ID="l3" BASELINE="350 64 409 61"/>
+    </TextBlock>
+  </PrintSpace></Page></Layout>
+</alto>

@@ -1256,13 +1256,73 @@ as \texttt{model.safetensors}; and the base and fine-tuned models on the held-ou
 lines read better and worse, written to \texttt{test.json}. The lines of all the pages are drawn together, so no page is
 kept out whole. A held-out line comes
 from a page trained on, in the same hand and ink, so the test measures how well the model reads more of these pages,
-not pages of another document. By default the training is that of a few pages (\texttt{preset = :few\_pages}: 10
+not pages of another document. The sets can also be chosen by hand with \texttt{sets} (\fn{choose\_lines}), each a list of pages and
+of lines, as (page, line) pairs or texts such as \texttt{"UBL\_Ms758\_230r:5-9"}; the lines in no other set train. Whole pages held out then test the model on pages it was not
+trained on. By default the training is that of a few pages (\texttt{preset = :few\_pages}: 10
 epochs in batches of 8 lines, the learning rate rising over the first epoch and falling along a cosine), and
 \texttt{resize = :union}; \fn{fine\_tune}'s other keywords pass through.
 {\small\begin{verbatim}
 result = fine_tune(:leipzig_ms758; held_out = 0.1, seed = 1)
 tuned, report, test = result
 result = fine_tune("ms758/ground_truth"; model = :ppocr_medium, epochs = 20)
+result = fine_tune(:leipzig_ms758; sets = (validation = ["UBL_Ms758_230r"],
+                                          held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
+\end{verbatim}
+}
+
+\nmsection{Fine-tuning a layout model}
+\fn{fine\_tune}\texttt{(segmenter, pages; validation)} trains a layout model, such as Kraken's default segmentation
+model (BLLA, \nmcite{kiessling2020}{Kiessling, 2020}), further on pages whose lines and regions are marked, as Kraken 7.2's
+\texttt{ketos segtrain -i} trains it. Each page is read with \fn{read\_layout}: the baseline of each line and the outline
+of each region, each with its kind, as Kraken reads them from ALTO (the labels of the tags an element refers to) and
+PAGE (a region's \texttt{type}, or the \texttt{structure} of its \texttt{custom} attribute). \fn{segmentation\_target}
+then draws what the model learns to give, one map for each of its outputs: each baseline, 8 pixels wide; its first and
+last 5 pixels, 16 pixels wide, as the start and end of the line, less the baseline's own pixels; and each region,
+filled. A pixel is filled as scikit-image's \texttt{draw.polygon} fills it, the pixels on an edge included, and the
+start and end of a line are cut off as Shapely's \texttt{split} cuts them. The loss is Kraken's, the mean binary
+cross-entropy of the network's output, scaled up to the page by nearest interpolation, plus half its soft Dice loss
+(\fn{segmentation\_loss}), and its gradient comes from Seshat's backward pass of each layer
+(\fn{segmentation\_gradient}). Training runs a page at a time, the order drawn anew each epoch, the gradient clipped to a
+norm of 1, with AdamW at a learning rate of 0.0002 and a weight decay of 0.00001.
+
+The kinds of the pages must be the model's, or be put in its classes: BLLA has one kind of line, \texttt{default}, and
+one of region, \texttt{text}, where the Leipzig pages have \texttt{DefaultLine} and \texttt{HeadingLine}, and
+\texttt{MainZone}, \texttt{MarginTextZone}, \texttt{DropCapitalZone} and \texttt{NumberingZone}. \texttt{merge}, a
+\fn{Dict} of \texttt{kind => class}, puts them there (\texttt{nothing} leaves a kind out), and \texttt{resize}, as
+Kraken's, adds an output for each kind the model has no class for (\texttt{:union}), keeps only those of the pages
+(\texttt{:new}), or makes a difference an error (\texttt{:fail}, the default). After each epoch the model is measured on
+the validation pages as Kraken measures it (\fn{segmentation\_metrics}): over the maps of the starts and ends of the
+lines and of the regions, at the network's resolution, the pixel accuracy, the mean intersection over union (mean IU),
+which chooses the best epoch, and that mean weighted by the pixels of each map; and the baselines found on the maps,
+matched one to one to the page's by the best assignment of their scores, their precision, recall and F1.
+\texttt{epochs} is the most epochs trained (Kraken's fixed 50 by default), and \texttt{lag} stops training once the
+mean IU has not improved for that many epochs. \fn{save\_model} writes the model as a safetensors file that Kraken reads.
+
+\begin{valuetable}{@{}P{58mm} L@{}}
+Check, on folio 228r of Leipzig, Ms 758, with BLLA & Result \\ \midrule
+The maps drawn, row by row, against Kraken's \texttt{BaselineSet} & The same in every row of all four maps \\
+The loss, against PyTorch & 0.24523629 against 0.24523628 \\
+The gradient of each of the 58 tensors & Within $5\times10^{-4}$ of PyTorch's, relative to the largest value \\
+The validation metrics, against Kraken's and torchmetrics' & The same to single precision \\
+The model saved, read by Kraken & The same output, to the last bit \\
+\end{valuetable}
+
+\textbf{In one call.} \fn{fine\_tune\_layout}\texttt{(source)} runs it all in four steps, as \fn{fine\_tune} does for a
+recognition model: the base model read (\texttt{:default\_segmentation} by default); the pages split by
+\fn{choose\_pages} into \texttt{validation = 1} page and \texttt{held\_out = 2} pages drawn at random with
+\texttt{seed}, or as chosen with \texttt{sets}, and the rest to train on, the kinds of the pages put in the model's
+classes (\texttt{merge = :model}: every kind of line in the model's one kind of line, and every kind of region
+likewise); the training, for at most \texttt{epochs = 12} epochs and stopping once the mean IU has not improved for
+\texttt{lag = 5} (\texttt{preset = :few\_pages}; \texttt{:kraken} trains Kraken's fixed 50), its progress written to
+\texttt{progress.json} and its best model saved as \texttt{model.safetensors}; and both models on the held-out pages,
+by Kraken's metrics, then by the text the recognition model \texttt{recognition} (CATMuS Medieval by default) reads on
+the lines each finds, against the transcription, and by the lines of the transcription each finds, all written to
+\texttt{test.json}. A layout model is judged by the text read on its lines: a line cut short or merged with its
+neighbour is read worse, even when its baseline is found.
+{\small\begin{verbatim}
+result = fine_tune_layout(:leipzig_ms758)
+tuned, report, test = result
+result = fine_tune_layout("ms758/ground_truth"; epochs = 20, lag = 8, held_out = 3)
 \end{verbatim}
 }
 

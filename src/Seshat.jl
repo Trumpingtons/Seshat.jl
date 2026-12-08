@@ -44,7 +44,7 @@ export TextLine, Page, Prediction, read_page, page_files, read_image, recognise,
 export word_colours, ink_colour, cut_columns, ink_colours
 export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
-export ctc_loss, ctc_gradient, fine_tune, draw_lines, missing_characters, training_progress, save_model, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
+export ctc_loss, ctc_gradient, fine_tune, draw_lines, choose_lines, missing_characters, training_progress, save_model, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
 export write_line_images, line_instructions, vision_read, line_readings
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
@@ -60,7 +60,7 @@ export transcription_text, count_characters, character_kind, character_note, sho
 using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
 # the workflow of Steps 1 to 4 of Pollis's Transcription panel, from a REPL
-export Document, document, evaluate, transcribe, Transcription, FineTuning
+export Document, document, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
 
 include("interface.jl")
 include("protobuf.jl")
@@ -86,6 +86,7 @@ include("gradient.jl")
 include("backward.jl")
 include("augment.jl")
 include("training.jl")
+include("segtraining.jl")
 include("save.jl")
 include("summary.jl")
 include("architecture.jl")

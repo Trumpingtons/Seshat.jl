@@ -10,7 +10,8 @@ A segmentation model in Kraken's format, read from either of the formats Kraken 
 1 for grey), the map of its output that holds each kind of object (`class_mapping["aux"]` the starts and ends of the
 lines, `["baselines"]` each kind of baseline, `["regions"]` each kind of region), whether its lines are toplines
 (`nothing` for centre lines), the kinds of region that bound the outlines of the lines, its VGSL specification and
-Kraken's metadata.
+Kraken's metadata; and, for a model read from safetensors, the prefix of its tensors and the input and recurrent biases
+of its LSTMs, which [`save_model`](@ref) writes again.
 """
 struct BaselineSegmenter <: AbstractSegmenter
 	layers::Vector{Any}
@@ -21,7 +22,13 @@ struct BaselineSegmenter <: AbstractSegmenter
 	bounding_regions::Vector{String}
 	vgsl::String
 	metadata::Dict{String, Any}
+	prefix::String
+	biases::Dict{String, NTuple{2, Vector{Float32}}}
 end
+
+BaselineSegmenter(layers, height, channels, class_mapping, topline, bounding_regions, vgsl, metadata) =
+	BaselineSegmenter(layers, height, channels, class_mapping, topline, bounding_regions, vgsl, metadata, "",
+		Dict{String, NTuple{2, Vector{Float32}}}())
 
 function Base.show(io::IO, model::BaselineSegmenter)
 	kinds = sum(length(model.class_mapping[k]) for k in ("baselines", "regions") if haskey(model.class_mapping, k); init = 0)
@@ -38,12 +45,13 @@ Kraken's metadata.
 """
 function load_segmenter(path::AbstractString)
 	bytes = read(path)
+	prefix, biases = "", Dict{String, NTuple{2, Vector{Float32}}}()
 	if is_safetensors(bytes)
 		header, tensors = read_safetensors(bytes, path)
 		prefix, kraken = kraken_model(header, path, "segmentation")
 		vgsl = String(kraken["vgsl"])
 		metadata = Dict{String, Any}(String(k) => v for (k, v) in kraken)
-		layers, _ = safetensors_layers(vgsl_blocks(vgsl, path), tensors, prefix, path)
+		layers, biases = safetensors_layers(vgsl_blocks(vgsl, path), tensors, prefix, path)
 	else
 		user, metadata, network, _ = read_kraken_file(path)
 		get(metadata, "model_type", nothing) in ("segmentation", ["segmentation"]) || error("$(path) is not a segmentation model.")
@@ -59,7 +67,7 @@ function load_segmenter(path::AbstractString)
 		for (kind, names) in json_value(metadata["class_mapping"]))
 	bounding = get(metadata, "bounding_regions", nothing)
 	BaselineSegmenter(layers, height, channels, mapping, get(metadata, "topline", false),
-		bounding === nothing ? String[] : String.(json_value(bounding)), vgsl, metadata)
+		bounding === nothing ? String[] : String.(json_value(bounding)), vgsl, metadata, String(prefix), biases)
 end
 
 """

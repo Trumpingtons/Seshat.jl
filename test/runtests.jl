@@ -4,7 +4,8 @@
 # and PAGE files, the text read written in ALTO, PAGE XML, hOCR, plain text and LaTeX, the CTC loss of Kraken's training on those lines, its
 # gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
 # lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
-# lines of the drawn page read by PP-OCRv6 [Medium], its gradient on them and two steps of Kraken's AdamW+Muon. The models are downloaded the first time, CATMuS Medieval and
+# lines of the drawn page read by PP-OCRv6 [Medium], its gradient on them and two steps of Kraken's AdamW+Muon, and a small
+# segmentation network trained one epoch on the drawn page's lines and regions as Kraken's segtrain trains it. The models are downloaded the first time, CATMuS Medieval and
 # PP-OCRv6 from Zenodo and BLLA from Kraken's repository. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
@@ -363,6 +364,18 @@ end
 				report.epochs[1].accuracy, report.epochs[1].loss, report.epochs[1].accuracy, DATA, DATA)
 	end
 
+	@testset "lines chosen by hand for training, validation and testing" begin
+		page = joinpath(DATA, "page.alto.xml")
+		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])
+		@test (choose_lines([page]; validation = [("page.alto", 2)]), choose_lines([page]; training = ["page.alto:1-1"], validation = ["page.alto.xml:2"])) ==
+			(expected, expected)
+		# a page stands for all its transcribed lines, line 2 among them
+		@test_throws ArgumentError choose_lines([page]; training = ["page.alto.xml"], validation = [(page, 2)])
+		@test_throws ArgumentError choose_lines([page]; validation = ["page.alto:2"], held_out = [("page.alto", 2)])
+		@test_throws ArgumentError choose_lines([page]; validation = ["folio_9r"])
+		@test_throws ArgumentError choose_lines([page]; validation = ["page.alto:3"])
+	end
+
 	@testset "a line in colour distorted as Kraken distorts it, its colour jitter as torchvision's" begin
 		A = Seshat.Augmentation
 		# torchvision 0.29.2's adjust_brightness (1.1), adjust_contrast (0.75), adjust_saturation (1.4), adjust_hue (-0.08
@@ -419,6 +432,59 @@ end
 			end
 			saved = load_model(save_model(joinpath(dir, "changed.mlmodel"), changed))
 			@test [w for (w, _) in Seshat.weights(saved.layers)] == [w for (w, _) in Seshat.weights(changed.layers)]
+		end
+	end
+
+	@testset "a segmentation network trained one epoch on a page as Kraken's segtrain trains it" begin
+		# a small network that Kraken built and saved, the drawn page's lines and regions, of kinds merged into its classes
+		case = FIXTURES["segmentation_training"]
+		@test [sort([[r - 1, c - 1] for (c, r) in Seshat.polygon_pixels(collect(zip(p["columns"], p["rows"])), 22, 18)])
+			for p in case["polygons"]] == [p["pixels"] for p in case["polygons"]]
+		model = load_segmenter(joinpath(DATA, case["model"]))
+		page = joinpath(DATA, case["page"])
+		classes = Dict(k => Dict{String, Int}(v) for (k, v) in case["class_mapping"])
+		layout = Seshat.read_layout(page)
+		image = read_image(layout.image)
+		x = Seshat.segmentation_input(model, image).input
+		target = Seshat.segmentation_target(layout, size(x, 1), size(x, 2), size(image, 2); classes)
+		@test [runs(target[:, :, c] .> 0) for c in 1:size(target, 3)] == case["targets"]
+		losses, gradient = Seshat.segmentation_gradient(Tuple(model.layers), x, target)
+		read = [f for (f, copies) in torch_order(gradient) for _ in 1:copies]
+		difference(fs, ps) = maximum(maximum(abs(f(Int.(i)) - v) for (i, v) in zip(p["indices"], p["values"])) /
+			maximum(abs, p["values"]) for (f, p) in zip(fs, ps))
+		@test isapprox(losses.loss, case["loss"]; rtol = 1e-5) && difference(read, case["gradient"]) < 1e-4
+		# one epoch of fine_tune on the page, validated on it: the loss before its step, the weights after it (an LSTM's
+		# bias the sum of PyTorch's two) and the validation metrics
+		tuned, report = fine_tune(model, [page]; validation = [page], merge = Dict{String, Any}(case["merge"]), epochs = 1,
+			verbose = false)
+		e = only(report.epochs)
+		stepped = [p for p in case["stepped"] if !occursin("bias_hh", p["name"])]
+		for p in stepped
+			occursin("bias_ih", p["name"]) || continue
+			hh = only(q for q in case["stepped"] if q["name"] == replace(p["name"], "bias_ih" => "bias_hh"))
+			p["values"] = p["values"] .+ hh["values"]
+		end
+		@test isapprox(e.loss, case["loss"]; rtol = 1e-5) && difference(first.(torch_order(tuned.layers)), stepped) < 1e-4
+		@test isapprox([e.accuracy, e.mean_accuracy, e.mean_iu, e.freq_iu], case["metrics"]; rtol = 1e-5)
+		net = Dict("aux" => Dict("_start_separator" => 0, "_end_separator" => 1), "baselines" => Dict("default" => 2, "heading" => 4),
+			"regions" => Dict("text" => 3, "margin" => 5))
+		fits = map(case["fits"]) do f
+			try
+				Any[Seshat.fit_class_mapping(net, String.(f["lines"]), String.(f["regions"]), Symbol(f["resize"]))...]
+			catch e
+				e isa ArgumentError ? nothing : rethrow()
+			end
+		end
+		@test fits == [f["mapping"] === nothing ? nothing : Any[Dict(k => Dict{String, Int}(v) for (k, v) in f["mapping"]),
+			f["outputs"], Int.(f["removed"])] for f in case["fits"]]
+		polylines(ls) = [Seshat.interpolate_polyline([(Float64(p[1]), Float64(p[2])) for p in l]) for l in ls]
+		@test all(isapprox(collect(Seshat.detection_metrics(polylines(d["found"]), polylines(d["truth"]), 10.0)),
+			Float64.(d["metrics"]); atol = 1e-6) for d in case["detections"])
+		mktempdir() do dir
+			saved = load_segmenter(save_model(joinpath(dir, "tuned.safetensors"), tuned))
+			# an LSTM's bias, saved as PyTorch's two and read as their sum, within a rounding
+			@test all(isapprox(a, b; atol = 1e-6) for ((a, _), (b, _)) in zip(Seshat.weights(saved.layers), Seshat.weights(tuned.layers))) &&
+				saved.class_mapping == tuned.class_mapping
 		end
 	end
 

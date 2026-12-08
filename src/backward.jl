@@ -43,7 +43,9 @@ function layer_forward(layer::BidirectionalLSTM, x::Array{Float32, 4}, len::Int,
 		y, saved = lstm_forward(layer, permutedims(x, (2, 1, 3, 4)))
 		return permutedims(y, (2, 1, 3, 4)), len, (saved, size(x))
 	end
-	size(x, 2) == 1 || throw(ArgumentError("An LSTM along the width needs a height of 1 in training, not $(size(x, 2))."))
+	# a page (segmentation) is read whole; a line, of height 1, up to its own length
+	size(x, 2) == 1 || len >= size(x, 1) ||
+		throw(ArgumentError("An LSTM along the width needs a height of 1 in training, or the whole width, not $(size(x, 2))."))
 	# the line up to its own length, as in training_layer
 	y, saved = lstm_forward(layer, len < size(x, 1) ? x[1:len, :, :, :] : x)
 	y, len, (saved, size(x))

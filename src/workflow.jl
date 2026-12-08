@@ -377,7 +377,7 @@ function Base.show(io::IO, ::MIME"text/plain", f::FineTuning)
 	end
 end
 
-# The settings of the one-call fine_tune: Few Pages, as the Fine-Tune a Model panel's, or the base model's own, Kraken's
+# The settings of the one-call fine_tune: Few Pages, as the Fine-Tune a Recognition Model panel's, or the base model's own, Kraken's
 const FINE_TUNE_PRESETS = (:few_pages, :kraken)
 
 """
@@ -403,11 +403,62 @@ function show_changed_lines(compared, top::Integer; better::Bool)
 end
 
 """
-	fine_tune(source; model = :catmus_medieval, validation = 0.1, held_out = 0.1, seed = 1, preset = :few_pages,
-		resize = :union, folder, output = joinpath(folder, "fine-tuning"), top = 10, kwargs...) -> FineTuning
+	choose_lines(pages; validation, held_out = [], training = nothing) -> (training, validation, held_out)
+
+The transcribed lines of `pages` (paths of ALTO or PAGE files), those with a text and a boundary, chosen by hand for
+training, validation and testing, as [`draw_lines`](@ref) draws them at random: each set a list of pages, each standing
+for all its transcribed lines, and of lines, each line a pair of its page and its number on the page, or a text
+`"page:5"`, or `"page:5-9"` for lines 5 to 9. A page is named by its file, the file's name or its name without the
+extension. Without `training`, the transcribed lines in no other set train. A page or line that is not among the
+transcribed lines of `pages`, or a line in two sets, is an error. Gives each set as pairs of a page file and a line's
+number, which [`fine_tune`](@ref) takes in place of pages.
+
+```julia
+sets = choose_lines(pages; validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r:1-2"])
+```
+"""
+function choose_lines(pages::AbstractVector{<:AbstractString}; validation, held_out = (), training = nothing)
+	transcribed = transcribed_lines(pages)
+	known = Set(transcribed)
+	function page_file(name::AbstractString)
+		k = findfirst(p -> p == name || basename(p) == name || page_stem(p) == name, pages)
+		k === nothing ? nothing : pages[k]
+	end
+	function lines_of(entry)
+		if entry isa AbstractString
+			file = page_file(entry)
+			file === nothing || return [line for line in transcribed if line[1] == file]
+			m = match(r"^(?<page>.+):(?<first>\d+)(?:-(?<last>\d+))?$", entry)
+			m === nothing && throw(ArgumentError("$(entry) is not among the pages: $(join(page_stem.(pages), ", "))."))
+			numbers = parse(Int, m[:first]):parse(Int, something(m[:last], m[:first]))
+			return reduce(vcat, (lines_of((String(m[:page]), n)) for n in numbers); init = Tuple{String, Int}[])
+		end
+		entry isa Tuple{AbstractString, Integer} ||
+			throw(ArgumentError("A set lists pages and lines, not $(repr(entry))."))
+		file = page_file(entry[1])
+		file === nothing && throw(ArgumentError("$(entry[1]) is not among the pages: $(join(page_stem.(pages), ", "))."))
+		line = (file, Int(entry[2]))
+		line in known || throw(ArgumentError("Line $(line[2]) of $(page_stem(file)) is not a transcribed line, with a text and a boundary."))
+		[line]
+	end
+	chosen(set) = sort(unique(reduce(vcat, (lines_of(entry) for entry in set); init = Tuple{String, Int}[])))
+	validation, held_out = chosen(validation), chosen(held_out)
+	others = Set([validation; held_out])
+	training = training === nothing ? filter(line -> !(line in others), transcribed) : chosen(training)
+	shared = intersect(Set(training), others) ∪ intersect(Set(validation), Set(held_out))
+	isempty(shared) || throw(ArgumentError(string(length(shared), length(shared) == 1 ? " line is" : " lines are",
+		" in two sets, such as line ", first(shared)[2], " of ", page_stem(first(shared)[1]), ".")))
+	isempty(validation) && throw(ArgumentError("The sets need validation lines."))
+	isempty(training) && throw(ArgumentError("No line is left to train on."))
+	(training = training, validation = validation, held_out = held_out)
+end
+
+"""
+	fine_tune(source; model = :catmus_medieval, validation = 0.1, held_out = 0.1, seed = 1, sets = nothing,
+		preset = :few_pages, resize = :union, folder, output = joinpath(folder, "fine-tuning"), top = 10, kwargs...) -> FineTuning
 	fine_tune(name::Symbol; ...)
 
-Fine-tuning in one call, as the Fine-Tune a Model panel runs it: the recognition model `model` (a published model by its
+Fine-tuning in one call, as the Fine-Tune a Recognition Model panel runs it: the recognition model `model` (a published model by its
 name, or a model file) trained further on the transcribed lines of `source`, a folder of ALTO or PAGE files (or one
 such file), or of the example document `name` (`:leipzig_ms758`, downloaded into `folder` the first time with its
 ground truth), then tested against the model it started from.
@@ -417,7 +468,10 @@ ground truth), then tested against the model it started from.
   share `validation` that measures the accuracy after each epoch, a share `held_out` kept out of the training for the
   test, and the rest, to train on, the lines of all the pages drawn together; then cut for the model. The characters
   of the training texts the model has no label for are listed. The draw is written to `lines.json` in `output`: each
-  line's page, its number on the page and its set.
+  line's page, its number on the page and its set. With `sets`, the sets are chosen by hand in place of the draw: a
+  named tuple of `validation` and, optionally, `held_out` and `training`, each a list of pages and lines, as
+  [`choose_lines`](@ref) takes them; without `training`, the transcribed lines in no other set train, and without
+  `held_out`, none is held out.
 - Step 3: [`fine_tune`](@ref) on the training and validation lines, its progress written to `output`
   ([`training_progress`](@ref)) as it runs, and the model of the best epoch saved there as `model.safetensors`, which
   [`load_model`](@ref) and Kraken read. `preset = :few_pages` trains as the panel's Few Pages: 10 epochs in batches of
@@ -426,19 +480,23 @@ ground truth), then tested against the model it started from.
   other keywords (`epochs`, `batch_size`, `learning_rate`, `augment`, `normalisation`, `label`...) are `fine_tune`'s,
   and override the preset's.
 - Step 4: the base and fine-tuned models read the held-out lines, each at its own width: their character and word error
-  rates, the `top` lines read better and worse, and all written to `test.json` in `output`. A held-out line comes from
-  a page trained on, in the same hand and ink, so the test measures how well the model reads more of these pages,
-  not pages of another document. With `held_out = 0`, there is no test.
+  rates, the `top` lines read better and worse, and all written to `test.json` in `output`. A held-out line drawn at
+  random comes from a page trained on, in the same hand and ink, so the test measures how well the model reads more
+  of these pages; whole pages held out with `sets` measure how well it reads pages it was not trained on. Without
+  held-out lines, there is no test.
 
 ```julia
 result = fine_tune(:leipzig_ms758)
 result = fine_tune("~/pages/truth"; model = :ppocr_medium, epochs = 20, held_out = 0.2)
 tuned, report, test = result
+# pages chosen by hand: 230r validates, 230v and 231r are held out, the others train
+fine_tune(:leipzig_ms758; sets = (validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
 ```
 """
 function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, AbstractString} = :catmus_medieval,
 		folder::AbstractString = source isa Symbol ? string(source) : pages_folder(expanduser(source)),
-		validation::Real = 0.1, held_out::Real = 0.1, seed::Integer = 1, rng = Random.Xoshiro(seed), preset::Symbol = :few_pages,
+		validation::Real = 0.1, held_out::Real = 0.1, seed::Integer = 1, rng = Random.Xoshiro(seed), sets::Union{NamedTuple, Nothing} = nothing,
+		preset::Symbol = :few_pages,
 		resize::Symbol = :union, output::AbstractString = joinpath(folder, "fine-tuning"), top::Integer = 10, kwargs...)
 	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
 	if source isa Symbol
@@ -446,8 +504,10 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 		source = joinpath(folder, "ground_truth")
 	end
 	pages = page_files(expanduser(source); extensions = (".xml",))
-	# the draw first, from the transcriptions alone, so that a wrong share stops before the model is read
-	drawn = draw_lines(pages; validation, held_out, rng)
+	model_specification(model_file(model)).task == "segmentation" &&
+		throw(ArgumentError("$(model) is a layout model: fine-tune it with fine_tune_layout(source; model = $(repr(model)))."))
+	# the sets first, from the transcriptions alone, so that a wrong share or set stops before the model is read
+	drawn = sets === nothing ? draw_lines(pages; validation, held_out, rng) : choose_lines(pages; sets...)
 	base = run_step("Step 1: Base model") do
 		show_model_source(model, "recognition")
 		loaded = load_model(model isa Symbol ? model : model_file(model))
@@ -461,19 +521,20 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 			base_direction = get(kwargs, :base_direction, nothing))
 		# each set's lines, cut for the model; a line that cannot be cut is left out of its set
 		of_set(set) = (chosen = Set(set); filter(line -> (line.page, line.line) in chosen, all_lines))
-		sets = (training = of_set(drawn.training), validation = of_set(drawn.validation), held_out = of_set(drawn.held_out))
+		cut_sets = (training = of_set(drawn.training), validation = of_set(drawn.validation), held_out = of_set(drawn.held_out))
 		n = sum(length, drawn)
-		println(length(pages), length(pages) == 1 ? " page, " : " pages, ", n, " transcribed lines: ", length(sets.training),
-			" to train on, ", length(sets.validation), " to validate on, ", length(sets.held_out), " held out, drawn at random")
-		cut = sum(length, sets)
+		println(length(pages), length(pages) == 1 ? " page, " : " pages, ", n, " transcribed lines: ", length(cut_sets.training),
+			" to train on, ", length(cut_sets.validation), " to validate on, ", length(cut_sets.held_out), " held out, ",
+			sets === nothing ? "drawn at random" : "as chosen")
+		cut = sum(length, cut_sets)
 		cut < n && println(n - cut, n - cut == 1 ? " line" : " lines", " could not be cut out, and are left out")
-		unlabelled = sort(unique(string(c) for line in sets.training for c in line.text if !can_encode(base, string(c))))
+		unlabelled = sort(unique(string(c) for line in cut_sets.training for c in line.text if !can_encode(base, string(c))))
 		isempty(unlabelled) || println(length(unlabelled), length(unlabelled) == 1 ? " character" : " characters",
 			" the model has no label for: ", join(unlabelled, " "))
 		mkpath(output)
 		draw = [Dict("page" => basename(page), "line" => line, "set" => string(set)) for set in keys(drawn) for (page, line) in drawn[set]]
-		write(joinpath(output, "lines.json"), JSON.json(Dict("seed" => seed, "lines" => draw)))
-		sets
+		write(joinpath(output, "lines.json"), JSON.json(Dict("seed" => sets === nothing ? seed : nothing, "lines" => draw)))
+		cut_sets
 	end
 	tuned, report = run_step("Step 3: Training") do
 		settings = preset === :few_pages ? Dict{Symbol, Any}(:epochs => 10, :batch_size => 8,
@@ -509,4 +570,274 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 		(rates = rates, lines = compared)
 	end
 	FineTuning(tuned, base, report, lines, test, abspath(output))
+end
+
+"""
+	LayoutFineTuning
+
+What the one-call [`fine_tune_layout`](@ref) gives: `model`, the fine-tuned layout model, and `base`, the model it
+started from; `report`, the report of its training, as `fine_tune(model, pages)` gives it for a layout model; `pages`,
+the page files of `training`, `validation` and `held_out`; `test`, the base and fine-tuned models on the held-out pages
+(`metrics`, Kraken's validation metrics of each; `rates`, the character and word error rates of the text read on the
+lines each finds, or `nothing` when no held-out page is wholly transcribed; `pages`, each held-out page with both;
+and `lines`, how many of the transcribed lines each finds), or `nothing` without held-out pages; and `folder`, where
+its files are written. It prints as a short summary, and can be taken apart as `tuned, report, test = fine_tune_layout(...)`.
+"""
+struct LayoutFineTuning
+	model::BaselineSegmenter
+	base::BaselineSegmenter
+	report::NamedTuple
+	pages::NamedTuple
+	test::Union{NamedTuple, Nothing}
+	folder::String
+end
+
+Base.iterate(f::LayoutFineTuning, state::Int = 1) = state > 3 ? nothing : ((f.model, f.report, f.test)[state], state + 1)
+
+function Base.show(io::IO, f::LayoutFineTuning)
+	print(io, "LayoutFineTuning(", length(f.pages.training), " training, ", length(f.pages.validation), " validation, ",
+		length(f.pages.held_out), " held-out pages)")
+end
+
+function Base.show(io::IO, ::MIME"text/plain", f::LayoutFineTuning)
+	print(io, "LayoutFineTuning: ", length(f.pages.training), " training, ", length(f.pages.validation), " validation and ",
+		length(f.pages.held_out), " held-out pages; best epoch ", f.report.best, " of ", length(f.report.epochs),
+		"; written to ", f.folder)
+	f.test === nothing && return
+	for (name, m) in (("Base model", f.test.metrics.base), ("Fine-tuned model", f.test.metrics.tuned))
+		print(io, "\n  ", name, " on the held-out pages: mean IU ", round(m.mean_iu; digits = 3), ", baseline F1 ", round(m.f1; digits = 3))
+	end
+	f.test.rates === nothing && return
+	percent(rate) = rate === nothing ? "-" : string(round(100rate; digits = 1), "%")
+	for (name, rate) in (("Base model", f.test.rates.base), ("Fine-tuned model", f.test.rates.tuned))
+		print(io, "\n  ", name, ", then ", f.test.recognition, ": CER ", percent(rate.cer), ", WER ", percent(rate.wer))
+	end
+end
+
+"""
+	choose_pages(pages; validation = 1, held_out = 2, rng = Random.Xoshiro(1), sets = nothing) -> (training, validation, held_out)
+
+The page files `pages` split for fine-tuning a layout model: `validation` pages drawn at random by `rng` to measure the
+model after each epoch, `held_out` pages kept out for the test, and the rest to train on; or, with `sets`, as chosen
+by hand, a named tuple of `validation` and, optionally, `held_out` and `training`, each a list of pages, named by their
+file, the file's name or its name without the extension (without `training`, the pages in no other set train). A page
+in two sets, or not among `pages`, is an error.
+
+```julia
+choose_pages(pages; sets = (validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
+```
+"""
+function choose_pages(pages::AbstractVector{<:AbstractString}; validation::Integer = 1, held_out::Integer = 2,
+		rng = Random.Xoshiro(1), sets::Union{NamedTuple, Nothing} = nothing)
+	pages = String.(collect(pages))
+	if sets === nothing
+		validation >= 1 && held_out >= 0 || throw(ArgumentError("validation is 1 or more pages, and held_out 0 or more."))
+		validation + held_out < length(pages) || throw(ArgumentError("$(validation) validation and $(held_out) held-out " *
+			"pages leave none of the $(length(pages)) pages to train on."))
+		order = pages[Random.randperm(rng, length(pages))]
+		return (training = sort(order[validation + held_out + 1:end]), validation = sort(order[1:validation]),
+			held_out = sort(order[validation + 1:validation + held_out]))
+	end
+	function file_of(name)
+		k = findfirst(p -> p == name || basename(p) == name || page_stem(p) == name, pages)
+		k === nothing && throw(ArgumentError("$(name) is not among the pages: $(join(page_stem.(pages), ", "))."))
+		pages[k]
+	end
+	chosen(set) = sort(unique(String[file_of(name) for name in set]))
+	haskey(sets, :validation) || throw(ArgumentError("The sets need validation pages."))
+	valid, held = chosen(sets.validation), chosen(get(sets, :held_out, String[]))
+	train = haskey(sets, :training) ? chosen(sets.training) : filter(p -> !(p in valid) && !(p in held), pages)
+	shared = intersect(Set(train), Set([valid; held])) ∪ intersect(Set(valid), Set(held))
+	isempty(shared) || throw(ArgumentError("$(page_stem(first(shared))) is in two sets."))
+	isempty(valid) && throw(ArgumentError("The sets need validation pages."))
+	isempty(train) && throw(ArgumentError("No page is left to train on."))
+	(training = train, validation = valid, held_out = held)
+end
+
+"""
+	model_merge(model, layouts) -> Dict{String, Any}
+
+The kinds of lines and regions of `layouts` put in the classes of `model`, as `fine_tune_layout`'s `merge = :model`
+puts them: every kind of line in the model's kind of line when it has one only, and every kind of region likewise; a
+model of several kinds of each keeps the kinds of the pages as they are.
+"""
+function model_merge(model::BaselineSegmenter, layouts)
+	merge = Dict{String, Any}()
+	for (section, kinds) in (("baselines", unique(l.kind for layout in layouts for l in layout.lines)),
+			("regions", unique(r.kind for layout in layouts for r in layout.regions)))
+		classes = model.class_mapping[section]
+		length(classes) == 1 || continue
+		foreach(kind -> merge[kind] = only(keys(classes)), kinds)
+	end
+	merge
+end
+
+"""
+	fine_tune_layout(source; model = :default_segmentation, validation = 1, held_out = 2, seed = 1, sets = nothing,
+		preset = :few_pages, epochs, lag, merge = :model, resize = :union, recognition = :catmus_medieval, folder,
+		output = joinpath(folder, "layout-fine-tuning"), kwargs...) -> LayoutFineTuning
+	fine_tune_layout(name::Symbol; ...)
+
+Fine-tuning a layout model in one call, as the Fine-Tune a Layout Model panel runs it: the layout model `model` (a
+published model by its name, as `:default_segmentation`, BLLA, or a model file) trained further on the lines and
+regions of the pages of `source`, a folder of ALTO or PAGE files with their images, or of the example document `name`
+(`:leipzig_ms758`, downloaded into `folder` the first time with its ground truth), then tested against the model it
+started from.
+
+- Step 1: the base model, read, with its classes.
+- Step 2: the pages, split by [`choose_pages`](@ref): `validation` pages drawn at random with `seed` (or `rng`) to
+  measure the model after each epoch, `held_out` pages kept out for the test, and the rest to train on; or as chosen
+  by hand with `sets`. The kinds of lines and regions of the pages are put in the model's classes: with `merge =
+  :model`, every kind of line in the model's kind of line when it has one only, as BLLA has, and every kind of region
+  likewise; or `merge`, a `Dict` of `kind => class` (a kind put in `nothing` left out). With `resize = :union`, a kind
+  the model has no class for gets an output of its own. The split is written to `pages.json` in `output`.
+- Step 3: [`fine_tune`](@ref) of the layout model on the training pages, validated on the validation pages, its
+  progress written to `output` ([`training_progress`](@ref)) as it runs, and the model of the best epoch, by the mean
+  IU, saved there as `model.safetensors`, which [`load_segmenter`](@ref) and Kraken read. `preset = :few_pages` trains
+  for at most `epochs = 12` epochs, stopping once the mean IU has not improved for `lag = 5` epochs; `:kraken` for
+  Kraken's fixed 50 epochs, with no early stop. `epochs` and `lag` override the preset's, and the other keywords
+  (`learning_rate`, `schedule`, `line_width`, `label`...) are `fine_tune`'s.
+- Step 4: the base and fine-tuned models on the held-out pages: Kraken's validation metrics of each (pixel accuracy,
+  mean IU, baseline precision, recall and F1); then the lines each finds, read by the recognition model `recognition`,
+  against the transcription, page by page, the character and word error rates of each, a page whose transcription
+  leaves lines empty left out; and how many of the transcribed lines each finds. All are written to `test.json` in
+  `output`. Without held-out pages, there is no test.
+
+```julia
+result = fine_tune_layout(:leipzig_ms758)
+result = fine_tune_layout("~/pages/truth"; epochs = 20, lag = 8, held_out = 3)
+tuned, report, test = result
+fine_tune_layout(:leipzig_ms758; sets = (validation = ["UBL_Ms758_229v"], held_out = ["UBL_Ms758_230r", "UBL_Ms758_230v"]))
+```
+"""
+function fine_tune_layout(source::Union{AbstractString, Symbol}; model::Union{Symbol, AbstractString} = :default_segmentation,
+		folder::AbstractString = source isa Symbol ? string(source) : pages_folder(expanduser(source)),
+		validation::Integer = 1, held_out::Integer = 2, seed::Integer = 1, rng = Random.Xoshiro(seed),
+		sets::Union{NamedTuple, Nothing} = nothing, preset::Symbol = :few_pages, merge = :model, resize::Symbol = :union,
+		recognition::Union{Symbol, AbstractString} = :catmus_medieval, output::AbstractString = joinpath(folder, "layout-fine-tuning"),
+		kwargs...)
+	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
+	merge === :model || merge isa AbstractDict || throw(ArgumentError("merge is :model or a Dict of kind => class, not $(repr(merge))."))
+	if source isa Symbol
+		example_document(source, folder)
+		source = joinpath(folder, "ground_truth")
+	end
+	files = page_files(expanduser(source); extensions = (".xml",))
+	# the sets first, from the files alone, so that a wrong set stops before the model is read
+	split = choose_pages(files; validation, held_out, rng, sets)
+	base = run_step("Step 1: Base model") do
+		show_model_source(model, "segmentation")
+		file = model_file(model)
+		loaded = load_segmenter(file)
+		base_label = model_record(loaded; source = file)["label"]
+		println("Classes: lines ", join(sort(collect(keys(loaded.class_mapping["baselines"]))), ", "), "; regions ",
+			join(sort(collect(keys(loaded.class_mapping["regions"]))), ", "))
+		(model = loaded, label = base_label)
+	end
+	base, base_label = base.model, base.label
+	merged = run_step("Step 2: Training pages") do
+		layouts = read_layout.(files)
+		line_kinds = unique(String[l.kind for layout in layouts for l in layout.lines])
+		region_kinds = unique(String[r.kind for layout in layouts for r in layout.regions])
+		println(length(files), length(files) == 1 ? " page: " : " pages: ", length(split.training), " to train on, ",
+			length(split.validation), " to validate on, ", length(split.held_out), " held out, ",
+			sets === nothing ? "drawn at random" : "as chosen")
+		println("Kinds of line: ", join(line_kinds, ", "), "; kinds of region: ", join(region_kinds, ", "))
+		chosen = merge === :model ? model_merge(base, layouts) : Dict{String, Any}(merge)
+		renamed = [k => v for (k, v) in sort(collect(chosen); by = first) if k != v]
+		isempty(renamed) || println("Merged into the model's classes: ", join(["$(k) → $(something(v, "left out"))" for (k, v) in renamed], ", "))
+		mkpath(output)
+		write(joinpath(output, "pages.json"), JSON.json(Dict("seed" => sets === nothing ? seed : nothing,
+			"pages" => [Dict("page" => basename(p), "set" => string(set)) for set in keys(split) for p in split[set]],
+			"merge" => chosen)))
+		chosen
+	end
+	tuned, report = run_step("Step 3: Training") do
+		settings = preset === :few_pages ? Dict{Symbol, Any}(:epochs => 12, :lag => 5) : Dict{Symbol, Any}(:epochs => 50, :lag => nothing)
+		# the keywords given override the preset's
+		Base.merge!(settings, Dict{Symbol, Any}(kwargs))
+		progress = training_progress(output)
+		result = try
+			fine_tune(base, split.training; validation = split.validation, merge = merged, resize, rng, on_epoch = progress,
+				base_label, settings...)
+		catch error
+			progress(nothing, nothing; state = "failed", message = sprint(showerror, error))
+			rethrow()
+		end
+		progress(result[2], nothing; state = "finished")
+		file = joinpath(output, "model.safetensors")
+		save_model(file, result[1])
+		println("Saved to ", file)
+		result
+	end
+	test = isempty(split.held_out) ? nothing : run_step("Step 4: Test on the held-out pages") do
+		compare_layout_models(base, tuned, split.held_out; merge = merged, recognition, output, line_width = get(kwargs, :line_width, 8))
+	end
+	LayoutFineTuning(tuned, base, report, split, test, abspath(output))
+end
+
+"""
+	compare_layout_models(base, tuned, files; merge = Dict(), recognition = :catmus_medieval, output = ".",
+		names = ("Base model", "Fine-tuned model"), line_width = 8) -> (metrics, rates, pages, lines, recognition)
+
+Two layout models, `base` and `tuned`, compared on the pages of the ALTO or PAGE files `files`, as
+[`fine_tune_layout`](@ref)'s Step 4 compares them: Kraken's validation metrics of each on the lines and regions of the
+pages, their kinds put in the models' classes by `merge` ([`segmentation_metrics`](@ref)); then the lines each finds,
+read by the recognition model `recognition`, against the transcription, page by page, a page whose transcription
+leaves lines empty left out, the error rates of each written to `test.systems.json` in `output`
+([`compare_systems`](@ref)), each model under its name in `names`; and how many of the transcribed lines each finds
+([`line_scores`](@ref)). All is printed, and written to `test.json` in `output`.
+"""
+function compare_layout_models(base::BaselineSegmenter, tuned::BaselineSegmenter, files::AbstractVector{<:AbstractString};
+		merge::AbstractDict = Dict{String, Any}(), recognition::Union{Symbol, AbstractString} = :catmus_medieval,
+		output::AbstractString = ".", names = ("Base model", "Fine-tuned model"), line_width::Int = 8)
+	files = String.(collect(files))
+	renamed(kind) = haskey(merge, kind) ? merge[kind] : kind
+	layouts = map(read_layout.(files)) do layout
+		PageLayout(layout.image, [(baseline = l.baseline, kind = String(renamed(l.kind))) for l in layout.lines if renamed(l.kind) !== nothing],
+			[Region(r.id, String(renamed(r.kind)), r.boundary) for r in layout.regions if renamed(r.kind) !== nothing])
+	end
+	metrics = (base = segmentation_metrics(base, segmentation_pages(base, files, layouts, base.class_mapping, line_width)),
+		tuned = segmentation_metrics(tuned, segmentation_pages(tuned, files, layouts, tuned.class_mapping, line_width)))
+	println(length(files), length(files) == 1 ? " held-out page" : " held-out pages")
+	for (name, m) in (("Base model:      ", metrics.base), ("Fine-tuned model:", metrics.tuned))
+		println("  ", name, " mean IU ", round(m.mean_iu; digits = 4), ", pixel accuracy ", round(m.accuracy; digits = 4),
+			", baseline precision ", round(m.precision; digits = 4), ", recall ", round(m.recall; digits = 4), ", F1 ", round(m.f1; digits = 4))
+	end
+	# the lines each model finds, read by the recognition model, against the transcription of each page
+	truth_pages = read_page.(files)
+	truth = Dict(page_stem(page.image) => [line.text for line in page.lines] for page in truth_pages)
+	images = [layout.image for layout in layouts]
+	show_model_source(recognition, "recognition")
+	recogniser = load_model(model_file(recognition))
+	found = Dict{Symbol, Any}()
+	for (name, segmenter) in ((:base, base), (:tuned, tuned))
+		println(name === :base ? "The base model's lines:" : "The fine-tuned model's lines:")
+		segmentations = segment_pages(segmenter, images)
+		pages = found_pages(images, segmentations)
+		predictions = recognise_pages(recogniser, pages)
+		compared, left_out = compare_pages(pages, predictions, truth)
+		found[name] = (compared = compared, left_out = left_out, scores = line_scores(segmentations, truth_pages))
+	end
+	show_left_out(found[:base].left_out)
+	pages = [(page = name, base = error_rates(read, text), tuned = error_rates(found[:tuned].compared[k][2], text))
+		for (k, (name, read, text)) in enumerate(found[:base].compared)]
+	rates = isempty(pages) ? nothing : (base = error_rates(reduce(vcat, [c[2] for c in found[:base].compared]), reduce(vcat, [c[3] for c in found[:base].compared])),
+		tuned = error_rates(reduce(vcat, [c[2] for c in found[:tuned].compared]), reduce(vcat, [c[3] for c in found[:tuned].compared])))
+	recognition_name = recognition isa Symbol ? String(recognition) : basename(recognition)
+	if rates !== nothing
+		println("The lines found by each model, read by ", recognition_name, ":")
+		readings(name) = Dict(page_stem(page) => read for (page, read, _) in found[name].compared)
+		compare_systems(joinpath(output, "test.systems.json"), [names[1] => readings(:base), names[2] => readings(:tuned)],
+			Dict(page_stem(page) => text for (page, _, text) in found[:base].compared))
+	end
+	lines = (base = found[:base].scores, tuned = found[:tuned].scores)
+	println("Lines of the transcription found, ", lowercase(names[1]), ":")
+	show_line_scores(lines.base)
+	println(names[2], ":")
+	show_line_scores(lines.tuned)
+	write(joinpath(output, "test.json"), JSON.json(Dict("metrics" => metrics, "rates" => rates, "recognition" => recognition_name,
+		"pages" => [Dict("page" => p.page, "base" => p.base, "tuned" => p.tuned) for p in pages],
+		"left_out" => [Dict("page" => name, "transcribed" => t, "lines" => n) for (name, t, n) in found[:base].left_out])))
+	(metrics = metrics, rates = rates, pages = pages, lines = lines, recognition = recognition_name)
 end
