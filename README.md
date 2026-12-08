@@ -10,7 +10,7 @@ Reading historical manuscripts and printed books in Julia, without Python:
   for printed books, PP-OCRv6 [Medium] for both, or, with `Tesseract_jll`, Tesseract's tessdata_best.
 - **Ground truth:** it cuts a transcription without line breaks into a page's lines.
 - **Evaluation:** it measures the text read against a ground truth, by character and word error rates, beside other
-  systems, such as Kraken 7.2.
+  systems.
 - **Fine-tuning:** it trains a recognition model further on transcribed pages.
 
 It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text the models give when Kraken runs them.
@@ -39,6 +39,8 @@ end
 
 tuned, report = fine_tune(model, ["folio_12r.gt.xml", "folio_1v.xml"]; validation = ["folio_2r.xml"])
 save_model("my_model.mlmodel", tuned)
+
+result = fine_tune("ground_truth")  # one call
 ```
 
 ## Documentation

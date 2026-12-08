@@ -339,3 +339,174 @@ function transcribe(source::Union{AbstractString, Symbol}; benchmark::Union{Abst
 	rates = doc.truth === nothing ? nothing : evaluate(doc, texts)
 	Transcription(doc, lines, texts, rates)
 end
+
+"""
+	FineTuning
+
+What the one-call [`fine_tune`](@ref) gives: `model`, the fine-tuned model, and `base`, the model it started from;
+`report`, the report of its training, as `fine_tune(model, pages)` gives it; `lines`, the transcribed lines drawn at
+random for `training`, `validation` and `held_out`; `test`, the base and fine-tuned models on the held-out lines
+(`rates`, the character and word error rates of each, and `lines`, each line with its text, both readings and their
+character errors), or `nothing` without held-out lines; and `folder`, where its files are written. It prints as a short
+summary, and can be taken apart as `tuned, report, test = fine_tune(...)`.
+"""
+struct FineTuning
+	model::AbstractRecogniser
+	base::AbstractRecogniser
+	report::NamedTuple
+	lines::NamedTuple
+	test::Union{NamedTuple, Nothing}
+	folder::String
+end
+
+Base.iterate(f::FineTuning, state::Int = 1) = state > 3 ? nothing : ((f.model, f.report, f.test)[state], state + 1)
+
+function Base.show(io::IO, f::FineTuning)
+	print(io, "FineTuning(", length(f.lines.training), " training, ", length(f.lines.validation), " validation, ",
+		length(f.lines.held_out), " held-out lines)")
+end
+
+function Base.show(io::IO, ::MIME"text/plain", f::FineTuning)
+	print(io, "FineTuning: ", length(f.lines.training), " training, ", length(f.lines.validation), " validation and ",
+		length(f.lines.held_out), " held-out lines; best epoch ", f.report.best, " of ", length(f.report.epochs),
+		"; written to ", f.folder)
+	f.test === nothing && return
+	percent(rate) = string(round(100rate; digits = 1), "%")
+	for (name, rate) in (("Base model", f.test.rates.base), ("Fine-tuned model", f.test.rates.tuned))
+		print(io, "\n  ", name, " on the held-out lines: CER ", percent(rate.cer), ", WER ", percent(rate.wer))
+	end
+end
+
+# The settings of the one-call fine_tune: Few Pages, as the Fine-Tune a Model panel's, or the base model's own, Kraken's
+const FINE_TUNE_PRESETS = (:few_pages, :kraken)
+
+"""
+The character and word error rates of the texts `read` on `lines`: the edit distances from the lines' texts, summed,
+over their characters, and the same of their words.
+"""
+line_rates(read::Vector{String}, lines::Vector{TrainingLine}) =
+	(cer = sum(edit_distance(r, line.text) for (r, line) in zip(read, lines)) / sum(length(line.text) for line in lines),
+		wer = sum(edit_distance(split(r), split(line.text)) for (r, line) in zip(read, lines)) / sum(length(split(line.text)) for line in lines))
+
+"""Prints the `top` held-out lines `compared` whose character errors changed most, `better` or worse."""
+function show_changed_lines(compared, top::Integer; better::Bool)
+	changed = filter(line -> better ? line.tuned_errors < line.base_errors : line.tuned_errors > line.base_errors, compared)
+	sort!(changed; by = line -> abs(line.tuned_errors - line.base_errors), rev = true)
+	println(length(changed), length(changed) == 1 ? " line" : " lines", better ? " read better" : " read worse", isempty(changed) ? "." :
+		length(changed) > top ? ", the $(top) that changed most:" : ":")
+	for line in Iterators.take(changed, top)
+		println("  ", line.page, ", line ", line.line, ": ", line.base_errors, " → ", line.tuned_errors, " errors")
+		println("    text:       ", line.text)
+		println("    base:       ", line.base)
+		println("    fine-tuned: ", line.tuned)
+	end
+end
+
+"""
+	fine_tune(source; model = :catmus_medieval, validation = 0.1, held_out = 0.1, seed = 1, preset = :few_pages,
+		resize = :union, folder, output = joinpath(folder, "fine-tuning"), top = 10, kwargs...) -> FineTuning
+	fine_tune(name::Symbol; ...)
+
+Fine-tuning in one call, as the Fine-Tune a Model panel runs it: the recognition model `model` (a published model by its
+name, or a model file) trained further on the transcribed lines of `source`, a folder of ALTO or PAGE files (or one
+such file), or of the example document `name` (`:leipzig_ms758`, downloaded into `folder` the first time with its
+ground truth), then tested against the model it started from.
+
+- Step 1: the base model, read.
+- Step 2: the transcribed lines of the pages, drawn at random by [`draw_lines`](@ref) with `seed` (or `rng`) into a
+  share `validation` that measures the accuracy after each epoch, a share `held_out` kept out of the training for the
+  test, and the rest, to train on, the lines of all the pages drawn together; then cut for the model. The characters
+  of the training texts the model has no label for are listed. The draw is written to `lines.json` in `output`: each
+  line's page, its number on the page and its set.
+- Step 3: [`fine_tune`](@ref) on the training and validation lines, its progress written to `output`
+  ([`training_progress`](@ref)) as it runs, and the model of the best epoch saved there as `model.safetensors`, which
+  [`load_model`](@ref) and Kraken read. `preset = :few_pages` trains as the panel's Few Pages: 10 epochs in batches of
+  8 lines, the learning rate rising over the first epoch and falling along a cosine; `:kraken` with the base model's own
+  settings, Kraken's (see `fine_tune`). `resize = :union` adds a label for each character the model has none for; the
+  other keywords (`epochs`, `batch_size`, `learning_rate`, `augment`, `normalisation`, `label`...) are `fine_tune`'s,
+  and override the preset's.
+- Step 4: the base and fine-tuned models read the held-out lines, each at its own width: their character and word error
+  rates, the `top` lines read better and worse, and all written to `test.json` in `output`. A held-out line comes from
+  a page trained on, in the same hand and ink, so the test measures how well the model reads more of these pages,
+  not pages of another document. With `held_out = 0`, there is no test.
+
+```julia
+result = fine_tune(:leipzig_ms758)
+result = fine_tune("~/pages/truth"; model = :ppocr_medium, epochs = 20, held_out = 0.2)
+tuned, report, test = result
+```
+"""
+function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, AbstractString} = :catmus_medieval,
+		folder::AbstractString = source isa Symbol ? string(source) : pages_folder(expanduser(source)),
+		validation::Real = 0.1, held_out::Real = 0.1, seed::Integer = 1, rng = Random.Xoshiro(seed), preset::Symbol = :few_pages,
+		resize::Symbol = :union, output::AbstractString = joinpath(folder, "fine-tuning"), top::Integer = 10, kwargs...)
+	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
+	if source isa Symbol
+		example_document(source, folder)
+		source = joinpath(folder, "ground_truth")
+	end
+	pages = page_files(expanduser(source); extensions = (".xml",))
+	# the draw first, from the transcriptions alone, so that a wrong share stops before the model is read
+	drawn = draw_lines(pages; validation, held_out, rng)
+	base = run_step("Step 1: Base model") do
+		show_model_source(model, "recognition")
+		loaded = load_model(model isa Symbol ? model : model_file(model))
+		println(length(labels(loaded)), " labels")
+		loaded
+	end
+	lines = run_step("Step 2: Training lines") do
+		normalisation = get(kwargs, :normalization, get(kwargs, :normalisation, default_normalisation(base)))
+		form = normalisation === nothing ? nothing : Symbol(normalisation)
+		all_lines, _ = training_lines(base, pages, form; reorder = get(kwargs, :reorder, true),
+			base_direction = get(kwargs, :base_direction, nothing))
+		# each set's lines, cut for the model; a line that cannot be cut is left out of its set
+		of_set(set) = (chosen = Set(set); filter(line -> (line.page, line.line) in chosen, all_lines))
+		sets = (training = of_set(drawn.training), validation = of_set(drawn.validation), held_out = of_set(drawn.held_out))
+		n = sum(length, drawn)
+		println(length(pages), length(pages) == 1 ? " page, " : " pages, ", n, " transcribed lines: ", length(sets.training),
+			" to train on, ", length(sets.validation), " to validate on, ", length(sets.held_out), " held out, drawn at random")
+		cut = sum(length, sets)
+		cut < n && println(n - cut, n - cut == 1 ? " line" : " lines", " could not be cut out, and are left out")
+		unlabelled = sort(unique(string(c) for line in sets.training for c in line.text if !can_encode(base, string(c))))
+		isempty(unlabelled) || println(length(unlabelled), length(unlabelled) == 1 ? " character" : " characters",
+			" the model has no label for: ", join(unlabelled, " "))
+		mkpath(output)
+		draw = [Dict("page" => basename(page), "line" => line, "set" => string(set)) for set in keys(drawn) for (page, line) in drawn[set]]
+		write(joinpath(output, "lines.json"), JSON.json(Dict("seed" => seed, "lines" => draw)))
+		sets
+	end
+	tuned, report = run_step("Step 3: Training") do
+		settings = preset === :few_pages ? Dict{Symbol, Any}(:epochs => 10, :batch_size => 8,
+			:warmup => cld(length(lines.training), get(kwargs, :batch_size, 8)), :schedule => :cosine) : Dict{Symbol, Any}()
+		# the keywords given override the preset's
+		merge!(settings, Dict{Symbol, Any}(kwargs))
+		progress = training_progress(output)
+		result = try
+			fine_tune(base, lines.training; validation = lines.validation, rng, resize, on_epoch = progress, settings...)
+		catch error
+			progress(nothing, nothing; state = "failed", message = sprint(showerror, error))
+			rethrow()
+		end
+		progress(result[2], nothing; state = "finished")
+		file = joinpath(output, "model.safetensors")
+		save_model(file, result[1])
+		println("Saved to ", file)
+		result
+	end
+	test = isempty(lines.held_out) ? nothing : run_step("Step 4: Test on the held-out lines") do
+		base_read, tuned_read = read_lines(base, lines.held_out, 1), read_lines(tuned, lines.held_out, 1)
+		rates = (base = line_rates(base_read, lines.held_out), tuned = line_rates(tuned_read, lines.held_out))
+		compared = [(page = basename(line.page), line = line.line, text = line.text, base = b, tuned = t,
+			base_errors = edit_distance(b, line.text), tuned_errors = edit_distance(t, line.text))
+			for (line, b, t) in zip(lines.held_out, base_read, tuned_read)]
+		percent(rate) = string(round(100rate; digits = 1), "%")
+		println(length(lines.held_out), " held-out lines")
+		println("  Base model:       CER ", percent(rates.base.cer), ", WER ", percent(rates.base.wer))
+		println("  Fine-tuned model: CER ", percent(rates.tuned.cer), ", WER ", percent(rates.tuned.wer))
+		show_changed_lines(compared, top; better = true)
+		show_changed_lines(compared, top; better = false)
+		write(joinpath(output, "test.json"), JSON.json(Dict("rates" => rates, "lines" => compared)))
+		(rates = rates, lines = compared)
+	end
+	FineTuning(tuned, base, report, lines, test, abspath(output))
+end

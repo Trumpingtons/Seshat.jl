@@ -11,12 +11,17 @@
 	TrainingLine
 
 A line to train or validate on: its image, cut and prepared as the model reads it (`line_image`; for a model in Kraken's format,
-in grey, scaled to the model's height and padded, width × height), and its text as Kraken's training data has it.
+in grey, scaled to the model's height and padded, width × height), its text as Kraken's training data has it, the page
+file it comes from (`""` when none) and its number among the lines of that page.
 """
 struct TrainingLine
 	image::AbstractArray
 	text::String
+	page::String
+	line::Int
 end
+
+TrainingLine(image::AbstractArray, text::AbstractString) = TrainingLine(image, text, "", 0)
 
 """
 The text of a line as Kraken's training data has it: in the Unicode normalisation `form` (`:NFD`, `:NFC`, `:NFKD`,
@@ -34,17 +39,32 @@ end
 """
 	missing_characters(model, pages; normalisation) -> Vector{String}
 
-The characters of the transcriptions of `pages` (ALTO or PAGE files) that `model` has no label for, each once, in
+The characters of the transcriptions of `pages` (ALTO or PAGE files, or the (page, line) pairs of [`draw_lines`](@ref)) that `model` has no label for, each once, in
 sorted order, as [`fine_tune`](@ref) finds them: the texts in the model's Unicode form (`normalisation`, or
 `normalization`, as `fine_tune` takes it). `fine_tune` stops on them unless `resize` is `:union` or `:new`. Only the
 transcriptions are read, not the images.
 """
 function missing_characters(model::AbstractRecogniser, pages::AbstractVector{<:AbstractString};
 		normalisation = default_normalisation(model), normalization = normalisation)
+	texts = (line.text for path in pages for line in read_page(path).lines)
+	missing_characters(model, texts, normalization)
+end
+
+function missing_characters(model::AbstractRecogniser, lines::AbstractVector{<:Tuple{AbstractString, Integer}};
+		normalisation = default_normalisation(model), normalization = normalisation)
+	numbers = Dict{String, Vector{Int}}()
+	for (page, number) in lines
+		push!(get!(numbers, String(page), Int[]), number)
+	end
+	texts = (read_page(page).lines[n].text for (page, chosen) in numbers for n in chosen)
+	missing_characters(model, texts, normalization)
+end
+
+function missing_characters(model::AbstractRecogniser, texts, normalization)
 	form = normalization === nothing ? nothing : Symbol(normalization)
 	codes = Set(labels(model))
 	found = Set{String}()
-	for path in pages, line in read_page(path).lines, c in training_text(line.text, form; reorder = false)
+	for text in texts, c in training_text(text, form; reorder = false)
 		string(c) in codes || push!(found, string(c))
 	end
 	sort!(collect(found))
@@ -53,7 +73,7 @@ end
 """
 The lines of the ALTO or PAGE files `paths` that Kraken trains on, cut and scaled for `model`, and the number of lines
 left out: those without text (after normalisation) or without a boundary, and those that cannot be cut. The texts are
-put in display order with `reorder` (see `training_text`).
+put in display order with `reorder` (see `training_text`). Each line keeps its page file and its number on the page.
 """
 function training_lines(model::AbstractRecogniser, paths::AbstractVector{<:AbstractString}, form; reorder::Bool = true,
 		base_direction::Union{Nothing, Symbol} = nothing)
@@ -63,7 +83,7 @@ function training_lines(model::AbstractRecogniser, paths::AbstractVector{<:Abstr
 		page = read_page(paths[k])
 		image = read_image(page.image)
 		lines = TrainingLine[]
-		for line in page.lines
+		for (number, line) in enumerate(page.lines)
 			text = training_text(line.text, form; reorder, base_direction)
 			if isempty(text) || line.boundary === nothing
 				skipped[k] += 1
@@ -79,11 +99,55 @@ function training_lines(model::AbstractRecogniser, paths::AbstractVector{<:Abstr
 				skipped[k] += 1
 				continue
 			end
-			push!(lines, TrainingLine(scaled, text))
+			push!(lines, TrainingLine(scaled, text, String(paths[k]), number))
 		end
 		pages[k] = lines
 	end
 	reduce(vcat, pages; init = TrainingLine[]), sum(skipped; init = 0)
+end
+
+"""
+The lines of `set` for [`fine_tune`](@ref) and the number left out: those of page files (`training_lines`), or the lines
+themselves, as they are, none left out.
+"""
+training_set(model::AbstractRecogniser, set::AbstractVector{<:AbstractString}, form; kwargs...) = training_lines(model, set, form; kwargs...)
+training_set(model::AbstractRecogniser, set::AbstractVector{TrainingLine}, form; kwargs...) = (collect(set), 0)
+function training_set(model::AbstractRecogniser, set::AbstractVector{<:Tuple{AbstractString, Integer}}, form; kwargs...)
+	chosen = Set((String(page), Int(line)) for (page, line) in set)
+	lines, _ = training_lines(model, unique(String(page) for (page, _) in set), form; kwargs...)
+	kept = filter(line -> (line.page, line.line) in chosen, lines)
+	kept, length(chosen) - length(kept)
+end
+training_set(model::AbstractRecogniser, set::AbstractVector, form; kwargs...) = isempty(set) ? (TrainingLine[], 0) :
+	throw(ArgumentError("The lines to train or validate on are paths of ALTO or PAGE files, (page, line) pairs or TrainingLines, not $(eltype(set))."))
+
+"""
+	draw_lines(pages; validation = 0.1, held_out = 0.1, rng = Random.Xoshiro(1)) -> (training, validation, held_out)
+
+The transcribed lines of `pages` (paths of ALTO or PAGE files), those with a text and a boundary, drawn at random with
+`rng` into a share `validation` (at least one line), a share `held_out` and the rest, for training, each line a pair
+of its page file and its number among the lines of the page, in the order of the pages and lines. [`fine_tune`](@ref)
+takes the pairs in place of pages, and so does [`missing_characters`](@ref). The lines are drawn from all the pages
+together, so that each set has lines of the pages at random, and no page is kept out whole.
+
+```julia
+drawn = draw_lines(page_files("ground_truth"; extensions = (".xml",)); held_out = 0.2)
+tuned, report = fine_tune(model, drawn.training; validation = drawn.validation)
+```
+"""
+function draw_lines(pages::AbstractVector{<:AbstractString}; validation::Real = 0.1, held_out::Real = 0.1,
+		rng = Random.Xoshiro(1))
+	0 < validation < 1 && 0 <= held_out < 1 && validation + held_out < 1 ||
+		throw(ArgumentError("validation (more than 0) and held_out (0 or more) are shares of the lines, less than 1 together."))
+	lines = [(String(page), number) for page in pages
+		for (number, line) in enumerate(read_page(page).lines) if !isempty(strip(line.text)) && line.boundary !== nothing]
+	n = length(lines)
+	order = Random.randperm(rng, n)
+	tested, validated = round(Int, held_out * n), max(1, round(Int, validation * n))
+	n - tested - validated >= 1 ||
+		throw(ArgumentError("$(n) transcribed lines are too few to draw training, validation and held-out lines from."))
+	(training = lines[sort(order[tested + validated + 1:end])], validation = lines[sort(order[tested + 1:tested + validated])],
+		held_out = lines[sort(order[1:tested])])
 end
 
 """
@@ -313,28 +377,34 @@ function edit_distance(x::AbstractVector, y::AbstractVector)
 end
 
 """
-The character and word accuracies of `model` on `lines`, read in batches of `batch_size` as Kraken validates: 1 less the
-edit distance of the text read from each line's text, summed, over the number of characters of the texts, and the same
-of their words (split at whitespace).
+The texts `model` reads on `lines`, read in batches of `batch_size` as Kraken validates: each line padded to the widest
+of its batch.
 """
-function accuracy(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
+function read_lines(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
 	layers = Tuple(network_layers(model))
-	# each line padded to the widest of its batch
 	widths = zeros(Int, length(lines))
 	for batch in Iterators.partition(eachindex(lines), batch_size)
 		widths[batch] .= maximum(image_width(lines[i].image) for i in batch)
 	end
-	errors = zeros(Int, length(lines))
-	word_errors = zeros(Int, length(lines))
+	texts = Vector{String}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
 		x = network_input(model, lines[i].image)
 		logits, _ = training_logits(layers, padded_line(x, widths[i]), input_width(x))
-		read = transcription(decode(model, NNlib.softmax(logits; dims = 1)))
-		errors[i] = edit_distance(read, lines[i].text)
-		word_errors[i] = edit_distance(split(read), split(lines[i].text))
+		texts[i] = transcription(decode(model, NNlib.softmax(logits; dims = 1)))
 	end
-	1 - sum(errors) / sum(length(line.text) for line in lines),
-		1 - sum(word_errors) / sum(length(split(line.text)) for line in lines)
+	texts
+end
+
+"""
+The character and word accuracies of `model` on `lines`, read in batches of `batch_size` as Kraken validates
+(`read_lines`): 1 less the edit distance of the text read from each line's text, summed, over the number of characters
+of the texts, and the same of their words (split at whitespace).
+"""
+function accuracy(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
+	texts = read_lines(model, lines, batch_size)
+	1 - sum(edit_distance(read, line.text) for (read, line) in zip(texts, lines)) / sum(length(line.text) for line in lines),
+		1 - sum(edit_distance(split(read), split(line.text)) for (read, line) in zip(texts, lines)) /
+			sum(length(split(line.text)) for line in lines)
 end
 
 """The number of columns of a line image as `line_image` prepares it: width × height in grey, bands × width × height in colour."""
@@ -376,11 +446,13 @@ end
 	fine_tune(model, pages; validation = String[], kwargs...) -> (model, report)
 
 `model` trained further on the text lines of `pages` (paths of ALTO or PAGE files with baselines, line polygons and
-transcriptions), as Kraken 7.2's `ketos train -i` trains a model it loads, with its defaults (no augmentation unless
-asked for). `model` is any `AbstractRecogniser` that provides what training needs (see `AbstractRecogniser`), such as a
+transcriptions; the (page, line) pairs of [`draw_lines`](@ref), lines of those files; or [`TrainingLine`](@ref)s
+already cut for `model`),
+as Kraken 7.2's `ketos train -i` trains a model it loads, with its defaults (no augmentation unless asked for). `model` is any `AbstractRecogniser` that provides what training needs (see `AbstractRecogniser`), such as a
 model in Kraken's format or a PP-OCRv6 model, read by `load_model`.
-The lines of `validation` (other page files) measure the character accuracy after each epoch; without them, a random
-tenth of the lines of `pages` does (`partition`, the share kept for training). The model given is not changed: the
+The lines of `validation` (other page files, or lines, as `pages`) measure the character accuracy after each epoch; without them,
+a random tenth of the lines of `pages` does (`partition`, the share kept for training). `TrainingLine`s are used as they
+are: `normalisation`, `reorder` and `base_direction` apply to the texts of page files and pairs. The model given is not changed: the
 model returned is the one of the epoch of best accuracy, with Kraken's metadata of a trained model (the validation
 metrics of its epochs up to that one), and [`save_model`](@ref) writes it in a file that Kraken reads, a Core ML file,
 or a safetensors file for PP-OCRv6.
@@ -471,14 +543,14 @@ trains it otherwise:
   in another process can write its progress, and save the best model so far, so that stopping the process keeps it.
 - `label = "fine-tuned"` and `languages = ""`: where the model comes from, kept in its metadata as the entry `seshat`, of
   Seshat's own, which [`model_record`](@ref) reads: its label, that of `model` followed by `:` and `label`, as
-  `catmus-medieval-1.6.2:czech`; the label of `model`, its base model; the folders of `pages`, its training data;
+  `catmus-medieval-1.6.2:czech`; the label of `model`, its base model; the folders of `pages` (or of the pages of its lines), its training data;
   `languages`, the languages of `pages`; and the references of `model`.
 
 `report` gives the epochs (each with its mean loss per line, character and word accuracies, seconds and the learning
 rate of its last step), the best of
 them, the number of training and validation lines, the lines left out and the characters added and removed.
 """
-function fine_tune(model::AbstractRecogniser, pages::AbstractVector{<:AbstractString}; validation::AbstractVector{<:AbstractString} = String[],
+function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
 		batch_size::Union{Int, Symbol} = default_batch_size(model), optimiser::Optimisers.AbstractRule = default_optimiser(model),
 		learning_rate::Union{Nothing, Real} = nothing, warmup::Int = default_warmup(model), schedule = default_schedule(model), cosine_epochs::Int = 10,
 		cosine_minimum::Real = 1e-6, gamma::Real = 0.1, step_size::Int = 10, plateau_factor::Real = 0.1,
@@ -516,13 +588,13 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector{<:AbstractSt
 	check_backend(network_layers(model), backend)
 	# normalization, the name of the keyword spelt with a z, read in place of normalisation when it is given
 	form = normalization === nothing ? nothing : Symbol(normalization)
-	train, skipped = training_lines(model, pages, form; reorder, base_direction)
+	train, skipped = training_set(model, pages, form; reorder, base_direction)
 	if isempty(validation)
 		order = Random.randperm(rng, length(train))
 		kept = trunc(Int, length(train) * partition)
 		train, valid = train[order[1:kept]], train[order[kept + 1:end]]
 	else
-		valid, left = training_lines(model, validation, form; reorder, base_direction)
+		valid, left = training_set(model, validation, form; reorder, base_direction)
 		skipped += left
 	end
 	isempty(train) && throw(ArgumentError("No lines to train on."))
@@ -576,7 +648,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector{<:AbstractSt
 	# Lightning's early stopping on the accuracy: once it calls for a stop, training stops when `min_epochs` are done
 	score_to_beat, waiting, stopping = -Inf, 0, false
 	verbose && println("Training on ", length(train), " lines, validating on ", length(valid), " lines",
-		isempty(missing_characters) ? "" : ", with $(length(missing_characters)) new characters",
+		isempty(missing_characters) ? "" : ", with $(length(missing_characters)) new character$(length(missing_characters) == 1 ? "" : "s")",
 		isempty(removed_characters) ? "" : ", without $(length(removed_characters)) of the model's", ".")
 	epoch = 0
 	while epochs === nothing || epoch < epochs
@@ -735,12 +807,18 @@ Where a model fine-tuned from `model` on `pages` comes from, as `fine_tune` keep
 label, that of `model` (as `model_record` finds it, from the checksum of the file it was read from) followed by `:` and
 `label`; the label of `model`; the folders of `pages`; `languages`; and the references of `model`.
 """
-function fine_tune_origin(model::AbstractRecogniser, pages::AbstractVector{<:AbstractString}, label::AbstractString, languages::AbstractString)
+function fine_tune_origin(model::AbstractRecogniser, pages::AbstractVector, label::AbstractString, languages::AbstractString)
 	base = model_origin(model.metadata, model_checksum(model))
 	base_label = isempty(base.label) ? "unknown" : base.label
 	Dict{String, Any}("label" => string(base_label, ":", label), "base_model" => base_label,
-		"training_data" => join(unique(dirname.(abspath.(pages))), "; "), "languages" => languages, "references" => base.references)
+		"training_data" => join(unique(dirname.(abspath.(source_pages(pages)))), "; "), "languages" => languages, "references" => base.references)
 end
+
+"""The page files of `pages`: themselves, or those the lines come from."""
+source_pages(pages::AbstractVector{<:AbstractString}) = pages
+source_pages(lines::AbstractVector{TrainingLine}) = unique(line.page for line in lines if !isempty(line.page))
+source_pages(lines::AbstractVector{<:Tuple{AbstractString, Integer}}) = unique(String(page) for (page, _) in lines)
+source_pages(lines::AbstractVector) = String[]
 
 """The checksum of the file `model` was read from, or `""`: a Core ML file's, which the model keeps."""
 model_checksum(model::LineRecogniser) = isempty(model.file) ? "" : bytes2hex(SHA.sha256(model.file))

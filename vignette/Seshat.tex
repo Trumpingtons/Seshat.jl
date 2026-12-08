@@ -964,6 +964,8 @@ Kraken's settings except for the number of lines in a batch.
 \item \textbf{Lines.} Every line with a transcription, cut out and prepared as for reading. Its text is written in the
   same Unicode form as the model's own (NFD for CATMuS Medieval), several spaces become one, and spaces at the ends are
   removed. Without validation pages (pages set aside to measure progress), a random tenth of the lines is set aside.
+  Lines drawn by \fn{draw\_lines}, as pairs of a page and the number of a line on it, or lines already cut
+  (\texttt{TrainingLine}s), can be given in place of pages, for training and for validation.
 \item \textbf{New characters.} With \texttt{resize = :fail}, the default, a character the model has no output for is an
   error. With \texttt{resize = :union}, as \texttt{ketos train -{}-resize union}, each such character gets a new output
   after the model's own, and the output layer a new row of weights for it, drawn at random (Xavier uniform), with a
@@ -1244,6 +1246,25 @@ epochs so far with their loss, error rates, learning rate and time, and, after e
 written. A training run in another Julia process can then be followed from its files, and stopping it keeps the model
 of its best epoch so far. Before training, \fn{missing\_characters}\texttt{(model, pages)} lists the characters of the
 training texts the model has no output for, which \texttt{resize} decides what to do with.
+
+\textbf{In one call.} \fn{fine\_tune}\texttt{(source)}, given a folder of ALTO or PAGE files, or the example document by
+its name, runs the whole fine-tuning in four steps, each printed with its time, as \fn{transcribe} runs a transcription:
+the base model read; the transcribed lines of every page cut out and drawn at random, with \texttt{seed}, into a share
+\texttt{validation} (a tenth by default), a share \texttt{held\_out} (a tenth) kept out of the training, and the rest to
+train on (\fn{draw\_lines}), the draw written to \texttt{lines.json}; the training, its progress written as above and its best model saved
+as \texttt{model.safetensors}; and the base and fine-tuned models on the held-out lines, with their error rates and the
+lines read better and worse, written to \texttt{test.json}. The lines of all the pages are drawn together, so no page is
+kept out whole. A held-out line comes
+from a page trained on, in the same hand and ink, so the test measures how well the model reads more of these pages,
+not pages of another document. By default the training is that of a few pages (\texttt{preset = :few\_pages}: 10
+epochs in batches of 8 lines, the learning rate rising over the first epoch and falling along a cosine), and
+\texttt{resize = :union}; \fn{fine\_tune}'s other keywords pass through.
+{\small\begin{verbatim}
+result = fine_tune(:leipzig_ms758; held_out = 0.1, seed = 1)
+tuned, report, test = result
+result = fine_tune("ms758/ground_truth"; model = :ppocr_medium, epochs = 20)
+\end{verbatim}
+}
 
 \nmsection{Models of other kinds}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks

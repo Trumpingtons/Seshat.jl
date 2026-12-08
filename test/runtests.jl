@@ -346,6 +346,23 @@ end
 		@test missing_characters(load_model(:catmus_medieval), [written]) == ["☙"]
 	end
 
+	@testset "fine_tune on the lines of the pages, cut or drawn as pairs, trains as on the pages themselves" begin
+		page = joinpath(DATA, "page.alto.xml")
+		model = load_model(:catmus_medieval)
+		lines, skipped = Seshat.training_lines(model, [page], Seshat.default_normalisation(model))
+		tuned, report = fine_tune(model, [page]; validation = [page], epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		tuned_lines, report_lines = fine_tune(model, lines; validation = lines, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		# the transcribed lines of the page drawn as pairs of the page and the line's number
+		drawn = draw_lines([page]; validation = 0.5, held_out = 0.0)
+		pairs = sort([drawn.training; drawn.validation])
+		tuned_pairs, report_pairs = fine_tune(model, pairs; validation = pairs, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		@test ([(line.page, line.line) for line in lines], pairs, report_lines.epochs[1].loss, report_lines.epochs[1].accuracy,
+				report_pairs.epochs[1].loss, report_pairs.epochs[1].accuracy, tuned_lines.metadata["seshat"]["training_data"],
+				tuned_pairs.metadata["seshat"]["training_data"]) ==
+			([(page, k) for k in 1:length(lines)], [(page, k) for k in 1:length(lines)], report.epochs[1].loss,
+				report.epochs[1].accuracy, report.epochs[1].loss, report.epochs[1].accuracy, DATA, DATA)
+	end
+
 	@testset "a line in colour distorted as Kraken distorts it, its colour jitter as torchvision's" begin
 		A = Seshat.Augmentation
 		# torchvision 0.29.2's adjust_brightness (1.1), adjust_contrast (0.75), adjust_saturation (1.4), adjust_hue (-0.08
