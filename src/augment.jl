@@ -3,19 +3,37 @@
 # The augmentation of the training lines of `fine_tune(...; augment = true)`, Kraken 7.2's DefaultAugmenter (ketos
 # train --augment): the same 13 distortions of a line, with the same probabilities and ranges, after torchvision's and
 # Kraken's own code, drawn with Julia's random numbers, so that it matches Kraken in kind, not value for value. The
-# warps sample the line by bilinear interpolation with NNlib's grid_sample, as torchvision's do with PyTorch's.
+# warps sample the line by bilinear interpolation with NNlib's grid_sample, as torchvision's do with PyTorch's. A line
+# in colour, as PP-OCRv6 reads it, is distorted as Kraken distorts it: each distortion drawn once for the line and
+# applied to its three channels alike, the show-through and the microfilm made from the mean of the channels, the
+# grayscale torchvision's grey of the channels and the colour jitter torchvision's ColorJitter.
 module Augmentation
 
 import NNlib
 import Random
 
 """
-The line `x` (height, width, 0 to 1, ink high, as the network reads it) augmented as Kraken's DefaultAugmenter augments
-a training line: half the lines are left as they are; for the others each of the distortions of `RECIPE` is drawn with
-its probability, at most 3 of them are kept (3 at random, in the recipe's order, when more are drawn), they are applied
-in turn, and the result is clamped to 0 to 1. Every number is drawn from `rng`.
+	augment(rng, x; p = 0.5, max_ops = 3)
+
+The line `x` augmented as Kraken's DefaultAugmenter augments a training line, `x` as the network reads it, 0 to 1, ink
+high: in grey (height, width), as a model in Kraken's format reads it, or in colour (width, height, 3), as PP-OCRv6
+reads it. Half the lines are left as they are; for the others each of the distortions of `RECIPE` is drawn with its
+probability, at most 3 of them are kept (3 at random, in the recipe's order, when more are drawn), they are applied in
+turn, and the result is clamped to 0 to 1. Every number is drawn from `rng`.
 """
-function augment(rng, x::Matrix{Float32}; p::Real = 0.5, max_ops::Int = 3)
+augment(rng, x::Matrix{Float32}; p::Real = 0.5, max_ops::Int = 3) = distort(rng, x, p, max_ops)
+
+function augment(rng, x::Array{Float32, 3}; p::Real = 0.5, max_ops::Int = 3)
+	planes = permutedims(x, (2, 1, 3))  # (height, width, channels), as the distortions take a line
+	y = distort(rng, planes, p, max_ops)
+	y === planes ? x : permutedims(y, (2, 1, 3))
+end
+
+"""
+The line `x` (height, width), or (height, width, channels), distorted as [`augment`](@ref) says, with the probability
+`p` and at most `max_ops` distortions.
+"""
+function distort(rng, x::AbstractArray{Float32}, p::Real, max_ops::Int)
 	rand(rng) >= p && return x
 	chosen = [f for (f, q) in RECIPE if rand(rng) < q]
 	length(chosen) > max_ops && (chosen = chosen[sort(Random.randperm(rng, length(chosen))[1:max_ops])])
@@ -30,18 +48,19 @@ between(rng, a::Real, b::Real) = a + (b - a) * rand(rng)
 
 """
 An image of `size` (height, width), by default that of `x`, whose pixel (column, row), numbered from 0, is `x` (height,
-width) at the 0-based coordinates `source(column, row)`, by bilinear interpolation and 0 outside `x`: NNlib's
-`grid_sample`, whose -1 and 1 are the centres of the corner pixels.
+width), or each channel of `x` (height, width, channels), at the 0-based coordinates `source(column, row)`, by bilinear
+interpolation and 0 outside `x`: NNlib's `grid_sample`, whose -1 and 1 are the centres of the corner pixels.
 """
-function warped(x::Matrix{Float32}, source; size::NTuple{2, Int} = Base.size(x))
-	h, w = Base.size(x)
+function warped(x::AbstractArray{Float32}, source; size::NTuple{2, Int} = (Base.size(x, 1), Base.size(x, 2)))
+	h, w, channels = Base.size(x, 1), Base.size(x, 2), Base.size(x, 3)
 	grid = Array{Float32}(undef, 2, size..., 1)
 	for j in 1:size[2], i in 1:size[1]
 		c, r = source(j - 1, i - 1)
 		grid[1, i, j, 1] = 2 * r / max(h - 1, 1) - 1
 		grid[2, i, j, 1] = 2 * c / max(w - 1, 1) - 1
 	end
-	NNlib.grid_sample(reshape(x, h, w, 1, 1), grid; padding_mode = :zeros)[:, :, 1, 1]
+	y = NNlib.grid_sample(reshape(x, h, w, channels, 1), grid; padding_mode = :zeros)
+	x isa AbstractMatrix ? y[:, :, 1, 1] : y[:, :, :, 1]
 end
 
 """One of torchvision's four warps of Kraken's recipe, each as likely: an affine map, a perspective, a rotation, an elastic warp."""
@@ -130,7 +149,7 @@ function reflect(i::Int, n::Int)
 	m < n ? m + 1 : 2n - 1 - m
 end
 
-"""`x` blurred by torchvision's Gaussian blur of `k` by `k` taps for `sigma`, its edges reflected."""
+"""`x` blurred by torchvision's Gaussian blur of `k` by `k` taps for `sigma`, its edges reflected, each channel alike."""
 function gaussian_blur(x::Matrix{Float32}, k::Int, sigma::Real)
 	g = torch_gaussian(k, sigma)
 	r = k ÷ 2
@@ -139,29 +158,39 @@ function gaussian_blur(x::Matrix{Float32}, k::Int, sigma::Real)
 	[sum(g[t + r + 1] * down[i, reflect(j + t, w)] for t in -r:r) for i in 1:h, j in 1:w]
 end
 
+gaussian_blur(x::Array{Float32, 3}, k::Int, sigma::Real) = stack(gaussian_blur(x[:, :, b], k, sigma) for b in axes(x, 3))
+
+"""The mean of the channels of `x` (height, width): `x` itself in grey, as Kraken's `mean(0)` of a line."""
+channel_mean(x::Matrix{Float32}) = x
+channel_mean(x::Array{Float32, 3}) = dropdims(sum(x; dims = 3); dims = 3) ./ Float32(size(x, 3))
+
+"""The grey line `t` (height, width) in as many channels as `x`, each the same, as Kraken expands a grey result."""
+like_channels(x::Matrix{Float32}, t::Matrix{Float32}) = t
+like_channels(x::Array{Float32, 3}, t::Matrix{Float32}) = repeat(t, 1, 1, size(x, 3))
+
 """Kraken's morph: the ink dilated (the most of each 3 by 3 pixels) or eroded (the least), each as likely, by half to all the way."""
 function morph(rng, x)
-	h, w = size(x)
+	h, w = size(x, 1), size(x, 2)
 	dilate = rand(rng) < 0.5
 	m = similar(x)
-	for j in 1:w, i in 1:h
-		v = x[i, j]
+	for c in axes(x, 3), j in 1:w, i in 1:h
+		v = x[i, j, c]
 		for b in max(1, j - 1):min(w, j + 1), a in max(1, i - 1):min(h, i + 1)
-			v = dilate ? max(v, x[a, b]) : min(v, x[a, b])
+			v = dilate ? max(v, x[a, b, c]) : min(v, x[a, b, c])
 		end
-		m[i, j] = v
+		m[i, j, c] = v
 	end
 	x .+ Float32(between(rng, 0.5, 1.0)) .* (m .- x)
 end
 
 """
-Kraken's show-through, the ink of the verso: the line mirrored, blurred by the mean of 5 by 5 pixels (0 beyond the
-edges), shifted circularly by up to a sixth of the height and across the width, and kept where 0.08 to 0.25 of it is
-darker than the line.
+Kraken's show-through, the ink of the verso: the line (the mean of its channels) mirrored, blurred by the mean of 5 by 5
+pixels (0 beyond the edges), shifted circularly by up to a sixth of the height and across the width, and kept where
+0.08 to 0.25 of it is darker than the line, in every channel.
 """
 function show_through(rng, x)
-	h, w = size(x)
-	mirrored = reverse(x; dims = 2)
+	h, w = size(x, 1), size(x, 2)
+	mirrored = reverse(channel_mean(x); dims = 2)
 	ghost = [sum(mirrored[a, b] for b in max(1, j - 2):min(w, j + 2), a in max(1, i - 2):min(h, i + 2)) / 25
 		for i in 1:h, j in 1:w]
 	ghost = circshift(ghost, (trunc(Int, between(rng, -h / 6, h / 6)), trunc(Int, between(rng, 0, w))))
@@ -170,15 +199,15 @@ end
 
 """Kraken's ruling: one or two faint ruled lines, 1 to 2 pixels wide, at 0.1 to 0.3 of the ink, across the line at a slope of up to 2 pixels."""
 function ruling(rng, x)
-	h, w = size(x)
+	h, w = size(x, 1), size(x, 2)
 	out = x
 	for _ in 1:rand(rng, 1:2)
 		start = between(rng, 0, h - 1)
 		slope = between(rng, -2.0, 2.0) / max(w - 1, 1)
 		width = between(rng, 1.0, 2.0)
 		strength = between(rng, 0.1, 0.3)
-		out = [max(out[i, j], Float32(strength * clamp(width - abs(i - 1 - (start + (j - 1) * slope)), 0, 1)))
-			for i in 1:h, j in 1:w]
+		band = [Float32(strength * clamp(width - abs(i - 1 - (start + (j - 1) * slope)), 0, 1)) for i in 1:h, j in 1:w]
+		out = max.(out, band)
 	end
 	out
 end
@@ -189,7 +218,7 @@ when neither is drawn), a band of 8% to 22% of the height filled with the line s
 its height and circularly across its width.
 """
 function intrusion(rng, x)
-	h, w = size(x)
+	h, w = size(x, 1), size(x, 2)
 	top, bottom = rand(rng) < 0.5, rand(rng) < 0.5
 	top |= !bottom
 	out = x
@@ -198,19 +227,78 @@ function intrusion(rng, x)
 		dy = trunc(Int, between(rng, 0.65, 0.9) * h)
 		band = min(trunc(Int, between(rng, 0.08, 0.22) * h), dy)
 		shifted = circshift(x, (sign * dy, trunc(Int, between(rng, 0, w))))
-		fragment = zeros(Float32, h, w)
+		fragment = zeros(Float32, size(x))
 		rows = sign == 1 ? (1:band) : (h - band + 1:h)
-		fragment[rows, :] = shifted[rows, :]
+		fragment[rows, :, :] .= view(shifted, rows, :, :)
 		out = max.(out, fragment)
 	end
 	out
 end
 
-"""Kraken's grayscale, which leaves a grey line, the only kind Seshat reads, as it is."""
-grayscale(rng, x) = x
+"""
+Kraken's grayscale: a line in grey left as it is; a line in colour made grey, torchvision's 0.2989 of its red, 0.587 of
+its green and 0.114 of its blue, in each of its three channels.
+"""
+grayscale(rng, x::Matrix{Float32}) = x
+grayscale(rng, x::Array{Float32, 3}) = like_channels(x, grey(x))
 
-"""Kraken's colour jitter of a grey line: its ink scaled by 0.6 to 1.15."""
-colour(rng, x) = x .* Float32(between(rng, 0.6, 1.15))
+"""torchvision's grey of a line in colour (height, width, 3): 0.2989 of its red, 0.587 of its green and 0.114 of its blue."""
+grey(x::Array{Float32, 3}) = @views x[:, :, 1] .* 0.2989f0 .+ x[:, :, 2] .* 0.587f0 .+ x[:, :, 3] .* 0.114f0
+
+"""
+Kraken's colour jitter: a line in grey, its ink scaled by 0.6 to 1.15; a line in colour, torchvision's ColorJitter of
+Kraken's recipe, its brightness by 0.6 to 1.15, its contrast by 0.7 to 1.3, its saturation by 0.5 to 1.5 and its hue
+turned by -0.1 to 0.1 of a turn, in an order drawn at random, each result clamped to 0 to 1 but the hue's.
+"""
+colour(rng, x::Matrix{Float32}) = x .* Float32(between(rng, 0.6, 1.15))
+
+function colour(rng, x::Array{Float32, 3})
+	order = Random.randperm(rng, 4)
+	brightness, contrast = between(rng, 0.6, 1.15), between(rng, 0.7, 1.3)
+	saturation, hue = between(rng, 0.5, 1.5), between(rng, -0.1, 0.1)
+	for k in order
+		x = k == 1 ? blend(x, 0.0f0, brightness) : k == 2 ? blend(x, mean_grey(x), contrast) :
+			k == 3 ? blend(x, grey(x), saturation) : turn_hue(x, hue)
+	end
+	x
+end
+
+"""The mean of the grey of a line in colour over all its pixels, as torchvision's `adjust_contrast` blends to it."""
+mean_grey(x::Array{Float32, 3}) = (g = grey(x); sum(g) / length(g))
+
+"""torchvision's `_blend`: `ratio` of `x` and the rest of `y`, clamped to 0 to 1."""
+blend(x::Array{Float32, 3}, y, ratio::Real) = clamp.(Float32(ratio) .* x .+ Float32(1 - ratio) .* y, 0.0f0, 1.0f0)
+
+"""
+torchvision's `adjust_hue` of a line in colour (height, width, 3): each pixel's hue turned by `turn` of a full turn, its
+saturation and value kept, by torchvision's conversions to HSV and back (after Pillow's).
+"""
+function turn_hue(x::Array{Float32, 3}, turn::Real)
+	y = similar(x)
+	t = Float32(turn)
+	@inbounds for j in axes(x, 2), i in axes(x, 1)
+		r, g, b = x[i, j, 1], x[i, j, 2], x[i, j, 3]
+		maxc, minc = max(r, g, b), min(r, g, b)
+		same = maxc == minc
+		range = maxc - minc
+		s = range / (same ? 1.0f0 : maxc)
+		d = same ? 1.0f0 : range
+		rc, gc, bc = (maxc - r) / d, (maxc - g) / d, (maxc - b) / d
+		h = maxc != r ? (maxc == g ? 2.0f0 + rc - bc : 4.0f0 + gc - rc) : bc - gc
+		h = mod(mod(h / 6.0f0 + 1.0f0, 1.0f0) + t, 1.0f0)
+		h6 = h * 6.0f0
+		k = floor(h6)
+		f = h6 - k
+		v = maxc
+		p = clamp((1.0f0 - s) * v, 0.0f0, 1.0f0)
+		q = clamp((1.0f0 - s * f) * v, 0.0f0, 1.0f0)
+		u = clamp((s * f + 1.0f0 - s) * v, 0.0f0, 1.0f0)
+		sector = mod(Int(k), 6)
+		y[i, j, 1], y[i, j, 2], y[i, j, 3] = sector == 0 ? (v, u, p) : sector == 1 ? (q, v, p) : sector == 2 ? (p, v, u) :
+			sector == 3 ? (p, q, v) : sector == 4 ? (u, p, v) : (v, p, q)
+	end
+	y
+end
 
 """Kraken's gamma: the line, made dark on light again, raised to a power of 0.6 to 1.6 (torchvision's adjust_gamma)."""
 function gamma(rng, x)
@@ -224,7 +312,7 @@ and 2 columns for every 192 pixels of width or so, interpolated over the line (P
 its corners aligned, which is grid_sample's).
 """
 function shading(rng, x)
-	h, w = size(x)
+	h, w = size(x, 1), size(x, 2)
 	n = max(2, w ÷ 192 + 2)
 	noise = rand(rng, Float32, 2, n)
 	field = 1 .- noise .* Float32(between(rng, 0.1, 0.35))
@@ -234,14 +322,16 @@ end
 
 """
 Kraken's microfilm: a harsh contrast, an S-curve (a sigmoid of steepness 6 to 14 about 0.45 to 0.7 of the paper's
-light, stretched to 0 to 1), and a film grain of a standard deviation of 0.02 to 0.05.
+light, stretched to 0 to 1), and a film grain of a standard deviation of 0.02 to 0.05; a line in colour made from the
+mean of its channels, and grey, the same in each.
 """
 function microfilm(rng, x)
+	m = channel_mean(x)
 	tau, k = between(rng, 0.45, 0.7), between(rng, 6.0, 14.0)
 	lo, hi = 1 / (1 + exp(tau * k)), 1 / (1 + exp((tau - 1) * k))
-	o = (1 ./ (1 .+ exp.(-((1 .- x) .- Float32(tau)) .* Float32(k))) .- Float32(lo)) ./ Float32(hi - lo)
-	grain = randn(rng, Float32, size(x))
-	1 .- o .+ grain .* Float32(between(rng, 0.02, 0.05))
+	o = (1 ./ (1 .+ exp.(-((1 .- m) .- Float32(tau)) .* Float32(k))) .- Float32(lo)) ./ Float32(hi - lo)
+	grain = randn(rng, Float32, size(m))
+	like_channels(x, 1 .- o .+ grain .* Float32(between(rng, 0.02, 0.05)))
 end
 
 """torchvision's GaussianNoise of Kraken's recipe: a noise of a standard deviation of 0.04, not clamped."""
@@ -255,7 +345,7 @@ torchvision's RandomErasing of Kraken's recipe: a rectangle of 1% to 8% of the l
 (drawn on a log scale), set to 0, the paper; after 10 draws that do not fit in the line, the line is left as it is.
 """
 function erase(rng, x)
-	h, w = size(x)
+	h, w = size(x, 1), size(x, 2)
 	for _ in 1:10
 		area = h * w * between(rng, 0.01, 0.08)
 		aspect = exp(between(rng, log(0.3), log(3.3)))
@@ -263,7 +353,7 @@ function erase(rng, x)
 		eh < h && ew < w || continue
 		i, j = rand(rng, 0:h - eh), rand(rng, 0:w - ew)
 		y = copy(x)
-		y[i + 1:i + eh, j + 1:j + ew] .= 0
+		y[i + 1:i + eh, j + 1:j + ew, :] .= 0
 		return y
 	end
 	x

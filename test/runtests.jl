@@ -346,6 +346,27 @@ end
 		@test missing_characters(load_model(:catmus_medieval), [written]) == ["☙"]
 	end
 
+	@testset "a line in colour distorted as Kraken distorts it, its colour jitter as torchvision's" begin
+		A = Seshat.Augmentation
+		# torchvision 0.29.2's adjust_brightness (1.1), adjust_contrast (0.75), adjust_saturation (1.4), adjust_hue (-0.08
+		# and 0.1) and rgb_to_grayscale (3 channels) of an image of 3 by 6 by 9 drawn after torch.manual_seed(0), a pixel grey
+		jitter = JSON.parsefile(joinpath(DATA, "colour_jitter.json"))
+		planes(a) = Float32[a[c][i][j] for i in 1:6, j in 1:9, c in 1:3]  # (height, width, channels)
+		x = planes(jitter["image"])
+		ours = Dict("brightness" => A.blend(x, 0.0f0, 1.1), "contrast" => A.blend(x, A.mean_grey(x), 0.75),
+			"saturation" => A.blend(x, A.grey(x), 1.4), "hue" => A.turn_hue(x, -0.08), "hue_plus" => A.turn_hue(x, 0.1),
+			"grey" => A.grayscale(Xoshiro(1), x))
+		# whole augmentations of a line in colour (width, height, 3), and PP-OCRv6 fine-tuned with them
+		line = rand(Xoshiro(3), Float32, 300, 48, 3)
+		distorted = [A.augment(Xoshiro(s), line; p = 1.0) for s in 1:50]
+		_, report = fine_tune(load_model(:ppocr_medium), [joinpath(DATA, "page.alto.xml")]; epochs = 1, batch_size = 2,
+			augment = true, verbose = false, rng = Xoshiro(1))
+		@test (Dict(name => maximum(abs.(y .- planes(jitter[name]))) < 1e-6 for (name, y) in ours),
+				all(y -> size(y) == size(line) && all(v -> 0 <= v <= 1, y), distorted), count(y -> y != line, distorted) > 40,
+				length(report.epochs), isfinite(report.epochs[1].loss)) ==
+			(Dict(name => true for name in keys(ours)), true, true, 1, true)
+	end
+
 	@testset "PP-OCRv6 [Medium] saved with labels added, its weights changed and its training recorded" begin
 		model = load_model(:ppocr_medium)
 		mktempdir() do dir

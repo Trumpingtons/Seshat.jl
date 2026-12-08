@@ -1078,8 +1078,10 @@ Ruling & 0.15 & One or two faint ruled lines, 1 to 2 pixels wide, at 10\% to 30\
   by up to 2 pixels from one end of the line to the other \\
 Intrusion & 0.20 & The tails and tops of the letters of the lines above and below: at the top, the bottom or both, a
   band of 8\% to 22\% of the height filled with the line itself, shifted by 65\% to 90\% of its height \\
-Greyscale & 0.25 & A colour line made grey; a grey line, the only kind Seshat reads, is left as it is \\
-Colour & 0.30 & The brightness, contrast, saturation and hue of a colour line changed; on a grey line, the ink
+Greyscale & 0.25 & A colour line made grey, 0.2989 of its red, 0.587 of its green and 0.114 of its blue in each
+  channel; a grey line is left as it is \\
+Colour & 0.30 & On a colour line, its brightness changed by a factor of 0.6 to 1.15, its contrast by 0.7 to 1.3, its
+  saturation by 0.5 to 1.5 and its hue turned by up to a tenth of a turn, in a random order; on a grey line, the ink
   darkened or lightened by a factor of 0.6 to 1.15 \\
 Gamma & 0.25 & The greys made darker or lighter as a whole: the line, dark on light, raised to a power of 0.6 to 1.6 \\
 Shading & 0.20 & Uneven light: the paper smoothly darkened by up to 10\% to 35\%, following a coarse random grid of two
@@ -1094,7 +1096,11 @@ Erasing & 0.10 & A rectangle of 1\% to 8\% of the line, between 0.3 and 3.3 time
 \end{tabularx}
 \end{center}
 Kraken draws its random numbers with PyTorch's generator and distorts with the Python library torchvision.
-\fn{fine\_tune} draws them with Julia's generator, from \texttt{rng}, and moves the pixels of the warps with NNlib's
+A line in colour, as PP-OCRv6 reads it, is distorted as Kraken distorts it: each distortion drawn once for the line
+and applied to its three channels alike; the show-through and the microfilm made from the mean of the channels, the
+microfilm grey; and the greyscale and the colour as torchvision's, its brightness, contrast, saturation and hue the
+same as torchvision's to within $6 \times 10^{-8}$ on a test image. \fn{fine\_tune} draws its random numbers with
+Julia's generator, from \texttt{rng}, and moves the pixels of the warps with NNlib's
 \fn{grid\_sample}, which blends the four nearest pixels (\emph{bilinear interpolation}) and places the corners of the
 image at the centres of the corner pixels, where torchvision places them at their edges. The distortions are therefore
 of the same kinds as Kraken's, but not the very same values. The random numbers of the distortions come from the same
@@ -1179,8 +1185,7 @@ PP-OCRv6 is trained further with Kraken 7.2's settings for it, not those of a VG
 \item \textbf{Defaults.} 100 epochs and batches of 64 lines.
 \item \textbf{Left out.} The batch normalisations keep the means and variances they were trained with, their weights
   and biases trained, where Kraken updates them from each batch; the CTC loss is the only loss, where Kraken adds that
-  of the model's second head (NRTR), which reading does not use; and there is no distortion yet, since the lines are in
-  colour.
+  of the model's second head (NRTR), which reading does not use.
 \end{itemize}
 The backward pass is written for the network as it is laid out for speed, each batch normalisation folded into the
 convolution before it. The gradient of a folded convolution is carried back to the three things it was made of: the

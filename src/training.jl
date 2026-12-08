@@ -401,7 +401,7 @@ trains it otherwise:
 - Each line runs through the network at its own width, where Kraken pads the lines of a batch to the widest and masks
   the padding.
 - The batch normalisations keep their running means and variances, their weights and biases trained; the CTC loss is
-  the only loss, where Kraken adds that of an auxiliary head when the model has one; and `augment` is not available.
+  the only loss, where Kraken adds that of an auxiliary head when the model has one.
 
 - `batch_size = :auto`: the lines of each step of training, padded to the widest, run on Julia's threads; `:auto` is the
   number of the computer's cores (`Sys.CPU_THREADS`), so that a batch keeps every core busy when Julia runs a thread on
@@ -456,10 +456,13 @@ trains it otherwise:
 - `augment = false`: each training line distorted at random before each step (ketos's `--augment`), as Kraken 7.2's
   augmentation distorts it: half the lines are left as they are; the others get up to 3 of 13 distortions, each drawn
   with its probability: a warp (an affine map, a perspective, a rotation of up to 2 degrees or an elastic warp), the ink
-  dilated or eroded, show-through of the verso, ruled lines, the strokes of the lines above and below, a brightness, a
-  gamma, an uneven light, a microfilm's contrast and grain, noise, a slight blur and a small rectangle erased (and a
-  grey copy, which a grey line already is). The draws are `rng`'s, so the distortions are Kraken's in kind, not value
-  for value. The validation lines are not distorted.
+  dilated or eroded, show-through of the verso, ruled lines, the strokes of the lines above and below, a grey copy, a
+  colour jitter, a gamma, an uneven light, a microfilm's contrast and grain, noise, a slight blur and a small rectangle
+  erased. A line in grey, as a model in Kraken's format reads it, is left as it is by the grey copy, and the colour
+  jitter scales its ink; a line in colour, as PP-OCRv6 reads it, is distorted in its three channels alike, the grey copy
+  made of its channels, and the colour jitter changes its brightness, contrast, saturation and hue, as torchvision's
+  ColorJitter in Kraken's. The draws are `rng`'s, so the distortions are Kraken's in kind, not value for value. The
+  validation lines are not distorted.
 - `rng = Random.default_rng()`: the shuffling of the lines, the validation lines, the dropout, the augmentation and the
   new labels' weights.
 - `verbose = true`: a line for each epoch.
@@ -556,8 +559,6 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector{<:AbstractSt
 	train, targets, valid = train[fits], targets[fits], valid[valid_fits]
 	isempty(train) && throw(ArgumentError("No lines to train on."))
 	isempty(valid) && throw(ArgumentError("No lines to validate on."))
-	augment && !(network_input(tuned, train[1].image) isa AbstractMatrix) &&
-		throw(ArgumentError("augment distorts lines in grey; Seshat does not augment the lines in colour of $(typeof(model)) yet."))
 	reduction = loss_reduction(tuned)
 	layers = Tuple(network_layers(tuned))
 	parameters = weights(layers)
