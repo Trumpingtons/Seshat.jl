@@ -13,11 +13,13 @@ with Kraken's copyright, Copyright 2015–2026 Benjamin Kiessling. Kraken 7.2 ha
 | `src/augment.jl` | `kraken/lib/dataset/augment.py` |
 | `src/baselines.jl` | `kraken/lib/segmentation.py` |
 | `src/bidi.jl` | `kraken/lib/bidi/__init__.py` |
+| `src/guided.jl` | `kraken/lib/ppocr/nrtr.py`, `kraken/train/ppocr.py` |
 | `src/lines.jl` | `kraken/lib/segmentation.py` |
 | `src/model.jl` | `kraken/lib/vgsl/layers.py`, `kraken/lib/ctc_decoder.py` |
 | `src/network.jl` | `kraken/lib/vgsl/layers.py` |
 | `src/outlines.jl` | `kraken/lib/segmentation.py` |
 | `src/ppocr.jl` | `kraken/lib/ppocr/backbone.py`, `necks.py`, `heads.py`, `network.py`, `model.py` |
+| `src/ppocr_training.jl` | `kraken/train/ppocr.py`, `kraken/lib/ppocr` |
 | `src/recognise.jl` | `kraken/rpred.py` |
 | `src/regions.jl` | `kraken/lib/segmentation.py`, `kraken/lib/vgsl/spred.py`, `kraken/serialization.py` |
 | `src/safetensors.jl` | `kraken/models/loaders.py`, `kraken/models/writers.py`, `kraken/lib/vgsl/model.py` |

@@ -477,7 +477,7 @@ ground truth), then tested against the model it started from.
   [`load_model`](@ref) and Kraken read. `preset = :few_pages` trains as the panel's Few Pages: 10 epochs in batches of
   8 lines, the learning rate rising over the first epoch and falling along a cosine; `:kraken` with the base model's own
   settings, Kraken's (see `fine_tune`). `resize = :union` adds a label for each character the model has none for; the
-  other keywords (`epochs`, `batch_size`, `learning_rate`, `augment`, `normalisation`, `label`...) are `fine_tune`'s,
+  other keywords (`epochs`, `batch_size`, `learning_rate`, `augment`, `gtc`, `normalisation`, `label`...) are `fine_tune`'s,
   and override the preset's.
 - Step 4: the base and fine-tuned models read the held-out lines, each at its own width: their character and word error
   rates, the `top` lines read better and worse, and all written to `test.json` in `output`. A held-out line drawn at

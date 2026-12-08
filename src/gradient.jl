@@ -496,8 +496,8 @@ end
 
 # by the backward pass written by hand: each layer prepared once for the batch, the gradient made whole once for it
 line_gradient(::ADTypes.NoAutoDiff, preparing::ReentrantLock, layers::Tuple, x, len, seed, target, first_trained::Int,
-	scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers)) =
-	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false)
+	scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), guide_scale::Float32 = 0.0f0) =
+	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false, guide_scale)
 
 """
 The number of lines of `width` columns (padded) to differentiate at a time: one for each of Julia's threads, at most
@@ -517,10 +517,12 @@ collector is off while a group is differentiated and collects after it: Enzyme 0
 always keep the arrays it passes from layer to layer alive for the collector, which then frees them in use (on Julia
 1.12 and 1.13), so a collection during its pass can crash Julia. A group's memory is that of its lines, whatever the
 size of the batch. By the backward pass written by hand, what a layer can compute once for the batch is computed once
-([`prepare_layer`](@ref)), and the sum of the lines' gradients made whole once ([`finish_gradient!`](@ref)).
+([`prepare_layer`](@ref)), and the sum of the lines' gradients made whole once ([`finish_gradient!`](@ref)); and the
+loss of a decoder of guided training, when the first layer has one, is added with each line's number in `guide_scales`.
 """
 function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(),
-		first_trained::Int = 1, scales::AbstractVector{Float32} = ones(Float32, length(xs)))
+		first_trained::Int = 1, scales::AbstractVector{Float32} = ones(Float32, length(xs)),
+		guide_scales::AbstractVector{Float32} = zeros(Float32, length(xs)))
 	total = Enzyme.make_zero(layers)
 	losses = zeros(Float32, length(xs))
 	isempty(xs) && return 0f0, total
@@ -536,7 +538,7 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 				i = group[j]
 				losses[i], shadows[j] = by_hand ?
 					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i];
-						prepared) :
+						prepared, guide_scale = guide_scales[i]) :
 					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i])
 			end
 		finally

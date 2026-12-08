@@ -103,6 +103,26 @@ function runs(mask::BitMatrix)
 	out
 end
 
+"""Each tensor of the NRTR decoder `d` (or of its gradient) by the name of Kraken's NRTRHead."""
+function nrtr_tensors(d::Seshat.NRTRDecoder)
+	out = Dict{String, Array{Float32}}("input_proj.weight" => d.input_weight, "embedding.embedding.weight" => d.embedding,
+		"tgt_word_prj.weight" => d.output_weight)
+	for (k, b) in enumerate(d.blocks)
+		n = "decoder.$(k - 1)."
+		for (name, a) in (("self_attn.qkv.weight", b.qkv_weight), ("self_attn.qkv.bias", b.qkv_bias),
+				("self_attn.out_proj.weight", b.self_weight), ("self_attn.out_proj.bias", b.self_bias),
+				("norm1.weight", b.norm1.weight), ("norm1.bias", b.norm1.bias), ("cross_attn.q.weight", b.q_weight),
+				("cross_attn.q.bias", b.q_bias), ("cross_attn.kv.weight", b.kv_weight), ("cross_attn.kv.bias", b.kv_bias),
+				("cross_attn.out_proj.weight", b.cross_weight), ("cross_attn.out_proj.bias", b.cross_bias),
+				("norm2.weight", b.norm2.weight), ("norm2.bias", b.norm2.bias), ("mlp.fc1.weight", b.fc1_weight),
+				("mlp.fc1.bias", b.fc1_bias), ("mlp.fc2.weight", b.fc2_weight), ("mlp.fc2.bias", b.fc2_bias),
+				("norm3.weight", b.norm3.weight), ("norm3.bias", b.norm3.bias))
+			out[n * name] = a
+		end
+	end
+	out
+end
+
 @testset "Seshat" begin
 	@testset "polygon masks as Pillow draws them" begin
 		got = [runs(Seshat.polygon_mask(points(c["points"]), c["width"], c["height"])) for c in FIXTURES["masks"]]
@@ -315,6 +335,50 @@ end
 		end
 		@test sort!(collect(muon)) == sort!([p.name for p in Seshat.ppocr_parameters(layers[1]) if p.group === :muon])
 		@test maximum(differences) < 1e-3
+	end
+
+	@testset "guided training of CTC: the decoder's loss and gradient as Kraken's NRTRHead computes them, and PP-OCRv6 trained with it" begin
+		case = FIXTURES["gtc"]
+		channels, tokens, width, columns = case["channels"], case["tokens"], case["width"], case["columns"]
+		decoder = Seshat.nrtr_decoder(Xoshiro(1), channels, tokens - 2, width; layers = case["layers"])
+		# each tensor of Kraken's NRTRHead, in its order, filled by the fixture's formula; a value's place in the decoder from
+		# its place in PyTorch's tensor: (outputs, inputs) as it is, the embedding's (tokens, width) the other way round
+		at(name, array, i) = name == "embedding.embedding.weight" ? array[i[2] + 1, i[1] + 1] : array[(i .+ 1)...]
+		tensors = nrtr_tensors(decoder)
+		for (j, p) in enumerate(case["parameters"])
+			name, shape = p["name"], Int.(p["shape"])
+			array = tensors[name]
+			for k in 0:prod(shape) - 1
+				wave = sin(0.7k + 1.3(j - 1) + 0.1)
+				value = length(shape) == 2 ? wave * sqrt(2 / sum(shape)) : occursin("norm", name) && endswith(name, "weight") ?
+					1 + 0.1wave : 0.05wave
+				i = length(shape) == 2 ? divrem(k, shape[2]) : (k,)
+				name == "embedding.embedding.weight" ? (array[i[2] + 1, i[1] + 1] = value) : (array[(i .+ 1)...] = value)
+			end
+		end
+		features = Float32[0.5sin(0.37((c - 1) * columns + (w - 1)) + 0.2) for c in 1:channels, w in 1:columns]
+		labels = Int.(case["labels"]) .+ 1
+		gradient = Seshat.Enzyme.make_zero(decoder)
+		dfeatures = Seshat.nrtr_gradient!(gradient, decoder, features, labels, nothing, 1.0f0 / (length(labels) + 1))
+		# each gradient's sampled values, and the backbone output's, against PyTorch's, relative to the largest
+		grads = nrtr_tensors(gradient)
+		difference(p) = maximum(abs(at(p["name"], grads[p["name"]], Int.(i)) - v) for (i, v) in zip(p["indices"], p["values"])) /
+			maximum(abs, p["values"])
+		expected = reduce(vcat, [transpose(Float64.(row)) for row in case["features"]])
+		groups = Dict(:muon => "muon_hidden_linear", :decay => "adamw_decay", :no_decay => "adamw_no_decay")
+		names = Dict(objectid(a) => name for (name, a) in tensors)
+		ours = Dict(v => sort([names[objectid(w)] for (w, g) in Seshat.decoder_weights(decoder) if g === k]) for (k, v) in groups)
+		@test (isapprox(gradient.loss[1], case["loss"]; rtol = 1e-5), maximum(difference, case["parameters"]) < 1e-4,
+				maximum(abs.(dfeatures .- expected)) / maximum(abs, expected) < 1e-4, ours) ==
+			(true, true, true, Dict(k => sort(String.(v)) for (k, v) in case["groups"]))
+		# an epoch of PP-OCRv6 [Medium] with it, at a constant learning rate (the cosine's first step is at 0): the
+		# decoder's loss reported, and the model returned trained, without it
+		model = load_model(:ppocr_medium)
+		tuned, report = fine_tune(model, [joinpath(DATA, "page.alto.xml")]; epochs = 1, batch_size = 2, gtc = true,
+			schedule = :constant, verbose = false, rng = Xoshiro(1))
+		changed = any(pair -> first(pair[1]) != first(pair[2]), zip(Seshat.weights(Tuple(Seshat.network_layers(model))), Seshat.weights(Tuple(Seshat.network_layers(tuned)))))
+		@test (isfinite(report.epochs[1].gtc_loss) && report.epochs[1].gtc_loss > 0, Seshat.network_layers(tuned)[1].decoder,
+				changed, typeof(tuned)) == (true, nothing, true, PPOCRRecogniser)
 	end
 
 	@testset "the learning rate of each step of Kraken's AdamW+Muon, as its LambdaLR gives it" begin

@@ -100,6 +100,7 @@ include("checks.jl")
 include("vision.jl")
 include("tesseract.jl")
 include("ppocr.jl")
+include("guided.jl")
 include("ppocr_training.jl")
 include("workflow.jl")
 

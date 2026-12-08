@@ -212,6 +212,7 @@ function weights(layers)
 			for p in ppocr_parameters(layer)
 				p.trainable && push!(out, (p.array, 1))
 			end
+			layer.decoder === nothing || append!(out, [(w, 1) for (w, _) in decoder_weights(layer.decoder)])
 		end
 	end
 	out
@@ -219,8 +220,8 @@ end
 
 """
 The group of each of the weights of `layers` (in the order of [`weights`](@ref)) in Kraken's AdamW+Muon: `:muon`, the
-weight matrices of PP-OCRv6's Transformer blocks; `:decay`, the other weights of two or more dimensions; `:no_decay`,
-the biases and the weights of normalisations.
+weight matrices of PP-OCRv6's Transformer blocks, and those of the decoder of guided training but its output; `:decay`,
+the other weights of two or more dimensions; `:no_decay`, the biases and the weights of normalisations.
 """
 function weight_groups(layers)
 	out = Symbol[]
@@ -237,6 +238,7 @@ function weight_groups(layers)
 			for p in ppocr_parameters(layer)
 				p.trainable && push!(out, p.group)
 			end
+			layer.decoder === nothing || append!(out, [group for (_, group) in decoder_weights(layer.decoder)])
 		end
 	end
 	out
@@ -475,8 +477,14 @@ trains it otherwise:
   ÷ 8, is left out of the training and the validation; Kraken puts another line of the training data in its place.
 - Each line runs through the network at its own width, where Kraken pads the lines of a batch to the widest and masks
   the padding.
-- The batch normalisations keep their running means and variances, their weights and biases trained; the CTC loss is
-  the only loss, where Kraken adds that of an auxiliary head when the model has one.
+- The batch normalisations keep their running means and variances, their weights and biases trained.
+- `gtc = false`: the CTC loss alone. With `gtc = true`, guided training of CTC, as Kraken's: an attention decoder
+  (NRTR, 4 blocks, 512 wide for PP-OCRv6 [Medium], 384 for the others), drawn from `rng`, reads the backbone's output
+  and learns to write the text of each line, each character from those before it; its loss, the cross-entropy of its
+  characters with a label smoothing of 0.1, the mean over the characters of the batch (each line's end counted as
+  one), is added to the CTC loss, its weights trained with the rest by the same optimiser (Muon for its weight matrices
+  but the last), and the model returned is without it. While the backbone is frozen, the decoder is trained, and does not
+  change the backbone. The report gives the mean of its loss over the batches of each epoch.
 
 - `batch_size = :auto`: the lines of each step of training, padded to the widest, run on Julia's threads; `:auto` is the
   number of the computer's cores (`Sys.CPU_THREADS`), so that a batch keeps every core busy when Julia runs a thread on
@@ -549,8 +557,8 @@ trains it otherwise:
   `catmus-medieval-1.6.2:czech`; the label of `model`, its base model; the folders of `pages` (or of the pages of its lines), its training data;
   `languages`, the languages of `pages`; and the references of `model`.
 
-`report` gives the epochs (each with its mean loss per line, character and word accuracies, seconds and the learning
-rate of its last step), the best of
+`report` gives the epochs (each with its mean loss per line, character and word accuracies, seconds, the learning
+rate of its last step and, with `gtc = true`, the mean loss of the decoder over its batches, else `nothing`), the best of
 them, the number of training and validation lines, the lines left out and the characters added and removed.
 """
 function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
@@ -560,7 +568,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		plateau_patience::Int = 5, freeze_backbone::Int = 0, epochs::Union{Nothing, Int} = default_epochs(model), lag::Int = 10, min_epochs::Int = 0, partition::Real = 0.9,
 		normalisation = default_normalisation(model), normalization = normalisation, reorder::Bool = true,
 		base_direction::Union{Nothing, Symbol} = nothing, resize::Symbol = :fail, augment::Bool = false,
-		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
+		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, gtc::Bool = false,
 		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(), label::AbstractString = "fine-tuned", languages::AbstractString = "")
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
 	batch_size isa Int && batch_size >= 1 ||
@@ -589,6 +597,10 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		throw(ArgumentError("$(typeof(optimiser)) has no learning rate to set, warm up or schedule."))
 	learning_rate === nothing || (optimiser = Optimisers.adjust(optimiser, base))
 	check_backend(network_layers(model), backend)
+	gtc && !(model isa PPOCRRecogniser) &&
+		throw(ArgumentError("gtc = true is guided training of CTC, which Kraken uses for PP-OCRv6 models, not for $(typeof(model))."))
+	gtc && !(backend isa ADTypes.NoAutoDiff) &&
+		throw(ArgumentError("gtc = true trains with Seshat's own backward pass (backend = NoAutoDiff())."))
 	# normalization, the name of the keyword spelt with a z, read in place of normalisation when it is given
 	form = normalization === nothing ? nothing : Symbol(normalization)
 	train, skipped = training_set(model, pages, form; reorder, base_direction)
@@ -636,17 +648,21 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	isempty(valid) && throw(ArgumentError("No lines to validate on."))
 	reduction = loss_reduction(tuned)
 	layers = Tuple(network_layers(tuned))
+	# guided training: the body with a decoder, its weights after the body's
+	gtc && (layers = with_decoder(layers, length(labels(tuned)), rng))
+	decoder_count = gtc ? length(decoder_weights(first(layers).decoder)) : 0
 	parameters = weights(layers)
 	state = Optimiser(optimiser, parameters, weight_groups(layers))
-	# the weights of the output layer, the last, which alone are trained while the backbone is frozen
+	# the weights of the output layer, the last, which alone are trained while the backbone is frozen, with the decoder's
 	output = length(weights(Base.front(layers))) + 1:length(parameters)
+	guided = output.start - decoder_count:output.start - 1
 	# Kraken's count of steps (Lightning's global step), the learning rate (and the momentum of a 1cycle) of the next
 	# step, the steps of the schedule, and the best accuracy and the epochs without it of a reduce-on-plateau
 	steps, rate, momentum, scheduler_steps, plateau_best, plateau_bad = 0, base, nothing, 0, -Inf, 0
 	cycle = schedule === :one_cycle ? epochs * length(train) : 0
 	schedule === :one_cycle && ((rate, momentum) = one_cycle(base, cycle, 0))
-	history = NamedTuple{(:epoch, :loss, :accuracy, :word_accuracy, :seconds, :learning_rate),
-		Tuple{Int, Float64, Float64, Float64, Float64, Union{Nothing, Float64}}}[]
+	history = NamedTuple{(:epoch, :loss, :accuracy, :word_accuracy, :seconds, :learning_rate, :gtc_loss),
+		Tuple{Int, Float64, Float64, Float64, Float64, Union{Nothing, Float64}, Union{Nothing, Float64}}}[]
 	best, best_layers, best_score = 0, deepcopy(network_layers(tuned)), -Inf
 	# Lightning's early stopping on the accuracy: once it calls for a stop, training stops when `min_epochs` are done
 	score_to_beat, waiting, stopping = -Inf, 0, false
@@ -658,6 +674,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		epoch += 1
 		started = time()
 		total = 0.0
+		guide_total, batches = 0.0, 0
 		used = rate
 		for batch in Iterators.partition(Random.randperm(rng, length(train)), batch_size)
 			lines = [network_input(tuned, train[i].image) for i in batch]
@@ -667,11 +684,16 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			# PyTorch's reduction `mean`: each line's loss over the length of its text, averaged over the batch
 			scales = reduction === :mean ? [1.0f0 / Float32(length(batch) * max(1, length(targets[i]))) for i in batch] :
 				ones(Float32, length(batch))
+			# Kraken's loss of guided training: the mean over the characters of the batch, each line's end counted
+			characters = gtc ? sum(length(targets[i]) + 1 for i in batch) : 0
+			guide_scales = fill(gtc ? 1.0f0 / Float32(characters) : 0.0f0, length(batch))
 			loss, gradient = batch_gradient(layers, padded_lines(lines), [input_width(x) for x in lines], targets[batch], seeds;
-				backend, first_trained = frozen ? length(layers) : 1, scales)
+				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales)
 			total += loss
+			gtc && (guide_total += first(gradient).decoder.loss[1])
+			batches += 1
 			gradients = [g for (g, _) in weights(gradient)]
-			active = frozen ? output : eachindex(parameters)
+			active = frozen ? vcat(guided, output) : eachindex(parameters)
 			scheduled && (rate = Float64(schedule(steps + 1)))
 			muon && (rate = base * muon_factor(schedule, warmup, total_steps, Float64(cosine_minimum) / base, steps))
 			used = rate
@@ -704,9 +726,11 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 				plateau_bad = 0
 			end
 		end
+		gtc_loss = gtc ? guide_total / batches : nothing
 		push!(history, (epoch = epoch, loss = total / length(train), accuracy = score, word_accuracy = words,
-			seconds = time() - started, learning_rate = used))
-		verbose && println("Epoch ", epoch, ": mean loss ", round(total / length(train); digits = 4), ", accuracy ",
+			seconds = time() - started, learning_rate = used, gtc_loss = gtc_loss))
+		verbose && println("Epoch ", epoch, ": mean loss ", round(total / length(train); digits = 4),
+			gtc ? ", GTC loss $(round(gtc_loss; digits = 4))" : "", ", accuracy ",
 			round(score; digits = 4), ", ", round(time() - started; digits = 1), " s")
 		verbose && flush(stdout)
 		improved = score > best_score
@@ -779,7 +803,8 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 			"added_classes" => r.added_classes, "removed_classes" => r.removed_classes))
 	elseif r !== nothing
 		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "cer" => 1 - e.accuracy,
-			"wer" => 1 - e.word_accuracy, "learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
+			"wer" => 1 - e.word_accuracy, "learning_rate" => e.learning_rate, "seconds" => e.seconds,
+			"gtc_loss" => get(e, :gtc_loss, nothing)) for e in r.epochs]
 		merge!(summary, Dict{String, Any}("best" => r.best, "training_lines" => r.training_lines,
 			"validation_lines" => r.validation_lines, "skipped_lines" => r.skipped_lines,
 			"added_characters" => r.added_characters, "removed_characters" => r.removed_characters))

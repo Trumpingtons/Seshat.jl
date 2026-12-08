@@ -176,10 +176,12 @@ The CTC loss of the line `x` of `len` columns (padded) with the labels `target`,
 by hand: one pass forward and one back, with no automatic differentiation. The pass back stops at the
 `first_trained`-th layer, the gradients of the layers before it left at zero. `prepared` is what
 [`prepare_layer`](@ref) gives for each layer, computed once for a batch; with `finish = false`, the gradient is left
-for [`finish_gradient!`](@ref) to make whole once the gradients of the lines of a batch are added up.
+for [`finish_gradient!`](@ref) to make whole once the gradients of the lines of a batch are added up. A first layer with
+a decoder of guided training ([`guide!`](@ref)) adds the gradient of the decoder's loss times `guide_scale`.
 """
 function backpropagation(layers::Tuple, x::Array{Float32, 4}, len::Int, seed, target::AbstractVector{Int},
-		first_trained::Int = 1, scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), finish::Bool = true)
+		first_trained::Int = 1, scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), finish::Bool = true,
+		guide_scale::Float32 = 0.0f0)
 	saved = Vector{Any}(undef, length(layers))
 	y = x
 	for (k, layer) in enumerate(layers)
@@ -190,6 +192,7 @@ function backpropagation(layers::Tuple, x::Array{Float32, 4}, len::Int, seed, ta
 	dy = zeros(Float32, size(y))
 	dy[1:len, 1, :, 1] = permutedims(weights)
 	grads = Enzyme.make_zero(layers)
+	saved[1] = guide!(grads[1], layers[1], saved[1], target, seed, guide_scale, first_trained == 1)
 	for k in length(saved):-1:first_trained
 		dy = layer_backward!(grads[k], layers[k], saved[k], dy, k == first_trained)
 	end

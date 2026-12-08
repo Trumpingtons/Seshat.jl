@@ -1185,9 +1185,19 @@ PP-OCRv6 is trained further with Kraken 7.2's settings for it, not those of a VG
   is left out; Kraken puts another training line in its place. Each line goes through the network at its own width,
   where Kraken pads the lines of a batch to the widest and masks the padding.
 \item \textbf{Defaults.} 100 epochs and batches of 64 lines.
+\item \textbf{Guided training.} With \texttt{gtc = true}, guided training of CTC
+  (\nmcite{hu2020}{Hu et al., 2020}), as \texttt{ketos train} always trains PP-OCRv6: an attention decoder (NRTR,
+  \nmcite{sheng2019}{Sheng, Chen and Xu, 2019}) of 4 blocks, 512 wide for PP-OCRv6 [Medium] and 384 for the others,
+  reads the backbone's output and learns to write the text of each line, each character from those before it. Its loss,
+  the cross-entropy of its characters with a label smoothing of 0.1, the mean over the characters of the batch (each
+  line's end counted as one), is added to the CTC loss, so that its gradient reaches the backbone too. It starts from
+  random weights, since a published model does not hold them, is trained with the rest (Muon for its weight matrices
+  but the last), and is not saved: reading uses the CTC head alone. Its backward pass is written by hand too: on a
+  small decoder of Kraken's \texttt{NRTRHead} (64 wide, 2 blocks), its loss is 2.6639886, PyTorch's 2.6639886, the
+  gradient of each of its tensors within $5\times10^{-5}$ of PyTorch's, relative to the tensor's largest value, and
+  that of the backbone's output within $2.4\times10^{-6}$. Off by default.
 \item \textbf{Left out.} The batch normalisations keep the means and variances they were trained with, their weights
-  and biases trained, where Kraken updates them from each batch; the CTC loss is the only loss, where Kraken adds that
-  of the model's second head (NRTR), which reading does not use.
+  and biases trained, where Kraken updates them from each batch.
 \end{itemize}
 The backward pass is written for the network as it is laid out for speed, each batch normalisation folded into the
 convolution before it. The gradient of a folded convolution is carried back to the three things it was made of: the
@@ -1394,7 +1404,7 @@ Lanczos scaling, the reading of ALTO and PAGE files, the lines of a small drawn 
 CTC loss of Kraken's training on those lines, its gradient and two steps of training, the gradient of a small network
 with group normalisation that Kraken built, the line-finding network on that page, and the lines, blocks and ALTO file
 that Kraken makes from drawn maps standing in for the network's, and the two drawn lines read by PP-OCRv6 [Medium],
-with the places of their characters and their confidences. They also save a model, unchanged and changed, and read
+with the places of their characters and their confidences, and the loss of guided training on a small decoder of Kraken's \texttt{NRTRHead} and its gradient. They also save a model, unchanged and changed, and read
 it back. With \texttt{SESHAT\_TEST\_BACKENDS=true}, the gradients by Enzyme and Mooncake are tested against
 PyTorch's too.
 
@@ -1840,6 +1850,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
+\nmref{hu2020}{Hu, W., Cai, X., Hou, J., Yi, S. and Lin, Z. (2020). GTC: guided training of CTC towards efficient and accurate scene text recognition. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11005--11012. \nmdoi{10.1609/aaai.v34i07.6735}}
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
@@ -1850,6 +1861,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{newton1687}{Newton, I. (1687). \emph{Philosophiae naturalis principia mathematica}. Londini: Jussu Societatis Regiae ac typis Josephi Streater. The Boston Public Library's copy on the Internet Archive, \href{https://archive.org/details/philosophiaenatu00newt_0}{\color{pblue}archive.org/details/philosophiaenatu00newt\_0}; its keyboarded text, EEBO-TCP A52251, Text Creation Partnership (2003), CC0 1.0, \href{https://github.com/textcreationpartnership/A52251}{\color{pblue}github.com/textcreationpartnership/A52251}}
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
+\nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. W. (2009). Hybrid Page Layout Analysis via Tab-Stop Detection. In \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. IEEE. \nmdoi{10.1109/ICDAR.2009.257}}
 }

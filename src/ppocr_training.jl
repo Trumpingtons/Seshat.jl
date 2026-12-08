@@ -12,14 +12,18 @@
 
 """
 The backbone and the neck of a PP-OCRv6 network of the size `variant`, as fine-tuning trains them: the first of its two
-layers in training (`network_layers`), the head, a `Linear`, being the second.
+layers in training (`network_layers`), the head, a `Linear`, being the second. In guided training of CTC, `decoder` is
+the NRTR decoder that reads the backbone's output ([`NRTRDecoder`](@ref)); otherwise `nothing`.
 """
 struct PPOCRBody
 	variant::String
 	stem::BranchStem
 	blocks::Vector{LCNetBlock}
 	neck::LightSVTR
+	decoder::Union{Nothing, NRTRDecoder}
 end
+
+PPOCRBody(variant::String, stem::BranchStem, blocks::Vector{LCNetBlock}, neck::LightSVTR) = PPOCRBody(variant, stem, blocks, neck, nothing)
 
 # Kraken's dropout in the neck's Transformer blocks (LightSVTRNeck's drop_rate and attn_drop_rate)
 const PPOCR_DROPOUT = 0.1
@@ -602,6 +606,8 @@ function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float
 	keep_folded!(gneck.local_conv, depthwise_layout(neck.local_conv, dW), db)
 	dreduce = activation_back(dz .+ dinput, saved.reduce_pre, Val(:silu))
 	dfeatures .+= pointwise_backward!(gneck.reduce, net.reduce, features, dreduce, true)
+	# the gradient of guided training's decoder, which reads the backbone's output too (see guide!)
+	hasproperty(saved, :guide) && (dfeatures .+= saved.guide)
 	# the average of the whole height and 2 columns
 	channels, width, height = saved.size
 	dy = zeros(Float32, channels, width, height)
@@ -656,6 +662,22 @@ function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float
 	dW, db, _ = dense_backward(stem1, x, relu_back!(da, a), false)
 	keep_folded!(gstem.stem1, dense_layout(stem.stem1, dW), db)
 	g
+end
+
+function guide!(grad::PPOCRBody, layer::PPOCRBody, saved, target, seed, scale::Float32, backbone::Bool)
+	layer.decoder === nothing && return saved
+	features = saved.features
+	dfeatures = nrtr_gradient!(grad.decoder, layer.decoder, reshape(features, size(features, 1), :), target, seed, scale)
+	backbone ? merge(saved, (guide = reshape(dfeatures, size(features)),)) : saved
+end
+
+"""`layers` with a new NRTR decoder, drawn from `rng`, for guided training of their PP-OCRv6 body, the first, whose model has `labels` labels."""
+function with_decoder(layers::Tuple, labels::Int, rng)
+	body = first(layers)
+	body isa PPOCRBody || throw(ArgumentError("gtc = true trains PP-OCRv6 models, whose training has a decoder to guide it."))
+	channels = size(body.blocks[end].compress.weight, 4)
+	decoder = nrtr_decoder(rng, channels, labels, NRTR_WIDTHS[body.variant])
+	(PPOCRBody(body.variant, body.stem, body.blocks, body.neck, decoder), Base.tail(layers)...)
 end
 
 """The line `x` (width, height, 3, 1), padded, cut to its own `len` columns, as the network reads it (3, width, height)."""
