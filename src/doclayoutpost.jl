@@ -768,12 +768,7 @@ function segment_output(model::DocLayoutSegmenter, output::NamedTuple, prepared:
 	width, height = size(image, 2), size(image, 3)
 	found = doclayout_regions(output.logits, output.boxes, output.successor, output.relative, model.labels, width, height;
 		model.settings...)
-	regions = map(enumerate(found)) do (i, r)
-		x1, y1, x2, y2 = r.box
-		corners = r.quad === nothing ? [(x1, y1), (x2, y1), (x2, y2), (x1, y2)] :
-			[(clamp(round(Int, x), 0, width), clamp(round(Int, y), 0, height)) for (x, y) in r.quad]
-		Region("region_$(i)", r.label, corners)
-	end
+	regions = [Region("region_$(i)", r.label, region_outline(r, width, height)) for (i, r) in enumerate(found)]
 	Segmentation(path, width, height, TextLine[], String[], regions, Vector{Int}[])
 end
 

@@ -28,11 +28,17 @@ end
 
 geos_coordinates(g) = LibGEOS.GeoInterface.coordinates(g)
 
-"""The x and the y of the points of the line or ring `g`, read from its coordinate sequence."""
+"""
+The x and the y of the points of the line or ring `g`, read from its coordinate sequence. The sequence is GEOS's own
+storage within `g`, so `g` is kept from the garbage collector while it is read: freed meanwhile, as `getX` allocates,
+its finalizer would leave the sequence pointing at freed memory.
+"""
 function geos_xy(g::Union{LibGEOS.LineString, LibGEOS.LinearRing})
 	context = LibGEOS.get_context(g)
-	sequence = LibGEOS.getCoordSeq(g, context)
-	LibGEOS.getX(sequence, context), LibGEOS.getY(sequence, context)
+	GC.@preserve g begin
+		sequence = LibGEOS.getCoordSeq(g, context)
+		LibGEOS.getX(sequence, context), LibGEOS.getY(sequence, context)
+	end
 end
 
 """The points (x, y) of `g`, a line or a ring."""

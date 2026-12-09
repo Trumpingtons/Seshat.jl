@@ -1,4 +1,4 @@
-# The workflow of automatic transcription, from a REPL, as Steps 1 to 4 of Pollis's Transcription panel run it: a
+# The workflow of automatic transcription, from a REPL, as Pollis's Transcription panel runs it without its Layout Phase: a
 # document (its pages, its transcription benchmark, the characters it holds), its lines found, its lines read, and the
 # text read compared with the benchmark. Each step prints what it finds, writes the files the panel writes, and ends
 # with its time, the memory it allocated, the matrix library and the number of Julia's threads.

@@ -1537,6 +1537,18 @@ of the model, with six settings, each with and without splitting, Seshat gives t
 PaddleX 3.8.0, their corners to the last digit, and the same 5,872 crops, byte for byte, with the same matrices.
 Splitting adds about 0.03 s to a page, and the crops as much.
 
+\textbf{Lines in the order of the regions.} \fn{order\_lines} puts the lines any segmentation model found on a page in
+the reading order of the regions PP-DocLayoutV4 found on it: each line goes to the region that holds the largest share
+of its baseline, the lines of a region keep the order the model gave them, and the lines of no region come last.
+\fn{segment\_regions} finds the lines region by region instead, so that no line runs from one region into another,
+as across two columns: the model sees the page whitened all but one region, at the page's size, since a model such as
+BLLA scales what it is given to a height of its own, and runs once for each region, by default each region of text,
+formulas or tables, not of pictures. Both give a \fn{Segmentation} whose regions are PP-DocLayoutV4's, with their
+kinds, which \fn{write\_lines} writes to ALTO or PAGE. For a document, \fn{analyse\_pages} finds the regions of each
+page, \fn{write\_regions} writes them alone, to draw them on the page, and \fn{segment\_pages}, given them as
+\texttt{regions}, orders the lines by them, or with \texttt{by\_region = true} finds them region by region. Region by
+region costs a run of the model for each region: about five times as long on a printed page of six regions.
+
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
 and reading them were run both in Julia and in Kraken on the test pages of the ICDAR 2026 Competition on Multilingual

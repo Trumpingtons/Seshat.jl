@@ -79,16 +79,25 @@ end
 page_time(seconds::Real) = seconds < 60 ? string(round(seconds; digits = 1), " s") : duration_text(seconds)
 
 """
-	segment_pages(segmenter, files, images = files; text_direction = "horizontal-lr") -> Vector{Segmentation}
+	segment_pages(segmenter, files, images = files; text_direction = "horizontal-lr", regions = nothing,
+		by_region = false) -> Vector{Segmentation}
 
 The lines `segmenter` finds on each page: on `images`, the page images it reads (each of `files` turned over, say), each
-segmentation naming its image by its path from the folder of its page in `files`. Prints the number of lines of each
-and the time it took.
+segmentation naming its image by its path from the folder of its page in `files`. With `regions`, the regions
+PP-DocLayoutV4 found on each page ([`analyse_pages`](@ref)), the lines of a page are put in the reading order of its
+regions ([`order_lines`](@ref)), or, with `by_region = true`, found region by region ([`segment_regions`](@ref)); each
+segmentation then holds the regions, with their kinds. Prints the number of lines of each page and the time it took.
 """
-function segment_pages(segmenter, files, images = files; text_direction::AbstractString = "horizontal-lr")
-	map(files, images) do file, image
+function segment_pages(segmenter, files, images = files; text_direction::AbstractString = "horizontal-lr", regions = nothing,
+		by_region::Bool = false)
+	regions === nothing || length(regions) == length(files) ||
+		throw(ArgumentError("regions has $(length(regions)) pages of regions for $(length(files)) pages."))
+	map(eachindex(files), files, images) do k, file, image
 		started = time()
-		segmentation = segment(segmenter, read_image(image); path = relpath(image, dirname(file)), text_direction)
+		page, path = read_image(image), relpath(image, dirname(file))
+		segmentation = regions === nothing ? segment(segmenter, page; path, text_direction) :
+			by_region ? segment_regions(segmenter, page, regions[k]; path, text_direction) :
+			order_lines(segment(segmenter, page; path, text_direction), regions[k])
 		n = length(segmentation.lines)
 		println(basename(file), ": ", n, n == 1 ? " line" : " lines", " found in ", page_time(time() - started))
 		segmentation

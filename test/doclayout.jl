@@ -3,7 +3,18 @@
 # doclayout_page.jpg, page 3 of Seshat's vignette, with LayoutDetection's defaults, PaddleOCR-VL-1.8's settings and nine
 # others; PaddleX's formula splitting and crops of the regions (formula_reference.toml) on formula_bent.jpg and
 # formula_tilt.jpg, a page of formulas typeset for these tests, bent and tilted; numpy's argsort, by which PaddleX sorts
-# its regions; and PaddleX's plan to straighten a page.
+# its regions; PaddleX's plan to straighten a page; and the lines of a page put in the order of its regions, or found
+# region by region.
+
+"""A segmenter for the tests: one line under the ink of the page it is given, from its first column of ink to its last."""
+struct InkSegmenter <: Seshat.AbstractSegmenter end
+
+function Seshat.segment(::InkSegmenter, image::Array{UInt8, 3}; path::AbstractString = "", kwargs...)
+	ink = findall(<(0x80), image[1, :, :])
+	lines = isempty(ink) ? TextLine[] :
+		[TextLine("ink", [(minimum(first.(Tuple.(ink))) - 1, maximum(last.(Tuple.(ink))) - 1), (maximum(first.(Tuple.(ink))) - 1, maximum(last.(Tuple.(ink))) - 1)], nothing, "")]
+	Seshat.Segmentation(path, size(image, 2), size(image, 3), lines, fill("ink", length(lines)), Seshat.Region[], [Int[] for _ in lines])
+end
 
 @testset "PP-DocLayoutV4: PaddleOCR's regions" begin
 	model = load_segmenter(:pp_doclayoutv4)
@@ -76,6 +87,44 @@ end
 	# splitting asks for the page
 	@test_throws ArgumentError Seshat.doclayout_regions(zeros(Float32, 25, 1), zeros(Float32, 4, 1), zeros(Float32, 1, 1),
 		zeros(Float32, 1, 1), load_segmenter(:pp_doclayoutv4).labels, 100, 100; layout_split_formula = true)
+end
+
+@testset "PP-DocLayoutV4: the lines of a page in the order of its regions, or found region by region" begin
+	square(x1, y1, x2, y2) = ((Float32(x1), Float32(y1)), (Float32(x2), Float32(y1)), (Float32(x2), Float32(y2)), (Float32(x1), Float32(y2)))
+	regions = [Seshat.LayoutRegion("text", 22, 0.9f0, (0, 0, 100, 50), nothing, 1),
+		Seshat.LayoutRegion("text", 22, 0.9f0, (0, 60, 100, 110), square(0, 60, 100, 110), 2),
+		Seshat.LayoutRegion("header", 12, 0.9f0, (0, 120, 100, 140), nothing, nothing)]
+	# a line in the second region, one in the first, one in none, one more in the first than in the second, one in the third
+	baselines = [[(10, 80), (90, 80)], [(10, 20), (90, 20)], [(10, 200), (90, 200)], [(10, 30), (10, 70)], [(10, 130), (90, 130)]]
+	lines = [TextLine("l$(k)", b, nothing, "") for (k, b) in enumerate(baselines)]
+	s = Seshat.Segmentation("page.png", 100, 220, lines, ["k1", "k2", "k3", "k4", "k5"], Seshat.Region[], [Int[] for _ in lines])
+	b = order_lines(s, regions)
+	@test ([l.baseline for l in b.lines], [l.id for l in b.lines], b.kinds, b.line_regions, [r.kind for r in b.regions], b.regions[2].boundary) ==
+		(baselines[[2, 4, 1, 5, 3]], ["line_1", "line_2", "line_3", "line_4", "line_5"], ["k2", "k4", "k1", "k5", "k3"],
+			[[1], [1], [2], [3], Int[]], ["text", "text", "header"], [(0, 60), (100, 60), (100, 110), (0, 110)])
+	# ink in each region and outside them all: each region is seen alone, the page whitened around it, at the page's size
+	image = fill(0xff, 3, 100, 220)
+	image[:, 11:40, 11:30] .= 0x00
+	image[:, 11:60, 71:90] .= 0x00
+	image[:, 11:40, 125:135] .= 0x00
+	image[:, 11:90, 171:180] .= 0x00
+	c = segment_regions(InkSegmenter(), image, regions; kinds = ["text"])
+	@test ([l.baseline for l in c.lines], c.line_regions, [l.id for l in c.lines]) ==
+		([[(10, 29), (39, 29)], [(10, 89), (59, 89)]], [[1], [2]], ["line_1", "line_2"])
+	@test [l.baseline for l in segment_regions(InkSegmenter(), image, regions).lines] == [[(10, 29), (39, 29)], [(10, 89), (59, 89)], [(10, 134), (39, 134)]]
+	# the same page as a file: its one line of ink, in no region, or its lines found region by region; its regions alone
+	# written for drawing, beside it in .regions, naming it from there
+	mktempdir() do folder
+		file = joinpath(folder, "page.png")
+		Seshat.FileIO.save(file, Seshat.ColorTypes.Gray.(permutedims(image[1, :, :]) ./ 255))
+		ordered = only(segment_pages(InkSegmenter(), [file]; regions = [regions]))
+		by_region = only(segment_pages(InkSegmenter(), [file]; regions = [regions], by_region = true))
+		written = only(write_regions([file], [regions]))
+		text = read(written, String)
+		@test (ordered.line_regions, length(ordered.regions), by_region.line_regions, written, count("<TextBlock ", text),
+			occursin("<fileName>../page.png</fileName>", text), occursin("LABEL=\"header\"", text), occursin("<TextLine", text)) ==
+			([Int[]], 3, [[1], [2], [3]], joinpath(folder, ".regions", "page.alto.xml"), 3, true, true, false)
+	end
 end
 
 @testset "PP-DocLayoutV4: numpy's argsort and PaddleX's page correction" begin
