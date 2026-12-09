@@ -36,15 +36,20 @@ function Base.show(io::IO, model::BaselineSegmenter)
 end
 
 """
-	load_segmenter(path) -> Union{BaselineSegmenter, RTMDetSegmenter}
+	load_segmenter(path) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
 
 The segmentation model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
 as blla.mlmodel, the file of BLLA, or a safetensors file (.safetensors), whose segmentation model, the only one of the
 file, is built from its VGSL specification. Its layers are read as `load_model` reads them, and its class mapping from
-Kraken's metadata. An ONNX file (.onnx) is read as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults.
+Kraken's metadata. An ONNX file (.onnx) is read as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults. A
+folder of PaddlePaddle's safetensors repository, or its `model.safetensors`, is read as PP-DocLayoutV4 with
+[`load_doclayout`](@ref), or as PP-OCRv6's detection model with [`load_paddledet`](@ref), with their defaults.
 """
 function load_segmenter(path::AbstractString)
 	endswith(lowercase(path), ".onnx") && return load_rtmdet(path)
+	# a folder of PaddlePaddle's PP-DocLayoutV4, or its model.safetensors
+	isdir(path) && is_doclayout_folder(path) && return load_doclayout(path)
+	basename(path) == "model.safetensors" && is_doclayout_folder(dirname(abspath(path))) && return load_doclayout(dirname(abspath(path)))
 	# a folder of PaddlePaddle's PP-OCRv6 detection model, or its model.safetensors
 	isdir(path) && return load_paddledet(path)
 	basename(path) == "model.safetensors" && is_paddledet_folder(dirname(abspath(path))) && return load_paddledet(dirname(abspath(path)))

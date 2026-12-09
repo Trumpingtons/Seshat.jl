@@ -653,6 +653,7 @@ end
 	include("parseq.jl")
 	include("ndlkotenocr.jl")
 	include("paddleocr.jl")
+	include("doclayout.jl")
 		# Steps 1 to 4 on the example's seven pages, which take some minutes, run on GitHub on each system
 	get(ENV, "SESHAT_WORKFLOW", "false") == "true" && include("workflow.jl")
 end

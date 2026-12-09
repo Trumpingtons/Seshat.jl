@@ -56,6 +56,7 @@ export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_li
 export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
+export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 # the gradient of fine_tune and ctc_gradient (`backend`), from ADTypes: Seshat's own backward pass or an
@@ -111,6 +112,11 @@ include("paddledet.jl")
 include("parseq.jl")
 include("rtmdet.jl")
 include("xycut.jl")
+include("opencv.jl")
+include("doclayout.jl")
+include("doclayoutpost.jl")
+include("formulasplit.jl")
+include("doclayoutcrops.jl")
 include("workflow.jl")
 
 # Seshat's names as they were first spelt, with a z, kept so that code written for them still runs; fine_tune takes

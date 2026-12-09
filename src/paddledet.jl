@@ -643,47 +643,10 @@ end
 
 """
 The perspective transform from the corners `corners` to those of a rectangle of `width` by `height`, as OpenCV's
-`getPerspectiveTransform` finds it: the products of its system in single precision, solved by OpenCV's LU
-decomposition with partial pivoting.
+`getPerspectiveTransform` finds it (`perspective_transform`).
 """
-function perspective_transform(corners::Vector{NTuple{2, Float32}}, width::Int, height::Int)
-	target = ((0.0f0, 0.0f0), (Float32(width), 0.0f0), (Float32(width), Float32(height)), (0.0f0, Float32(height)))
-	A, b = zeros(8, 8), zeros(8)
-	for i in 1:4
-		(x, y), (u, v) = corners[i], target[i]
-		A[i, 1:3] .= (x, y, 1.0)
-		A[i + 4, 4:6] .= (x, y, 1.0)
-		A[i, 7:8] .= (-x * u, -y * u)
-		A[i + 4, 7:8] .= (-x * v, -y * v)
-		b[i], b[i + 4] = u, v
-	end
-	for i in 1:8
-		k = i
-		for j in i + 1:8
-			abs(A[j, i]) > abs(A[k, i]) && (k = j)
-		end
-		if k != i
-			A[[i, k], i:8] = A[[k, i], i:8]
-			b[i], b[k] = b[k], b[i]
-		end
-		d = -1 / A[i, i]
-		for j in i + 1:8
-			alpha = A[j, i] * d
-			for k in i + 1:8
-				A[j, k] += alpha * A[i, k]
-			end
-			b[j] += alpha * b[i]
-		end
-	end
-	for i in 8:-1:1
-		s = b[i]
-		for k in i + 1:8
-			s -= A[i, k] * b[k]
-		end
-		b[i] = s / A[i, i]
-	end
-	[b[1] b[2] b[3]; b[4] b[5] b[6]; b[7] b[8] 1.0]
-end
+perspective_transform(corners::Vector{NTuple{2, Float32}}, width::Int, height::Int) = perspective_transform(corners,
+	[(0.0f0, 0.0f0), (Float32(width), 0.0f0), (Float32(width), Float32(height)), (0.0f0, Float32(height))])
 
 """The inverse of the 3 by 3 matrix `m`, by its cofactors, as OpenCV's `invert` finds it."""
 function invert3(m::Matrix{Float64})
@@ -698,44 +661,22 @@ end
 """
 The quadrilateral `corners` of `image` (bands, width, height), PaddleOCR's order, straightened to a rectangle of
 `width` by `height` pixels as OpenCV's `warpPerspective` does with bicubic interpolation and its edges repeated: the
-perspective transform from the rectangle to the corners, each pixel's place in fixed point of 32nds of a pixel, found
-as OpenCV finds it on ARM processors, in blocks of columns, the first multiples of 16 of each block with fused
-multiply-adds.
+perspective transform from the rectangle to the corners, each pixel's place in fixed point of 32nds of a pixel as
+OpenCV finds it on Arm processors (`warp_places`).
 """
 function warp_perspective(image::AbstractArray{UInt8, 3}, corners::Vector{NTuple{2, Float32}}, width::Int, height::Int)
 	m = invert3(perspective_transform(corners, width, height))
 	bands, w, h = size(image)
 	out = Array{UInt8}(undef, bands, width, height)
-	block_height = min(16, height)
-	block_width = min(1024 ÷ block_height, width)
-	limit(z) = clamp(z, Float64(typemin(Int32)), Float64(typemax(Int32)))
-	@inbounds for y in 0:height - 1, start in 0:block_width:width - 1
-		x0 = m[1, 1] * start + m[1, 2] * y + m[1, 3]
-		y0 = m[2, 1] * start + m[2, 2] * y + m[2, 3]
-		w0 = m[3, 1] * start + m[3, 2] * y + m[3, 3]
-		columns = min(block_width, width - start)
-		fused = 16 * (columns ÷ 16)
-		for x1 in 0:columns - 1
-			if x1 < fused
-				W = fma(m[3, 1], Float64(x1), w0)
-				W = W != 0 ? 32 / W : 0.0
-				X = round(Int, limit(fma(m[1, 1], Float64(x1), x0) * W))
-				Y = round(Int, limit(fma(m[2, 1], Float64(x1), y0) * W))
-			else
-				W = w0 + m[3, 1] * x1
-				W = W != 0 ? 32 / W : 0.0
-				X = round(Int, limit((x0 + m[1, 1] * x1) * W))
-				Y = round(Int, limit((y0 + m[2, 1] * x1) * W))
+	warp_places(m, width, height) do x, y, X, Y
+		ix, iy = X >> 5, Y >> 5
+		weights = view(CUBIC_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
+		@inbounds for band in 1:bands
+			total = 0
+			for k1 in 0:3, k2 in 0:3
+				total += Int(image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1]) * weights[k1 * 4 + k2 + 1]
 			end
-			ix, iy = X >> 5, Y >> 5
-			weights = view(CUBIC_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
-			for band in 1:bands
-				total = 0
-				for k1 in 0:3, k2 in 0:3
-					total += Int(image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1]) * weights[k1 * 4 + k2 + 1]
-				end
-				out[band, start + x1 + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
-			end
+			out[band, x + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
 		end
 	end
 	out
@@ -970,6 +911,27 @@ function write_model_summary(path::AbstractString, model::PaddleDetSegmenter; na
 end
 
 """
+The tensors of the safetensors file of `source` (a folder as PaddlePaddle publishes a model, or its
+`model.safetensors`), by name, against those a network read (`tensors`), each at the shape its configuration
+implies: a row for each, a tensor of the file not read or one read and not in the file failing. The counts of batches
+of the batch normalisations, which serve only in training, are left out.
+"""
+function tensor_check_rows(tensors, source::AbstractString)
+	bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
+	n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
+	header = JSON.parse(String(bytes[9:8 + n]))
+	found = Dict{String, Vector{Int}}(String(k) => Int.(e["shape"]) for (k, e) in header
+		if k != "__metadata__" && !endswith(k, "num_batches_tracked"))
+	expected = Dict(t.name => t.shape for t in tensors)
+	map(enumerate(sort!(collect(union(keys(found), keys(expected)))))) do (index, name)
+		e, f = get(expected, name, nothing), get(found, name, nothing)
+		(index = index, expected = e === nothing ? "" : join(e, "×"), found = f === nothing ? "" : join(f, "×"),
+			layer = name, expected_weights = e === nothing ? Vector{Int}[] : [e], found_weights = f === nothing ? Vector{Int}[] : [f],
+			matches = e !== nothing && e == f)
+	end
+end
+
+"""
 	check_model(model::PaddleDetSegmenter; source = nothing) -> NamedTuple
 
 The checks of the PP-OCRv6 detection model `model`, as [`check_model`](@ref) gives them for a model of Kraken's
@@ -978,22 +940,7 @@ each at the shape its configuration (`config.json`) implies, a tensor of the fil
 the file failing; and its one output, a map of the probability that each point lies on a line.
 """
 function check_model(model::PaddleDetSegmenter; source::Union{AbstractString, Nothing} = nothing)
-	rows = Any[]
-	if source !== nothing
-		# a folder as PaddlePaddle publishes the model, or its model.safetensors
-		bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
-		n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
-		header = JSON.parse(String(bytes[9:8 + n]))
-		found = Dict{String, Vector{Int}}(String(k) => Int.(e["shape"]) for (k, e) in header
-			if k != "__metadata__" && !endswith(k, "num_batches_tracked"))
-		expected = Dict(t.name => t.shape for t in model.tensors)
-		for (index, name) in enumerate(sort!(collect(union(keys(found), keys(expected)))))
-			e, f = get(expected, name, nothing), get(found, name, nothing)
-			push!(rows, (index = index, expected = e === nothing ? "" : join(e, "×"), found = f === nothing ? "" : join(f, "×"),
-				layer = name, expected_weights = e === nothing ? Vector{Int}[] : [e], found_weights = f === nothing ? Vector{Int}[] : [f],
-				matches = e !== nothing && e == f))
-		end
-	end
+	rows = source === nothing ? Any[] : Any[tensor_check_rows(model.tensors, source)...]
 	(architecture = rows, architecture_matches = all(row -> row.matches, rows), outputs = 1, normalisation = nothing,
 		coverage = nothing, metadata = metadata_entries(model), source = source === nothing ? nothing : String(source),
 		same_file = false, expected_layers = paddledet_layers(model), expected_input = (height = 0, channels = 3),

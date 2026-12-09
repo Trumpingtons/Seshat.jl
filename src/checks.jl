@@ -206,7 +206,11 @@ const METADATA_NAMES = Dict("normalization" => "Normalisation form", "normalize_
 	"seg_type" => "Lines read", "one_channel_mode" => "Colour mode", "best_accuracy" => "Best accuracy on the validation lines",
 	"checkpoints" => "Checkpoints of the training", "topline" => "Lines found", "variant" => "Size",
 	"input_side" => "Page scaled to a square of (pixels)", "strides" => "Strides of the scales", "threshold" => "Score of a line kept, above",
-	"grow" => "Height added to a line above and below", "selection" => "Selection of the boxes")
+	"grow" => "Height added to a line above and below", "selection" => "Selection of the boxes", "queries" => "Queries",
+	"layout_threshold" => "Score of a region kept, above", "layout_nms" => "Non-maximum suppression",
+	"layout_unclip_ratio" => "Boxes widened by (width, height)", "layout_merge_bboxes_mode" => "Regions within others",
+	"layout_shape_mode" => "Shape of the regions", "filter_overlap_boxes" => "Overlapping regions dropped",
+	"skip_order_labels" => "Kinds of region outside the reading order")
 function check_metadata_text(key::AbstractString, value)
 	key == "normalization" && return value == "none" ? "none named (NFD assumed)" :
 		value == "as written" ? "none, the characters as written" : string(value)
@@ -214,6 +218,10 @@ function check_metadata_text(key::AbstractString, value)
 	key == "topline" && return value ? "toplines" : "baselines"
 	key == "one_channel_mode" && return get(Dict("L" => "greyscale (L)", "1" => "black and white (1)", "RGB" => "colour (RGB)"), value, string(value))
 	value isa Bool && return value ? "yes" : "no"
+	value === nothing && return "none"
+	value isa AbstractVector && return join(value, ", ")
+	key == "layout_merge_bboxes_mode" && value isa AbstractDict &&
+		return join(["$(k): $(v)" for (k, v) in sort!(collect(value); by = first)], ", ")
 	string(value)
 end
 show_checks(checks) = show_checks(stdout, checks)

@@ -5,7 +5,7 @@ House of Books.*
 
 Reading historical manuscripts and printed books in Julia, without Python:
 
-- **Segmentation:** it finds a page's lines and regions with Kraken's, NDLkotenOCR-Lite's or PP-OCRv6's models,
+- **Segmentation:** it finds a page's lines and regions with Kraken's, NDLkotenOCR-Lite's or PaddlePaddle's models,
   written to ALTO or PAGE files.
 - **Recognition:** it reads each line's text with a published model: CATMuS Medieval for manuscripts, CATMuS-Print
   for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite and NDLkotenOCR-Lite

@@ -124,6 +124,26 @@ const MODELS = Dict(
 		"config.json",
 		"3ea7e760f64255c152ba139e2f5f798303f7189b87c923cf498e2b2e830cadd3",
 		"pp-ocrv6-medium-det-config", "", "", String[], "pp-ocrv6-medium-det"),
+	# PP-DocLayoutV4 (huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors, PaddlePaddle, Apache 2.0), at the commit
+	# 129c3f7: the layout model of PaddleOCR-VL-1.8 (Cui et al., 2026), an RT-DETR (Zhao et al., 2024) with deformable
+	# attention (Zhu et al., 2021), which finds the regions of a page, their kinds and reading order and the page's
+	# geometry: its weights with the names of the Transformers port, its configuration and its preprocessing, in one
+	# folder; load_segmenter(:pp_doclayoutv4) loads them together (doclayout.jl, doclayoutpost.jl)
+	:pp_doclayoutv4_weights => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors/resolve/129c3f7aa406953441d56d443ac6883733d69f24/model.safetensors",
+		"model.safetensors",
+		"93a2f6c7a0bdfe5c1d362d8494f042529fe62418967adeaa9126450a48cc38ee",
+		"pp-doclayoutv4", "", "", ["CLZWZ...2026a", "ZLXWW...2024a", "ZSLLW...2021a"], "pp-doclayoutv4"),
+	:pp_doclayoutv4_config => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors/resolve/129c3f7aa406953441d56d443ac6883733d69f24/config.json",
+		"config.json",
+		"e127db48760be55219b4873cd0e01e2284f4a6539193967b50dbf81014cf0aae",
+		"pp-doclayoutv4-config", "", "", String[], "pp-doclayoutv4"),
+	:pp_doclayoutv4_preprocessor => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-DocLayoutV4_safetensors/resolve/129c3f7aa406953441d56d443ac6883733d69f24/preprocessor_config.json",
+		"preprocessor_config.json",
+		"48755e11ce7ce77d0a9438cc85d1f2350ec3d37d2fbacff82f38e0150d747f29",
+		"pp-doclayoutv4-preprocessor", "", "", String[], "pp-doclayoutv4"),
 )
 
 # The published recognition models, by the name Seshat prints for them
@@ -156,7 +176,8 @@ of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition`
 `:ndlkotenocr_lite`, the folder of the last two; a file of PaddlePaddle's PP-OCRv6_medium_rec,
 `:pp_ocrv6_medium_rec_weights` or `:pp_ocrv6_medium_rec_characters`, or `:pp_ocrv6_medium_rec`, the folder of both;
 a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medium_det_config`, or
-`:pp_ocrv6_medium_det`, the folder of both)
+`:pp_ocrv6_medium_det`, the folder of both; a file of PP-DocLayoutV4, `:pp_doclayoutv4_weights`,
+`:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three)
 in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
@@ -164,6 +185,7 @@ another folder, is moved there rather than downloaded again.
 function model_path(name::Symbol)
 	name == :ndlocr_lite && return ndlocr_lite_folder()
 	name == :ndlkotenocr_lite && return ndlkotenocr_lite_folder()
+	name == :pp_doclayoutv4 && return dirname(first([model_path(n) for n in (:pp_doclayoutv4_weights, :pp_doclayoutv4_config, :pp_doclayoutv4_preprocessor)]))
 	name == :pp_ocrv6_medium_det && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_det_weights, :pp_ocrv6_medium_det_config)]))
 	name == :pp_ocrv6_medium_rec && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_rec_weights, :pp_ocrv6_medium_rec_characters)]))
 	name = get(MODEL_ALIASES, name, name)
@@ -199,10 +221,11 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 load_model(name::Symbol) = load_model(model_path(name))
 
 """
-	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter}
+	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
 
 The published segmentation model `name` (`:default_segmentation`, the default segmentation model, or
 `:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
-PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref)), downloaded the first time.
+PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref); or `:pp_doclayoutv4`, PaddlePaddle's
+PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), downloaded the first time.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

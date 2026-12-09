@@ -77,9 +77,13 @@ of the square it scales a page to, with the `strides` of its scales and its kind
 A folder of PaddlePaddle's PP-OCRv6, or its `model.safetensors`, holds a recognition model of the architecture
 `"PP-OCRv6_medium_rec"`, its input 48 pixels high, as does a file Seshat saved such a model to; or a segmentation
 model of the architecture `"PP-OCRv6_medium_det"`, its input a page of any height (0) whose sides are rounded to a
-`multiple` of 32, with the one kind of object `text` in the group `"boxes"`.
+`multiple` of 32, with the one kind of object `text` in the group `"boxes"`; or PP-DocLayoutV4, a segmentation model
+of the architecture `"PP-DocLayoutV4"`, whose `height` is the `side` of the square of 800 pixels it scales a page to,
+with its 25 kinds of region in the group `"regions"`.
 """
 function model_specification(path::AbstractString)
+	isdir(path) && is_doclayout_folder(path) && return doclayout_specification(path)
+	basename(path) == "model.safetensors" && is_doclayout_folder(dirname(abspath(path))) && return doclayout_specification(dirname(abspath(path)))
 	isdir(path) && is_paddledet_folder(path) && return paddledet_specification(path)
 	basename(path) == "model.safetensors" && is_paddledet_folder(dirname(abspath(path))) && return paddledet_specification(dirname(abspath(path)))
 	paddleocr_source(path) === nothing || return paddleocr_specification(path)

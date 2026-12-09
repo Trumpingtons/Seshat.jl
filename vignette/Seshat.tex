@@ -1495,6 +1495,48 @@ epoch in \texttt{best.safetensors}. Saved unchanged, its 269 tensors are those o
 bit. Fine-tuned for one epoch on two pages of the Leipzig example (63 lines, 15 characters added) and read by
 Transformers, it gives Seshat's probabilities to within 0.0002 and the same character at every step of a line.
 
+\textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
+(\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
+vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
+order they are read in, and the page's geometry. \fn{load\_segmenter(:pp\_doclayoutv4)} gives a
+\fn{DocLayoutSegmenter} of it, downloaded the first time (138 MB, 34.4 million weights). It is an RT-DETR
+(\nmcite{zhao2024}{Zhao et al., 2024}): the page, scaled to 800 by 800 pixels by OpenCV's bicubic \texttt{resize}, goes
+through an HGNetV2 backbone and a hybrid encoder, and 300 queries go through a decoder of six layers whose deformable
+attention (\nmcite{zhu2021}{Zhu et al., 2021}) samples the page at points around each query's quadrilateral. Two heads
+read the order, which region comes directly after which and which comes before which anywhere on the page, and a third
+the page's roll, shear and perspective. \fn{analyse\_layout} gives each region with its kind, score, box, corners and
+place in the reading order, and the geometry; \fn{segment} gives the regions as those of a \fn{Segmentation}, with no
+lines, which \fn{write\_lines} writes to ALTO or PAGE. The regions are taken from the network as PaddleX takes them, a
+port of its code: the best scores over queries and kinds, the reading order (the links to a next region, rid of
+cycles, joined into chains, the chains put in order by the votes of the other head), and PaddleX's settings by their
+names, with its defaults, or PaddleOCR-VL-1.8's (\fn{PADDLEOCR\_VL\_LAYOUT}): \fn{threshold}, \fn{layout\_nms},
+\fn{layout\_unclip\_ratio}, \fn{layout\_merge\_bboxes\_mode}, \fn{layout\_shape\_mode}, \fn{filter\_overlap\_boxes} and
+\fn{skip\_order\_labels}. The overlaps of quadrilaterals are those of GEOS, as Shapely computes them for PaddleX, and
+the regions are sorted by numpy's own \texttt{argsort}, which does not keep the order of equal values: a region found
+as two kinds has one place in the reading order, and which of the two comes first decides which is kept.
+\fn{page\_correction} decides, as PaddleX does for PaddleOCR-VL, whether to straighten the page by a quarter turn or by
+the homography of its geometry (\fn{page\_homography}). On nine pages (a page of a manuscript, three of Chinese
+Wikisource, four of an article in English and one of this vignette), Seshat finds the same regions as PaddleOCR 3.8.0,
+of the same kinds, in the same order and with the same boxes to the pixel, with PaddleOCR's settings and
+PaddleOCR-VL-1.8's, their scores within 0.00001 and their corners within 0.002 pixels; with nine other settings, the
+same regions as PaddleX in all 81 cases. A page takes about 1 s on 4 threads of an Apple M4. \fn{check\_model} sets
+each of the 889 tensors against the shape the configuration implies, those that serve only in training among them.
+
+\textbf{Formulas split into rows, and regions cut out.} With \fn{layout\_split\_formula = true}, off by default as in
+PaddleOCR-VL-1.8, each displayed formula of several rows becomes a region for each row, as PaddleX splits it: the
+formula is cut out of the page along its corners, its ink found by a closing, a division and Otsu's threshold, its
+rows taken from the formulas the model found within it, or else found by the gaps in its ink, straightened first when
+they curve, and each formula number put after its row. \fn{region\_crops} cuts the regions out of the page as
+PaddleOCR-VL cuts them for its vision-language model: each region's box, whitened beyond its corners, turned by
+quarter turns or straightened by the page's homography when \fn{page\_correction} calls for it. Both are ports of
+PaddleX's code, and the OpenCV routines they call (grey levels, division, morphology, connected components, the filling
+of polygons, perspective warps) are ported bit for bit, with the arithmetic of OpenCV's Carotene library on Arm. On 33
+pages of mathematics (26 of three books and two articles, two of them also bent as the page of an open book and
+tilted in perspective, and a page typeset for the tests, also bent and tilted) and the outputs of the Transformers port
+of the model, with six settings, each with and without splitting, Seshat gives the same 396 lists of regions as
+PaddleX 3.8.0, their corners to the last digit, and the same 5,872 crops, byte for byte, with the same matrices.
+Splitting adds about 0.03 s to a page, and the crops as much.
+
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
 and reading them were run both in Julia and in Kraken on the test pages of the ICDAR 2026 Competition on Multilingual
@@ -2007,6 +2049,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
+\nmref{cui2026}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X., Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language coverage for document parsing. arXiv:2612.04209. \href{https://doi.org/10.48550/arXiv.2612.04209}{\color{pblue}doi:10.48550/arXiv.2612.04209}}
 \nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
@@ -2028,6 +2071,8 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
 \nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}
+\nmref{zhao2024}{Zhao, Y., Lv, W., Xu, S., Wei, J., Wang, G., Dang, Q., Liu, Y. and Chen, J. (2024). DETRs beat YOLOs on real-time object detection. \emph{2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 16965--16974. \nmdoi{10.1109/CVPR52733.2024.01605}}
+\nmref{zhu2021}{Zhu, X., Su, W., Lu, L., Li, B., Wang, X. and Dai, J. (2021). Deformable DETR: deformable transformers for end-to-end object detection. \emph{International Conference on Learning Representations (ICLR 2021)}. arXiv:2010.04159. \href{https://doi.org/10.48550/arXiv.2010.04159}{\color{pblue}doi:10.48550/arXiv.2010.04159}}
 }
 
 \nmcredit

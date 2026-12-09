@@ -84,6 +84,20 @@ Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed
 The models PP-OCRv6_medium_det and PP-OCRv6_medium_rec, which `load_segmenter(:pp_ocrv6_medium_det)` and
 `load_model(:pp_ocrv6_medium_rec)` download, are PaddlePaddle's, under the same licence.
 
+`src/doclayout.jl` and `src/doclayoutpost.jl` are ports to Julia of PaddlePaddle's PP-DocLayoutV4 as the port to
+Transformers 5.27 builds it (`models/pp_doclayout_v4`, `models/hgnet_v2`), Copyright The HuggingFace Team and
+PaddlePaddle Authors, and of the steps of PaddleOCR 3.8's layout detection as PaddleX 3.8 computes them
+(`PPDocLayoutV4PostProcess`, `LayoutAnalysisProcess` and its helpers in `layout_analysis/processors.py`, the reading
+order of `layout_analysis/utils.py`, `nms` and `check_containment` of `object_detection/processors.py`, and
+`build_page_homography` and `plan_page_correction` of `pipelines/components/common/page_rectify.py`), Copyright
+PaddlePaddle Authors, all under the Apache License 2.0, changed in being written in another language. The model
+PP-DocLayoutV4, which `load_segmenter(:pp_doclayoutv4)` downloads, is PaddlePaddle's, under the same licence.
+`src/formulasplit.jl` is a port to Julia of PaddleX 3.8's splitting of displayed formulas
+(`layout_analysis/formula_split.py`, and `_split_formula_boxes_with_overlap_guard` of `layout_analysis/processors.py`),
+and `src/doclayoutcrops.jl` of its crops of the regions (`CropByBoxes`, `rectify_shape_crop` and `_rot90_matrix` of
+`pipelines/components/common/crop_image_regions.py`), Copyright PaddlePaddle Authors, under the Apache License 2.0,
+changed in being written in another language.
+
 ## Unicode data
 
 `src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters of the Unicode Character
@@ -101,10 +115,11 @@ licences, with their copyright.
 | [Pillow](https://github.com/python-pillow/Pillow) 13 (`libImaging/Draw.c`, `Geometry.c`, `Resample.c`, `Convert.c`, `GetBBox.c`) | MIT-CMU ([LICENSES/Pillow-MIT-CMU.txt](LICENSES/Pillow-MIT-CMU.txt)) | © 1997–2011 Secret Labs AB; © 1995–2011 Fredrik Lundh and contributors; © 2010 Jeffrey 'Alex' Clark and contributors | `src/pillow.jl` |
 | [SciPy](https://github.com/scipy/scipy) 1.16 (`ndimage`) | BSD 3-Clause ([LICENSES/SciPy-BSD-3-Clause.txt](LICENSES/SciPy-BSD-3-Clause.txt)) | © 2001–2002 Enthought, Inc.; 2003 SciPy Developers | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl` |
 | [scikit-image](https://github.com/scikit-image/scikit-image) 0.26 | BSD 3-Clause, and BSD 2-Clause for `graph/_mcp.pyx` and `graph/heap.pyx` ([LICENSES/scikit-image.txt](LICENSES/scikit-image.txt)) | © 2009–2022 the scikit-image team, and the holders that file names | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl`, `src/lines.jl`, `src/segtraining.jl` |
-| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl` |
+| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample` and `linspace`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl` |
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |
-| [OpenCV](https://github.com/opencv/opencv) 4.10 (`resize`, `convexHull`, `minAreaRect`, `boxPoints`, `getPerspectiveTransform`, `invert`, `warpPerspective`) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © 2000–2024 Intel Corporation, Willow Garage, the OpenCV Foundation and the holders its files name | `src/paddleocr.jl`, `src/paddledet.jl` |
+| [OpenCV](https://github.com/opencv/opencv) 4.10 (`resize`, `convexHull`, `minAreaRect`, `boxPoints`, `getPerspectiveTransform`, `invert`, `warpPerspective`; `fillPoly`, `clipLine`, `dilate`, `erode`, `getStructuringElement`, `threshold` with Otsu's method, `connectedComponentsWithStats`, `perspectiveTransform`, `contourArea`, `isContourConvex`; and of its Carotene library for Arm processors, `cvtColor` to grey and `divide`) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © 2000–2024 Intel Corporation, Willow Garage, the OpenCV Foundation, NVIDIA Corporation and the holders its files name | `src/paddleocr.jl`, `src/paddledet.jl`, `src/doclayout.jl`, `src/opencv.jl` |
+| [NumPy](https://github.com/numpy/numpy) 2.3 (`npysort/quicksort.cpp` and `heapsort.cpp`, the argsort of its introsort; the pairwise sum of `add.reduce`; `percentile`, `median`, `interp` and `linspace`) | BSD 3-Clause ([LICENSES/NumPy-BSD-3-Clause.txt](LICENSES/NumPy-BSD-3-Clause.txt)) | © 2005–2025 NumPy Developers | `src/doclayoutpost.jl`, `src/formulasplit.jl` |
 | [Clipper](https://sourceforge.net/projects/polyclipping/) 6.4.2, as pyclipper wraps it (`ClipperOffset`) | Boost Software License 1.0 ([LICENSES/BSL-1.0.txt](LICENSES/BSL-1.0.txt)) | © 2010–2017 Angus Johnson | `src/paddledet.jl` |
 | [torchmetrics](https://github.com/Lightning-AI/torchmetrics) 1.9 (multilabel accuracy and Jaccard index) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © The Lightning team | `src/segtraining.jl` |

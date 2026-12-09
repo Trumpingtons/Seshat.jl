@@ -220,7 +220,8 @@ end
 
 """Whether `folder` holds a recognition model of PP-OCRv6 as PaddlePaddle publishes it: its weights and its characters."""
 is_paddleocr_folder(folder::AbstractString) =
-	isfile(joinpath(folder, "model.safetensors")) && isfile(joinpath(folder, "preprocessor_config.json")) && !is_paddledet_folder(folder)
+	isfile(joinpath(folder, "model.safetensors")) && isfile(joinpath(folder, "preprocessor_config.json")) && !is_paddledet_folder(folder) &&
+		!is_doclayout_folder(folder)
 
 """The metadata of the safetensors file `path`, read from its header alone; empty for a file of another kind."""
 function safetensors_metadata(path::AbstractString)

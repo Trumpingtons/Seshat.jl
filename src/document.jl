@@ -332,12 +332,20 @@ written_vgsl(text::AbstractString, specification) = isempty(strip(text)) ? speci
 
 Prints what a model takes and gives, as [`model_specification`](@ref) gives it: the height and colours of its input,
 and the maps of its output (a segmentation model), or the boxes and scores of its output (an RTMDet network), or its map
-of text and how its lines are drawn from it (PaddlePaddle's PP-OCRv6 detection model), or its labels and the
-normalisation they are written in (a recognition model).
+of text and how its lines are drawn from it (PaddlePaddle's PP-OCRv6 detection model), or its queries, kinds of region
+and reading order (PP-DocLayoutV4), or its labels and the normalisation they are written in (a recognition model).
 """
 function show_rules(specification)
 	colours = specification.channels == 3 ? "in colour" : "in shades of grey"
-	if specification.architecture == "RTMDet"
+	if specification.architecture == "PP-DocLayoutV4"
+		println("Input: each page scaled to ", specification.side, " by ", specification.side, " pixels by OpenCV's bicubic resize, ", colours)
+		kinds = [name for (name, _) in sort!(collect(specification.class_mapping["regions"]); by = last)]
+		println("Output: ", specification.queries, " queries, each a quadrilateral with a score for each of ", length(kinds), " kinds of region: ",
+			join(kinds, ", "))
+		println("Output: the reading order, which query comes directly after which and which before which, and the page's roll, shear and perspective")
+		println("Regions: those that score above ", specification.threshold, ", in reading order, ", join(specification.skip_order_labels, ", "),
+			" without a place in it")
+	elseif specification.architecture == "RTMDet"
 		println("Input: each page padded with black to a square and scaled to ", specification.side, " by ", specification.side, " pixels, ", colours)
 		for (channel, group, name) in sort!([(channel, group, name) for (group, names) in specification.class_mapping for (name, channel) in names])
 			println("Output scores ", channel, ": ", name, ", with a box, at each point of the scales of strides ", join(specification.strides, ", "))
