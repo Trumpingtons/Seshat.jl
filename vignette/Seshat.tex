@@ -1462,6 +1462,39 @@ MMDetection that hold them, as \texttt{backbone.stem.0.weight}; \fn{model\_recor
 its neck and the blocks of its CSP layers. All 184 of NDLkotenOCR-Lite's fit. A graph with another operator, or of another network, stops as it is read. Running ONNX graphs in general
 would take an interpreter of all of ONNX's operators, and it would only run a model: it could not train one.
 
+\textbf{PP-OCRv6 as PaddlePaddle publishes it.} PaddleOCR's PP-OCRv6 (\nmcite{zhang2026}{Zhang et al., 2026}) has two
+models of its own, saved as safetensors files with the names of their port to Transformers, which Seshat reads into
+networks it computes in Julia. \fn{load\_segmenter(:pp\_ocrv6\_medium\_det)} gives a \fn{PaddleDetSegmenter} of
+PP-OCRv6\_medium\_det, a network of DB (\nmcite{liao2020}{Liao et al., 2020}): a backbone of PP-LCNetV4 at four scales,
+a neck that passes what each scale finds to the others, and a head that marks every point of the page with how likely
+it is to lie on a line. The page keeps its size, its sides rounded to multiples of 32 pixels, in blue, green and red.
+The map is turned into lines as PaddleOCR's pipeline turns it: the points above 0.3 traced into outlines; around each,
+the rectangle of least area, kept when the map's mean inside it is above 0.6; that rectangle grown outward by 1.5 times
+its area over its perimeter, as Clipper grows a polygon with round joins, and its rectangle of least area taken again;
+the lines put in rows from the top, or in columns from the right with \fn{text\_direction = "vertical-rl"}. Each step is
+a port of the code of OpenCV 4.10 or Clipper that PaddleOCR calls, with the same arithmetic in single or double precision:
+the tracing of outlines (\texttt{findContours}), the convex hull as \texttt{convexHull} orders it (Sklansky's algorithm),
+the rotating calipers of \texttt{minAreaRect}, and Clipper's offset. \fn{load\_model(:pp\_ocrv6\_medium\_rec)} gives a
+\fn{PPOCRRecogniser} of PP-OCRv6\_medium\_rec, the network of PP-OCRv6 [Medium] with 18,709 characters, which reads as
+PaddleOCR reads: each line cut by the four corners of its box and straightened by OpenCV's \texttt{warpPerspective}
+with bicubic interpolation, turned a quarter to the left when it is half as high again as it is wide, scaled to 48
+pixels high by OpenCV's bilinear \texttt{resize}, in blue, green and red. OpenCV places each pixel of a straightened line
+with fused multiply-adds on ARM processors, as an Apple M4, and Seshat places it so. On three pages of Chinese
+Wikisource, Seshat finds the same 51 lines as PaddleOCR, corner for corner, cuts the same 51 line images, value for value,
+and reads the same text as PaddleOCR on 24 lines of 24. On the 56 pages of \emph{Printed books in Chinese}, below,
+1,185 of PaddleOCR's 1,226 lines come out the same, 1,201 but for spaces: where they differ, the map of the head, its
+sums in single precision taken in another order than PaddlePaddle's, has moved an outline by a pixel near the threshold,
+and with it the line image. Seshat takes 32 s a page on 4 threads of an Apple M4, 29 of them to find the lines;
+PaddleOCR, in Python on the same computer, 139 s. \fn{check\_model} sets each of the 350 tensors of the detection
+model and the 269 of the recognition model against the shape their configuration implies. The recognition model is
+fine-tuned as Kraken's are, its batch normalisations held at their running statistics, and \fn{save\_model} writes it
+back in PaddlePaddle's format: \texttt{model.safetensors}, with its characters in \texttt{preprocessor\_config.json}
+and its network in \texttt{config.json}, in the folder \fn{model\_save\_path} gives it. The safetensors file keeps
+both in its own metadata too, so that \fn{load\_model} reads it by any name, alone, as the training keeps its best
+epoch in \texttt{best.safetensors}. Saved unchanged, its 269 tensors are those of PaddlePaddle's file, bit for
+bit. Fine-tuned for one epoch on two pages of the Leipzig example (63 lines, 15 characters added) and read by
+Transformers, it gives Seshat's probabilities to within 0.0002 and the same character at every step of a line.
+
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
 and reading them were run both in Julia and in Kraken on the test pages of the ICDAR 2026 Competition on Multilingual
@@ -1817,7 +1850,8 @@ ground truth is Wikisource's text of each page, its markup removed. That text pu
 have no punctuation, so the error rates count letters and digits alone, in Unicode's NFKC form: 13,873 characters in
 Simplified, 4,502 in Traditional. Beside them are two systems of PaddleOCR, run in Python by PaddleOCR 3.8 and
 Transformers 5: PP-OCRv6, with its medium models for finding the lines and reading them, and the vision-language model
-PaddleOCR-VL-1.6, given each page whole with its prompt \texttt{OCR:}.
+PaddleOCR-VL-1.6, given each page whole with its prompt \texttt{OCR:}. Seshat runs the same two models of PP-OCRv6
+itself (\emph{Models of other kinds}).
 
 \begin{valuetable}{@{}P{42mm} P{34mm} >{\raggedleft\arraybackslash}p{20mm} >{\raggedleft\arraybackslash}p{20mm}@{}}
 Lines found by & Read by & Simplified & Traditional \\ \midrule
@@ -1826,6 +1860,7 @@ RTMDet of NDLkotenOCR-Lite & NDLOCR-Lite & 159.3\% & 41.9\% \\
 BLLA & NDLkotenOCR-Lite & 26.5\% & \\
 BLLA & NDLOCR-Lite & 40.2\% & \\
 PP-OCRv6 & PP-OCRv6 & 1.1\% & 21.3\% \\
+PP-OCRv6 in Seshat & PP-OCRv6 in Seshat & 1.1\% & 21.4\% \\
 \multicolumn{2}{@{}l}{PaddleOCR-VL-1.6, the page whole} & 1.1\% & 4.9\% \\
 \end{valuetable}
 
@@ -1982,6 +2017,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
 \nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
+\nmref{liao2020}{Liao, M., Wan, Z., Yao, C., Chen, K. and Bai, X. (2020). Real-time scene text detection with differentiable binarization. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11474--11481. \nmdoi{10.1609/aaai.v34i07.6812}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
 \nmref{lyu2022}{Lyu, C., Zhang, W., Huang, H., Zhou, Y., Wang, Y., Liu, Y., Zhang, S. and Chen, K. (2022). RTMDet: an empirical study of designing real-time object detectors. arXiv:2212.07784. \href{https://doi.org/10.48550/arXiv.2212.07784}{\color{pblue}doi:10.48550/arXiv.2212.07784}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
@@ -1990,6 +2026,8 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
+\nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
+\nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}
 }
 
 \nmcredit

@@ -702,14 +702,17 @@ FastNetwork(stem::BranchStem, blocks::Vector{LCNetBlock}, neck::LightSVTR) =
 """
 	PPOCRRecogniser
 
-A PP-OCRv6 recognition model, of the small or medium size (`variant`), read from a safetensors file Kraken saved: its
+A PP-OCRv6 recognition model, of the small or medium size (`variant`), read from a safetensors file Kraken saved, or
+one PaddlePaddle published ([`load_paddleocr`](@ref)): its
 backbone (`stem` and `blocks`), `neck` and head (`head_weight`, `head_bias`, an output for each label, the blank first),
 its `codec` (the text of each label), the `height` it scales its lines to, in colour, and Kraken's `metadata`; and its
 network laid out for speed (`fast`), which reads its lines; the tensors it was read from (`tensors`), as
 [`weight_tensors`](@ref) gives them; and the workspaces its readings reuse (`workspaces`, one for each thread reading at
 a time, guarded by `workspaces_lock`), kept from page to page until [`free_buffers!`](@ref) releases them; the
-checksum of the file it was read from (`sha256`, empty when unknown), and the counts of training batches of its batch
-normalisations (`counts`, by the names of their tensors), which it does not use but saves again.
+checksum of the file it was read from (`sha256`, empty when unknown), the counts of training batches of its batch
+normalisations (`counts`, by the names of their tensors), which it does not use but saves again; and how it reads a
+line (`reading`): `:kraken`, as Kraken prepares the lines of a model it saved, or `:paddleocr`, as PaddleOCR prepares
+them for a model PaddlePaddle published.
 """
 struct PPOCRRecogniser <: AbstractRecogniser
 	variant::String
@@ -728,10 +731,12 @@ struct PPOCRRecogniser <: AbstractRecogniser
 	workspaces_lock::ReentrantLock
 	sha256::String
 	counts::Dict{String, Int64}
+	reading::Symbol
 end
 
 function Base.show(io::IO, model::PPOCRRecogniser)
-	print(io, "PPOCRRecogniser(", model.variant, ", ", length(model.codec), " labels, height ", model.height, ")")
+	print(io, "PPOCRRecogniser(", model.variant, ", ", length(model.codec), " labels, height ", model.height,
+		model.reading === :paddleocr ? ", PaddleOCR)" : ")")
 end
 
 """
@@ -806,7 +811,7 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	head_weight, head_bias = linear("head.fc", dims, length(codec))
 	PPOCRRecogniser(variant, stem, blocks, neck, head_weight, head_bias, codec, Int(get(kraken, "height", 96)),
 		Dict{String, Any}(String(k) => v for (k, v) in kraken), String(prefix), read, FastNetwork(stem, blocks, neck),
-		PPOCRWorkspace[], ReentrantLock(), String(sha256), Dict{String, Int64}(counts))
+		PPOCRWorkspace[], ReentrantLock(), String(sha256), Dict{String, Int64}(counts), :kraken)
 end
 
 """
@@ -897,6 +902,8 @@ scale.
 """
 function line_image(model::PPOCRRecogniser, cut::Array{UInt8, 3})
 	w, h = size(cut, 2), size(cut, 3)
+	# PaddleOCR prepares a line from its cut itself (network_input)
+	model.reading === :paddleocr && return w == 0 || h == 0 ? nothing : cut
 	(w == 0 || h == 0 || trunc(Int, w * model.height / h) == 0) && return nothing
 	colour_line(size(cut, 1) == 3 ? cut : repeat(cut[1:1, :, :], 3, 1, 1), model.height)
 end
@@ -906,6 +913,7 @@ The network's input (width, height, 3) for a scaled and padded line in colour (3
 to 1, then taken from the largest of all, as Kraken's `tensor_invert` inverts it, ink high.
 """
 function network_input(model::PPOCRRecogniser, image::Array{UInt8, 3})
+	model.reading === :paddleocr && return paddleocr_input(image, model.height)
 	bands, width, height = size(image)
 	# the largest value scaled is the scaled largest value, the scaling increasing
 	top = Float32(maximum(image)) * Float32(1 / 255)
@@ -963,10 +971,12 @@ decode(model::PPOCRRecogniser, probabilities::AbstractMatrix{Float32}) = ctc_gre
 labels(model::PPOCRRecogniser) = model.codec
 
 step_position(model::PPOCRRecogniser, cut::Array{UInt8, 3}, steps::Integer, step::Integer) =
+	model.reading === :paddleocr ? paddleocr_step_position(model.height, cut, steps, step) :
 	padded_step_position(model.height, cut, steps, step)
 
-"""The name of `model`'s network, as PP-OCRv6 [Medium]."""
-ppocr_name(model::PPOCRRecogniser) = "PP-OCRv6 [$(uppercasefirst(model.variant))]"
+"""The name of `model`'s network, as PP-OCRv6 [Medium], or as PaddlePaddle names its model, as PP-OCRv6_medium_rec."""
+ppocr_name(model::PPOCRRecogniser) =
+	model.reading === :paddleocr ? "PP-OCRv6_$(model.variant)_rec" : "PP-OCRv6 [$(uppercasefirst(model.variant))]"
 
 weight_tensors(model::PPOCRRecogniser) = copy(model.tensors)
 
@@ -974,7 +984,9 @@ weight_tensors(model::PPOCRRecogniser) = copy(model.tensors)
 # and its accuracy in training when its metadata has it
 function metadata_entries(model::PPOCRRecogniser)
 	metadata = model.metadata
-	entries = Pair{String, Any}["normalization" => "none", "variant" => model.variant]
+	# PaddlePaddle's characters are written in NFC, letters with their accents; Kraken's model names no form
+	form = model.reading === :paddleocr ? "NFC, as PaddlePaddle's characters are written (none named)" : "none"
+	entries = Pair{String, Any}["normalization" => form, "variant" => model.variant]
 	for key in ("seg_type", "one_channel_mode")
 		value = get(metadata, key, nothing)
 		value isa AbstractString && push!(entries, key => value)
@@ -992,7 +1004,7 @@ The parts of the network of `model`, in order, each with what it is, its weights
 how many times narrower than the line it is), for `write_model_summary` and the checks.
 """
 function ppocr_layers(model::PPOCRRecogniser)
-	count(prefix) = sum(t -> t.count, (t for t in model.tensors if startswith(t.name, prefix)); init = 0)
+	count(prefix) = sum(t -> t.count, (t for t in model.tensors if startswith(t.name, tensor_prefix(model, prefix))); init = 0)
 	spec = PPOCR_VARIANTS[model.variant]
 	height = model.height ÷ 4
 	layers = Dict{String, Any}[]
@@ -1051,18 +1063,22 @@ end
 	check_model(model::PPOCRRecogniser; text = nothing, source = nothing) -> NamedTuple
 
 The checks of the PP-OCRv6 model `model`, as [`check_model`](@ref) makes them of a VGSL model: with `source`, the file
-it was loaded from, its weights against the network of its size, tensor by tensor (each of the file's tensors read,
-by its name and shape, and none left over but the counts of batches of its batch normalisations); its character set
-against its output layer; with `text`, the characters of `text` it lacks; and the entries of its metadata.
+it was loaded from (or the folder of PaddlePaddle's), its weights against the network of its size, tensor by tensor
+(each of the file's tensors read, by its name and shape, and none left over but the counts of batches of its batch
+normalisations); its character set against its output layer; with `text`, the characters of `text` it lacks, in NFD
+for Kraken's models and NFC for PaddlePaddle's, as each writes letters with accents; and the entries of its metadata.
 """
 function check_model(model::PPOCRRecogniser; text::Union{AbstractString, Nothing} = nothing, source::Union{AbstractString, Nothing} = nothing)
 	rows = Any[]
 	if source !== nothing
-		bytes = read(source)
+		# a folder as PaddlePaddle publishes a model, or a safetensors file
+		bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
 		n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
 		header = JSON.parse(String(bytes[9:8 + n]))
-		found = Dict{String, Vector{Int}}(String(k)[length(model.prefix) + 2:end] => Int.(e["shape"]) for (k, e) in header
-			if k != "__metadata__" && startswith(k, model.prefix * ".") && !endswith(k, "num_batches_tracked"))
+		# the tensors of the model, by their names after its prefix when it has one, as Kraken's models have
+		skip = isempty(model.prefix) ? 0 : length(model.prefix) + 1
+		found = Dict{String, Vector{Int}}(String(k)[skip + 1:end] => Int.(e["shape"]) for (k, e) in header
+			if k != "__metadata__" && (skip == 0 || startswith(k, model.prefix * ".")) && !endswith(k, "num_batches_tracked"))
 		expected = Dict(t.name => t.shape for t in model.tensors)
 		for (index, name) in enumerate(sort!(collect(union(keys(found), keys(expected)))))
 			e, f = get(expected, name, nothing), get(found, name, nothing)
@@ -1078,10 +1094,12 @@ function check_model(model::PPOCRRecogniser; text::Union{AbstractString, Nothing
 	beyond = [unit for unit in outputs:length(codec) - 1 if !isempty(codec[unit + 1])]
 	coverage = nothing
 	if text !== nothing
-		wanted = count_characters(text, :NFD)
+		# Kraken's models write their texts in NFD, PaddlePaddle's in NFC, letters with their accents
+		form = model.reading === :paddleocr ? :NFC : :NFD
+		wanted = count_characters(text, form)
 		held = Set(codec)
 		lacking = filter(((character, _),) -> !(string(character) in held), wanted)
-		coverage = (form = :NFD, characters = length(wanted), lacking = lacking,
+		coverage = (form = form, characters = length(wanted), lacking = lacking,
 			share = isempty(wanted) ? 0.0 : sum(last, lacking; init = 0) / sum(last, wanted))
 	end
 	(architecture = rows, architecture_matches = all(row -> row.matches, rows), outputs = outputs, normalisation = nothing,

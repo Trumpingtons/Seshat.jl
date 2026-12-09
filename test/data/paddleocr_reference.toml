@@ -1,0 +1,5 @@
+# PaddleOCR 3.8.0 (PaddleX 3.8.0) on paddleocr_page.jpg, its PP-OCRv6 pipeline with PP-OCRv6_medium_det and
+# PP-OCRv6_medium_rec, without the classifiers of orientation and the unwarping: the boxes its detection keeps (dt_polys,
+# four corners each, in pixels of the page, in its order of reading) and the text read on each line (rec_texts).
+boxes = [[[213, 26], [1681, 22], [1681, 78], [213, 82]], [[207, 170], [1020, 166], [1020, 213], [207, 217]], [[208, 258], [1783, 254], [1783, 300], [208, 304]], [[119, 348], [843, 345], [843, 391], [119, 394]], [[218, 435], [1783, 429], [1783, 479], [218, 485]], [[117, 526], [935, 523], [935, 569], [117, 572]]]
+texts = ["1990年4月4日第七届全国人民代表大会第三次会议通过", "第七届全国人民代表大会第三次会议决定：", "一、批准香港特别行政区基本法起草委员会关于设立全国人民代表大会常务委员会", "香港特别行政区基本法委员会的建议。", "二、在《中华人民共和国香港特别行政区基本法》实施时，设立全国人民代表大会", "常务委员会香港特别行政区基本法委员会。"]

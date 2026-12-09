@@ -1,0 +1,70 @@
+# PaddlePaddle's PP-OCRv6 through Seshat, its detection and recognition models downloaded the first time (88 MB and
+# 77 MB): against PaddleOCR 3.8.0 (paddleocr_reference.toml) on paddleocr_page.jpg, a cut of a page of the State
+# Council Gazette of 1990 (issue 7) in Chinese Wikisource, rows 900 to 1,500 of the page, the decision of the National
+# People's Congress on the Committee for the Basic Law of Hong Kong; and OpenCV 4.10's minAreaRect on four-sided
+# boxes, as PaddleOCR calls it, bit for bit.
+
+@testset "PP-OCRv6: PaddleOCR's lines and text" begin
+	detector = load_segmenter(:pp_ocrv6_medium_det)
+	model = load_model(:pp_ocrv6_medium_rec)
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "paddleocr_reference.toml"))
+	image = read_image(joinpath(DATA, "paddleocr_page.jpg"))
+	page = segment(detector, image)
+	@test [[collect(p) for p in l.boundary] for l in page.lines] == reference["boxes"]
+	@test [p.text for p in recognise(model, image, page.lines)] == reference["texts"]
+end
+
+@testset "PP-OCRv6: OpenCV's rectangle of least area" begin
+	# cv2.minAreaRect of OpenCV 4.10 on boxes of four corners, as single-precision bits: the centre, the size, the angle
+	cases = [
+		([(529, 502), (2807, 598), (2796, 867), (517, 771)], UInt32[1154467154, 1143676698, 1158582358, 1132896803, 1075470240]),
+		([(536, 503), (2505, 252), (2524, 401), (555, 651)], UInt32[1153384448, 1138884610, 1125528800, 1157111317, 1118140544]),
+		([(524, 521), (1620, 1214), (1508, 1391), (412, 698)], UInt32[1149108223, 1148125184, 1151473937, 1129411956, 1107376246]),
+		([(870, 556), (2630, 641), (2625, 744), (865, 659)], UInt32[1155166208, 1143111679, 1155285622, 1120812568, 1076950371]),
+		([(521, 485), (2177, -614), (2248, -507), (592, 592)], UInt32[1152192510, 3241148416, 1124100559, 1157132317, 1113700398])]
+	found = map(cases) do (corners, _)
+		(c, s, a) = Seshat.min_area_rect([Float32.(p) for p in corners])
+		reinterpret.(UInt32, Float32[c..., s..., a])
+	end
+	@test found == last.(cases)
+end
+
+@testset "PP-OCRv6: described as the Transcription panel describes a model" begin
+	for (name, task, architecture, tensors, weights, label) in (
+			(:pp_ocrv6_medium_det, "segmentation", "PP-OCRv6_medium_det", 350, 21_993_025, "pp-ocrv6-medium-det"),
+			(:pp_ocrv6_medium_rec, "recognition", "PP-OCRv6_medium_rec", 269, 19_176_118, "pp-ocrv6-medium-rec"))
+		path = model_path(name)
+		model = task == "segmentation" ? load_segmenter(path) : load_model(path)
+		spec = model_specification(path)
+		checks = check_model(model; source = joinpath(path, "model.safetensors"))
+		record = model_record(model; source = path)
+		# each tensor of the file against the shape the network of its configuration reads it at
+		@test (spec.task, spec.architecture, length(weight_tensors(model)), sum(t -> t.count, weight_tensors(model)),
+			checks.architecture_matches, record["label"], record["architecture"]) == (task, architecture, tensors, weights, true, label, architecture)
+	end
+	@test length(model_specification(model_path(:pp_ocrv6_medium_rec)).alphabet) == 18_709
+end
+
+@testset "PP-OCRv6: saved in PaddlePaddle's format" begin
+	# the recognition model saved unchanged gives back PaddlePaddle's file, tensor for tensor, and reads as it did
+	source = model_path(:pp_ocrv6_medium_rec)
+	model = load_model(source)
+	folder = mktempdir()
+	save_model(joinpath(folder, "model.safetensors"), model)
+	_, before = Seshat.read_safetensors(read(joinpath(source, "model.safetensors")), "before")
+	_, after = Seshat.read_safetensors(read(joinpath(folder, "model.safetensors")), "after")
+	characters(f) = Seshat.JSON.parsefile(joinpath(f, "preprocessor_config.json"))["character_list"]
+	@test (sort(collect(keys(after))) == sort(collect(keys(before))),
+		all(k -> after[k].shape == before[k].shape && after[k].values == before[k].values, keys(before)),
+		characters(folder) == characters(source)) == (true, true, true)
+	image = read_image(joinpath(DATA, "paddleocr_page.jpg"))
+	lines = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines[1:3]
+	@test [p.text for p in recognise(load_model(folder), image, lines)] == [p.text for p in recognise(model, image, lines)]
+	# saved under another name, as the training keeps its best epoch, alone in its folder, it reads as it did: its
+	# characters and configuration are in its own metadata; model_save_path gives it a folder of its own
+	alone = joinpath(mktempdir(), "best.safetensors")
+	save_model(alone, model)
+	@test (readdir(dirname(alone)), model_specification(alone).architecture, relpath(model_save_path(folder, "tuned", model), folder),
+		[p.text for p in recognise(load_model(alone), image, lines)] == [p.text for p in recognise(model, image, lines)]) ==
+		(["best.safetensors"], "PP-OCRv6_medium_rec", joinpath("tuned", "model.safetensors"), true)
+end

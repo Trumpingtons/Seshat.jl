@@ -218,7 +218,8 @@ label of its output with its text, as [`write_model_summary`](@ref) gives them, 
 the Unicode form its alphabet is written in; for a segmentation model its `classes`, every kind of object it finds with
 the channel of the output that maps it, and `topline` and `bounding_regions`, how it traces its lines; for an RTMDet
 network, the `side` of the square it scales a page to, its kinds of object in the group `boxes`, and `lines`,
-`"boxes"`, as it finds each line as a box.
+`"boxes"`, as it finds each line as a box; for PaddlePaddle's PP-OCRv6 detection model, the `multiple` its page's
+sides are rounded to, the `shortest` and `longest` they may be, and `lines`, `"boxes"`.
 
 ```julia
 write_rules_summary("recognition.rules.json", model_path(:catmus_medieval); name = "CATMuS Medieval 1.6.2")
@@ -234,16 +235,20 @@ function write_rules_summary(path::AbstractString, file::AbstractString; name::A
 		for (class, channel) in spec.class_mapping[group]]
 	sort!(classes; by = class -> class["channel"])
 	rtmdet = spec.architecture == "RTMDet"
+	# PaddlePaddle's PP-OCRv6 detection model, which keeps a page at its size, its sides rounded to a multiple
+	paddledet = segmentation && hasproperty(spec, :multiple)
 	summary = Dict{String, Any}("name" => name, "model_type" => spec.task, "vgsl" => isempty(spec.vgsl) ? nothing : spec.vgsl,
 		"architecture" => spec.architecture,
 		"input" => rtmdet ? Dict("height" => spec.height, "channels" => spec.channels, "side" => spec.side) :
+			paddledet ? Dict("height" => nothing, "channels" => spec.channels, "multiple" => spec.multiple, "shortest" => spec.shortest,
+				"longest" => spec.longest) :
 			isempty(spec.widths) ? Dict("height" => spec.height, "channels" => spec.channels) :
 			Dict("height" => spec.height, "channels" => spec.channels, "widths" => spec.widths), "labels" => labels, "classes" => classes,
 		"normalization" => spec.normalisation === nothing ? nothing : string(spec.normalisation))
 	if segmentation
 		summary["topline"] = spec.topline
 		summary["bounding_regions"] = spec.bounding_regions
-		rtmdet && (summary["lines"] = "boxes")
+		(rtmdet || paddledet) && (summary["lines"] = "boxes")
 	end
 	write(path, JSON.json(summary))
 	path

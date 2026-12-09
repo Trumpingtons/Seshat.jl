@@ -675,3 +675,25 @@ function check_model(model::RTMDetSegmenter; source::Union{AbstractString, Nothi
 		network = "the network of RTMDet", unit = "tensor", task = "segmentation", output_kind = maximum(outputs) == 1 ? "channel of the scores of its head" : "channels of the scores of its head", classes = kinds,
 		classes_match = all(==(kinds), outputs))
 end
+
+# The checks of the models whose network has no VGSL specification, called as those of a VGSL model are: here, after
+# all their types (PP-OCRv6, PaddlePaddle's detection model, PARSeq and RTMDet) are defined
+"""
+	check_model(model, vgsl; text = nothing, source = nothing, architecture = nothing) -> NamedTuple
+
+For a model whose network has no VGSL specification, as PP-OCRv6, PARSeq and RTMDet, and PaddlePaddle's detection
+model: with `vgsl` empty, as [`model_specification`](@ref) gives it for such a model, its own checks,
+`check_model(model; text, source)`, so that one call checks any model; `architecture` is not read. A VGSL
+specification given is an error, as such a network cannot be checked against one.
+"""
+function check_model(model::Union{PPOCRRecogniser, PARSeqRecogniser}, vgsl::AbstractString; text::Union{AbstractString, Nothing} = nothing,
+		source::Union{AbstractString, Nothing} = nothing, architecture::Union{AbstractString, Nothing} = nothing)
+	isempty(strip(vgsl)) || throw(ArgumentError("$(model_architecture(model)) has no VGSL specification to check its weights against."))
+	check_model(model; text, source)
+end
+
+function check_model(model::Union{RTMDetSegmenter, PaddleDetSegmenter}, vgsl::AbstractString; source::Union{AbstractString, Nothing} = nothing,
+		architecture::Union{AbstractString, Nothing} = nothing)
+	isempty(strip(vgsl)) || throw(ArgumentError("$(model_architecture(model)) has no VGSL specification to check its weights against."))
+	check_model(model; source)
+end

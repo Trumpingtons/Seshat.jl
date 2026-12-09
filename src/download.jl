@@ -95,11 +95,40 @@ const MODELS = Dict(
 		"NDLmoji.yaml",
 		"775eb37e6b09ad0a97b762d48c916c60e7ce8879a4628ddb190ce037d0a15772",
 		"ndlkotenocr-lite-characters", "", "", String[], "ndlkotenocr-lite"),
+	# PP-OCRv6_medium_rec (huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_safetensors, PaddlePaddle, Apache 2.0), at the
+	# commit 024cad6: PaddlePaddle's recognition model of PP-OCRv6, of the medium size, its weights with the names of the
+	# Transformers port and its characters, the character_list of preprocessor_config.json, in one folder;
+	# load_model(:pp_ocrv6_medium_rec) loads them together (paddleocr.jl); its languages are those of the table of its
+	# accuracy in its model card
+	:pp_ocrv6_medium_rec_weights => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_safetensors/resolve/024cad6a831de75c2c3c26e711ba8c4a82ccd24b/model.safetensors",
+		"model.safetensors",
+		"5f43c16f2a684b1d2284662178bdb604febd3d6bfdb5ca73828d08d0f7c0c3e9",
+		"pp-ocrv6-medium-rec", "Chinese, English, Japanese", "", ["ZWLZD...2026a"], "pp-ocrv6-medium-rec"),
+	:pp_ocrv6_medium_rec_characters => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_safetensors/resolve/024cad6a831de75c2c3c26e711ba8c4a82ccd24b/preprocessor_config.json",
+		"preprocessor_config.json",
+		"2b24fa36f548893f26a931cf44f1a1a6b2b14ed7e2f8f8e28e6848801a8278db",
+		"pp-ocrv6-medium-rec-characters", "", "", String[], "pp-ocrv6-medium-rec"),
+	# PP-OCRv6_medium_det (huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_safetensors, PaddlePaddle, Apache 2.0), at the
+	# commit 4236c2b: PaddlePaddle's detection model of PP-OCRv6, which finds the lines of a page, its weights with the
+	# names of the Transformers port and its configuration, in one folder; load_segmenter(:pp_ocrv6_medium_det) loads
+	# them together (paddledet.jl)
+	:pp_ocrv6_medium_det_weights => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_safetensors/resolve/4236c2b61741a259c091fd879dcc4edc339e916c/model.safetensors",
+		"model.safetensors",
+		"bd393266c02e1a680b1b34c301d5d0d81e6290440b7f8ab0f5d5032276b17eb1",
+		"pp-ocrv6-medium-det", "", "", ["ZWLZD...2026a", "LWYCB2020a"], "pp-ocrv6-medium-det"),
+	:pp_ocrv6_medium_det_config => PublishedModel(
+		"https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_safetensors/resolve/4236c2b61741a259c091fd879dcc4edc339e916c/config.json",
+		"config.json",
+		"3ea7e760f64255c152ba139e2f5f798303f7189b87c923cf498e2b2e830cadd3",
+		"pp-ocrv6-medium-det-config", "", "", String[], "pp-ocrv6-medium-det"),
 )
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
-	:catmus_print_large => "CATMuS-Print [Large]")
+	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -124,13 +153,19 @@ The path of the published model `name` (`:catmus_medieval`, `:default_segmentati
 `:blla` and `:kraken_default`, `:ppocr_medium`, `:catmus_print_large`, or a file of NDLOCR-Lite, `:ndlocr_lite_30`,
 `:ndlocr_lite_50`, `:ndlocr_lite_100` or `:ndlocr_lite_characters`, or `:ndlocr_lite`, the folder of all four; a file
 of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition` or `:ndlkotenocr_lite_characters`, or
-`:ndlkotenocr_lite`, the folder of the last two) in its folder (`model_folder`), downloaded the first time it is asked for and
+`:ndlkotenocr_lite`, the folder of the last two; a file of PaddlePaddle's PP-OCRv6_medium_rec,
+`:pp_ocrv6_medium_rec_weights` or `:pp_ocrv6_medium_rec_characters`, or `:pp_ocrv6_medium_rec`, the folder of both;
+a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medium_det_config`, or
+`:pp_ocrv6_medium_det`, the folder of both)
+in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
 """
 function model_path(name::Symbol)
 	name == :ndlocr_lite && return ndlocr_lite_folder()
 	name == :ndlkotenocr_lite && return ndlkotenocr_lite_folder()
+	name == :pp_ocrv6_medium_det && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_det_weights, :pp_ocrv6_medium_det_config)]))
+	name == :pp_ocrv6_medium_rec && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_rec_weights, :pp_ocrv6_medium_rec_characters)]))
 	name = get(MODEL_ALIASES, name, name)
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
 	model = MODELS[name]
@@ -156,16 +191,18 @@ end
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser}
 
 The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)),
-`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
+`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
+`PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads), downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 
 """
-	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter}
+	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter}
 
 The published segmentation model `name` (`:default_segmentation`, the default segmentation model, or
-`:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref)), downloaded the first time.
+`:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
+PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref)), downloaded the first time.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

@@ -5,9 +5,11 @@ House of Books.*
 
 Reading historical manuscripts and printed books in Julia, without Python:
 
-- **Segmentation:** it finds a page's lines and regions, written to ALTO or PAGE files.
+- **Segmentation:** it finds a page's lines and regions with Kraken's, NDLkotenOCR-Lite's or PP-OCRv6's models,
+  written to ALTO or PAGE files.
 - **Recognition:** it reads each line's text with a published model: CATMuS Medieval for manuscripts, CATMuS-Print
-  for printed books, PP-OCRv6 [Medium] for both, NDLOCR-Lite and NDLkotenOCR-Lite for Japanese, or Tesseract.
+  for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite and NDLkotenOCR-Lite
+  for Japanese, or Tesseract.
 - **Ground truth:** it cuts a transcription without line breaks into a page's lines.
 - **Evaluation:** it measures the text read against a ground truth by character and word error rates.
 - **Fine-tuning:** it trains a recognition or layout model further on transcribed pages.
@@ -26,7 +28,7 @@ Pkg.add(url="https://github.com/Trumpingtons/Seshat.jl")
 ```julia
 using Seshat
 
-segmenter = load_segmenter(:default_segmentation)  # downloaded once
+segmenter = load_segmenter(:default_segmentation)
 image = read_image("folio_12r.jpg")
 s = segment(segmenter, image; path = "folio_12r.jpg")
 write_alto("folio_12r.alto.xml", s)
@@ -39,8 +41,8 @@ end
 tuned, report = fine_tune(model, ["folio_12r.gt.xml", "folio_1v.xml"]; validation = ["folio_2r.xml"])
 save_model("my_model.mlmodel", tuned)
 
-result = fine_tune("ground_truth")  # one call
-layout = fine_tune_layout("ground_truth")  # a layout model
+result = fine_tune("ground_truth")
+layout = fine_tune_layout("ground_truth")
 ```
 
 ## Documentation

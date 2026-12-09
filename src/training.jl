@@ -197,11 +197,12 @@ output_labels(vgsl::AbstractString, labels::Int) =
 
 """
 The weights of `layers`, each with the number of PyTorch's parameters it stands for: 2 for an LSTM's bias, the sum of
-PyTorch's two, which have the same gradient and move by the same step.
+PyTorch's two, which have the same gradient and move by the same step. Which weights train is read from `like`, the
+layers themselves or, for their gradient, the layers it is the gradient of.
 """
-function weights(layers)
+function weights(layers; like = layers)
 	out = Tuple{Array{Float32}, Int}[]
-	for layer in layers
+	for (layer, reference) in zip(layers, like)
 		if layer isa Convolution || layer isa Linear || layer isa GroupNorm
 			push!(out, (layer.weight, 1), (layer.bias, 1))
 		elseif layer isa BidirectionalLSTM
@@ -209,8 +210,8 @@ function weights(layers)
 				push!(out, (d.input, 1), (d.recurrent, 1), (d.bias, 2))
 			end
 		elseif layer isa PPOCRBody
-			for p in ppocr_parameters(layer)
-				p.trainable && push!(out, (p.array, 1))
+			for (p, q) in zip(ppocr_parameters(layer), ppocr_parameters(reference))
+				q.trainable && push!(out, (p.array, 1))
 			end
 			layer.decoder === nothing || append!(out, [(w, 1) for (w, _) in decoder_weights(layer.decoder)])
 		end
@@ -425,6 +426,9 @@ default_warmup(model::AbstractRecogniser) = 0
 default_schedule(model::AbstractRecogniser) = :constant
 default_epochs(model::AbstractRecogniser) = nothing
 loss_reduction(model::AbstractRecogniser) = :sum
+
+"""A line `x` as `model`'s network takes it, distorted at random as Kraken's training distorts it (`augment`)."""
+augment_input(model::AbstractRecogniser, rng, x) = Augmentation.augment(rng, x)
 
 """Whether `model`'s training keeps the line `image` with the labels `target`: by default, every line."""
 training_fits(model::AbstractRecogniser, image, target::AbstractVector{Int}) = true
@@ -678,7 +682,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		used = rate
 		for batch in Iterators.partition(Random.randperm(rng, length(train)), batch_size)
 			lines = [network_input(tuned, train[i].image) for i in batch]
-			augment && (lines = [Augmentation.augment(rng, x) for x in lines])
+			augment && (lines = [augment_input(tuned, rng, x) for x in lines])
 			seeds = [rand(rng, UInt64) for _ in batch]
 			frozen = steps < freeze_backbone
 			# PyTorch's reduction `mean`: each line's loss over the length of its text, averaged over the batch
@@ -692,7 +696,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			total += loss
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1
-			gradients = [g for (g, _) in weights(gradient)]
+			gradients = [g for (g, _) in weights(gradient; like = layers)]
 			active = frozen ? vcat(guided, output) : eachindex(parameters)
 			scheduled && (rate = Float64(schedule(steps + 1)))
 			muon && (rate = base * muon_factor(schedule, warmup, total_steps, Float64(cosine_minimum) / base, steps))

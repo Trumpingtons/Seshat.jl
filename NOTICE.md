@@ -72,6 +72,18 @@ NDLkotenOCR-Lite's RTMDet and PARSeq networks and its list of characters, which 
 and `load_model(:ndlkotenocr_lite)` download, are the National Diet Library's, under the same Creative Commons licence; so is the test page `test/data/ndlkotenocr_page.jpg`, one of
 NDLkotenOCR-Lite's examples (`resource/1287221_0002.jpg`).
 
+## Files ported from PaddleOCR and PaddleX
+
+`src/paddleocr.jl` and `src/paddledet.jl` are ports to Julia of PaddlePaddle's PP-OCRv6 models as the port to
+Transformers builds them (`models/pp_ocrv6_medium_det`, `models/pp_lcnet_v4`, and the recognition model's neck and
+head), Copyright The HuggingFace Team and PaddlePaddle Authors, and of the steps of
+[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 3.8's OCR pipeline as
+[PaddleX](https://github.com/PaddlePaddle/PaddleX) 3.8 computes them (`DetResizeForTest`, `NormalizeImage`,
+`DBPostProcess`, `SortQuadBoxes`, `CropByPolys`, `OCRReisizeNormImg`), Copyright PaddlePaddle Authors, all under the
+Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written in another language.
+The models PP-OCRv6_medium_det and PP-OCRv6_medium_rec, which `load_segmenter(:pp_ocrv6_medium_det)` and
+`load_model(:pp_ocrv6_medium_rec)` download, are PaddlePaddle's, under the same licence.
+
 ## Unicode data
 
 `src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters of the Unicode Character
@@ -93,4 +105,6 @@ licences, with their copyright.
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |
+| [OpenCV](https://github.com/opencv/opencv) 4.10 (`resize`, `convexHull`, `minAreaRect`, `boxPoints`, `getPerspectiveTransform`, `invert`, `warpPerspective`) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © 2000–2024 Intel Corporation, Willow Garage, the OpenCV Foundation and the holders its files name | `src/paddleocr.jl`, `src/paddledet.jl` |
+| [Clipper](https://sourceforge.net/projects/polyclipping/) 6.4.2, as pyclipper wraps it (`ClipperOffset`) | Boost Software License 1.0 ([LICENSES/BSL-1.0.txt](LICENSES/BSL-1.0.txt)) | © 2010–2017 Angus Johnson | `src/paddledet.jl` |
 | [torchmetrics](https://github.com/Lightning-AI/torchmetrics) 1.9 (multilabel accuracy and Jaccard index) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © The Lightning team | `src/segtraining.jl` |

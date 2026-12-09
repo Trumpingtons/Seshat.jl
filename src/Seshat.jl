@@ -45,7 +45,7 @@ export TextLine, Page, Prediction, read_page, page_files, read_image, recognise,
 export word_colours, ink_colour, cut_columns, ink_colours
 export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
-export ctc_loss, ctc_gradient, fine_tune, draw_lines, choose_lines, missing_characters, training_progress, save_model, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
+export ctc_loss, ctc_gradient, fine_tune, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
 export write_line_images, line_instructions, vision_read, line_readings
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
@@ -54,7 +54,7 @@ export pages_folder, document_path, layout_files, mirror_pages, write_descriptio
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
 export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_line_images, show_line_readings, line_image_count
 export PPOCRRecogniser, free_buffers!, KrakenMuon
-export PARSeqRecogniser, load_parseq, show_graph, write_graph_summary
+export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
@@ -106,6 +106,8 @@ include("tesseract.jl")
 include("ppocr.jl")
 include("guided.jl")
 include("ppocr_training.jl")
+include("paddleocr.jl")
+include("paddledet.jl")
 include("parseq.jl")
 include("rtmdet.jl")
 include("xycut.jl")

@@ -275,9 +275,13 @@ end
 
 """
 The checksum of the model in `folder`, of several files: the SHA-256 checksum of the SHA-256 checksums of its ONNX
-files and its list of characters, in the order of their names, each written in hexadecimal.
+files and its list of characters, in the order of their names, each written in hexadecimal; for a folder of
+PaddlePaddle's, the checksum of its weights, `model.safetensors`.
 """
 function folder_sha256(folder::AbstractString)
+	# a folder of PaddlePaddle's, by its weights, as Seshat lists them
+	weights = joinpath(folder, "model.safetensors")
+	isfile(weights) && return bytes2hex(open(SHA.sha256, weights))
 	onnx, characters = parseq_files(folder)
 	bytes2hex(SHA.sha256(join(bytes2hex(open(SHA.sha256, file)) for file in sort!([onnx; characters]; by = basename))))
 end

@@ -331,8 +331,9 @@ written_vgsl(text::AbstractString, specification) = isempty(strip(text)) ? speci
 	show_rules(specification)
 
 Prints what a model takes and gives, as [`model_specification`](@ref) gives it: the height and colours of its input,
-and the maps of its output (a segmentation model), or the boxes and scores of its output (an RTMDet network) or its labels and the normalisation they are written in (a
-recognition model).
+and the maps of its output (a segmentation model), or the boxes and scores of its output (an RTMDet network), or its map
+of text and how its lines are drawn from it (PaddlePaddle's PP-OCRv6 detection model), or its labels and the
+normalisation they are written in (a recognition model).
 """
 function show_rules(specification)
 	colours = specification.channels == 3 ? "in colour" : "in shades of grey"
@@ -342,6 +343,13 @@ function show_rules(specification)
 			println("Output scores ", channel, ": ", name, ", with a box, at each point of the scales of strides ", join(specification.strides, ", "))
 		end
 		println("Lines: the boxes kept, in reading order")
+	elseif specification.task == "segmentation" && hasproperty(specification, :multiple)
+		println("Input: each page kept at its size, its sides rounded to multiples of ", specification.multiple, ", the shorter at least ",
+			specification.shortest, " and the longer at most ", specification.longest, " pixels, ", colours)
+		println("Output map 0: text, the probability that each point lies on a line")
+		println("Lines: the points above ", specification.thresh, " joined into outlines, each kept when its mean probability is above ",
+			specification.box_thresh, ", as the rectangle of least area around it, widened by ", specification.unclip_ratio,
+			" times its area over its perimeter on each side; in reading order")
 	elseif specification.task == "segmentation"
 		println("Input: each page scaled to ", specification.height, " pixels high, ", colours)
 		for (channel, group, name) in sort!([(channel, group, name) for (group, names) in specification.class_mapping for (name, channel) in names])

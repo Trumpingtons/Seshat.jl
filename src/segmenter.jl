@@ -45,6 +45,9 @@ Kraken's metadata. An ONNX file (.onnx) is read as an RTMDet network, with [`loa
 """
 function load_segmenter(path::AbstractString)
 	endswith(lowercase(path), ".onnx") && return load_rtmdet(path)
+	# a folder of PaddlePaddle's PP-OCRv6 detection model, or its model.safetensors
+	isdir(path) && return load_paddledet(path)
+	basename(path) == "model.safetensors" && is_paddledet_folder(dirname(abspath(path))) && return load_paddledet(dirname(abspath(path)))
 	bytes = read(path)
 	prefix, biases = "", Dict{String, NTuple{2, Vector{Float32}}}()
 	if is_safetensors(bytes)

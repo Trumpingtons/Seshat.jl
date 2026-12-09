@@ -74,8 +74,15 @@ PARSeq networks, as NDLOCR-Lite's, has the architecture `"PARSeq"`, the `widths`
 for the others), and as its `alphabet` the text of each output after the end of the line. An ONNX file of an RTMDet
 network, as NDLkotenOCR-Lite's, is a segmentation model of the architecture `"RTMDet"`, whose `height` is the `side`
 of the square it scales a page to, with the `strides` of its scales and its kinds of object in the group `"boxes"`.
+A folder of PaddlePaddle's PP-OCRv6, or its `model.safetensors`, holds a recognition model of the architecture
+`"PP-OCRv6_medium_rec"`, its input 48 pixels high, as does a file Seshat saved such a model to; or a segmentation
+model of the architecture `"PP-OCRv6_medium_det"`, its input a page of any height (0) whose sides are rounded to a
+`multiple` of 32, with the one kind of object `text` in the group `"boxes"`.
 """
 function model_specification(path::AbstractString)
+	isdir(path) && is_paddledet_folder(path) && return paddledet_specification(path)
+	basename(path) == "model.safetensors" && is_paddledet_folder(dirname(abspath(path))) && return paddledet_specification(dirname(abspath(path)))
+	paddleocr_source(path) === nothing || return paddleocr_specification(path)
 	isdir(path) && return parseq_specification(path)
 	endswith(lowercase(path), ".onnx") && return rtmdet_specification(path)
 	bytes = read(path)

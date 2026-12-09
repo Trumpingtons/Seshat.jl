@@ -44,7 +44,8 @@ function ppocr_parameters(body::PPOCRBody)
 		c = length(b.weight)
 		add("$(n).running_mean", b.mean, (c,); trainable = false)
 		add("$(n).running_var", b.variance, (c,); trainable = false)
-		add("$(n).weight", b.weight, (c,))
+		# a convolution's bias alone (`bias_norm`, PaddlePaddle's fused token convolutions) trains its bias, not a scale
+		add("$(n).weight", b.weight, (c,); trainable = b.eps != 0)
 		add("$(n).bias", b.bias, (c,))
 	end
 	function conv(n, layer::ConvNorm; norm_name = "bn")
@@ -727,12 +728,12 @@ function with_layers(model::PPOCRRecogniser, layers, labels)
 	metadata["num_classes"] = length(labels)
 	metadata["codec"] = Dict(code => [label - 1] for (label, code) in enumerate(labels) if !isempty(code))
 	tensors = map(model.tensors) do t
-		t.name == "nn.head.fc.weight" ? (; t..., shape = [size(head.weight)...], count = length(head.weight)) :
-		t.name == "nn.head.fc.bias" ? (; t..., shape = [length(head.bias)], count = length(head.bias)) : t
+		t.name in ("nn.head.fc.weight", "head.head.weight") ? (; t..., shape = [size(head.weight)...], count = length(head.weight)) :
+		t.name in ("nn.head.fc.bias", "head.head.bias") ? (; t..., shape = [length(head.bias)], count = length(head.bias)) : t
 	end
 	PPOCRRecogniser(model.variant, body.stem, body.blocks, body.neck, head.weight, head.bias, collect(String, labels),
 		model.height, metadata, model.prefix, tensors, fast_network(body), PPOCRWorkspace[], ReentrantLock(), model.sha256,
-		copy(model.counts))
+		copy(model.counts), model.reading)
 end
 
 """`model` with Kraken's metadata of a model it has trained: the validation metrics of the `epochs` (counted from 0)."""
@@ -742,8 +743,24 @@ function record_training(model::PPOCRRecogniser, epochs, lines)
 		"val_word_accuracy" => e.word_accuracy, "val_metric" => e.accuracy)] for e in epochs]
 	PPOCRRecogniser(model.variant, model.stem, model.blocks, model.neck, model.head_weight, model.head_bias, model.codec,
 		model.height, metadata, model.prefix, model.tensors, model.fast, PPOCRWorkspace[], ReentrantLock(), model.sha256,
-		copy(model.counts))
+		copy(model.counts), model.reading)
 end
+
+"""
+	model_save_path(folder, name, model) -> String
+
+The path in `folder` to save the recognition model `model` to under `name`, with [`save_model`](@ref): `name.safetensors`;
+for PaddlePaddle's PP-OCRv6 recognition model ([`load_paddleocr`](@ref)), `name/model.safetensors`, in a folder of
+its own, as PaddlePaddle keeps a model, its two configuration files beside its weights.
+
+```julia
+file = model_save_path(expanduser("~/.pollis/models/atr"), "my-model", tuned)
+save_model(file, tuned)
+```
+"""
+model_save_path(folder::AbstractString, name::AbstractString, model::AbstractRecogniser) = joinpath(folder, name * ".safetensors")
+model_save_path(folder::AbstractString, name::AbstractString, model::PPOCRRecogniser) =
+	model.reading === :paddleocr ? joinpath(folder, name, "model.safetensors") : joinpath(folder, name * ".safetensors")
 
 """
 	save_model(path, model::PPOCRRecogniser) -> path
@@ -751,9 +768,11 @@ end
 Writes the PP-OCRv6 model `model` to `path` as a safetensors file, as Kraken 7.2 writes it: its tensors in PyTorch's
 layout, named as Kraken names them under the prefix it was read with, the running means and variances and the counts
 of training batches of its batch normalisations among them, and Kraken's metadata (`kraken_meta`) with its codec and
-number of labels as they now are.
+number of labels as they now are. A model read from PaddlePaddle's files ([`load_paddleocr`](@ref)) is saved in
+PaddlePaddle's format instead ([`save_paddleocr`](@ref)).
 """
 function save_model(path::AbstractString, model::PPOCRRecogniser)
+	model.reading == :paddleocr && return save_paddleocr(path, model)
 	lowercase(splitext(path)[2]) == ".safetensors" ||
 		throw(ArgumentError("save_model writes a PP-OCRv6 model as .safetensors, not $(repr(basename(path)))."))
 	prefix = isempty(model.prefix) ? string(UUIDs.uuid4()) : model.prefix
