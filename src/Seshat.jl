@@ -56,7 +56,7 @@ export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_li
 export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, load_parseq, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
-export TesseractRecogniser, load_tesseract, tesseract_path, tesseract_specification
+export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 # the gradient of fine_tune and ctc_gradient (`backend`), from ADTypes: Seshat's own backward pass or an
 # automatic differentiation

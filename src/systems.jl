@@ -22,7 +22,7 @@ end
 
 The text `model` reads on each line of each of `pages`, under the name of its page: on the lines of each page as it
 gives them (those of a ground truth, say), or, with `segmenter`, on the lines `segmenter` finds on its image (as
-`load_segmenter(:default_segmentation)`). `recognise` without the colours of the ink, with `kwargs`
+`load_segmenter(:default_segmentation)`, or `TesseractSegmenter()`, Tesseract's layout analysis). `recognise` without the colours of the ink, with `kwargs`
 (`base_direction`...). Prints, for each page, the number of its lines transcribed and the time it took.
 """
 function model_readings(model::AbstractRecogniser, pages; segmenter = nothing, kwargs...)

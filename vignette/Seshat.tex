@@ -1372,14 +1372,19 @@ backward pass, its backward pass; a model whose layers have no backward pass of 
 Mooncake (\fn{backend}).
 
 Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, is run
-whole instead, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}. \fn{load\_tesseract}
+whole instead, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}. \fn{TesseractSegmenter()}
+is its layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
+not by a network (\nmcite{smith2009}{Smith, 2009}): each line has its baseline and the box around it. It is fast, and a
+yardstick of speed for the segmentation models more than one of accuracy: on a page of the State Council Gazette of
+\emph{Printed books in Chinese}, below, it finds 22 lines in 0.30 s, where BLLA finds 23 in 5.1 s and NDLkotenOCR-Lite's
+RTMDet takes 2.2 s, on 4 threads of an Apple M4. \fn{load\_tesseract}
 gives a \fn{TesseractRecogniser}, a model of tessdata\_best for a language or a script (\fn{"lat"}, \fn{"script/Latin"},
 or several joined by \fn{+}), downloaded the first time into the folder \fn{tesseract} of \fn{SESHAT\_MODELS}, which
 reads each line alone, cut out of the page as the box around it, on the lines any segmentation model finds;
 \fn{load\_model} loads a \fn{.traineddata} file so. A model of vertical text, such as \fn{"jpn\_vert"}, reads a line
 written from top to bottom in Tesseract's page segmentation mode 5, with no spaces between Chinese or Japanese
-characters. \fn{recognise} takes it as it takes the models Kraken runs, and gives texts of the same kind, but it cannot
-be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
+characters. \fn{segment} and \fn{recognise} take both as they take the models Kraken runs, and give lines and texts of the
+same kinds, but neither can be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
 version, its network when the version gives it, whether it has a lexicon, and its characters.
 
 PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
