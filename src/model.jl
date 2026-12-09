@@ -176,11 +176,18 @@ The recognition model in Kraken's format saved at `path`, in either of the forma
 its VGSL specification, codec and metadata, or a safetensors file (.safetensors, Kraken 7.2's default), whose
 recognition model, the only one of the file, is built from its VGSL specification, with its codec and metadata.
 Convolutions, max-pooling, reshape, group normalisation, bidirectional LSTMs, dropout and the output layer are read;
-another kind of layer is an error. A model of Tesseract (.traineddata) is loaded as [`load_tesseract`](@ref) loads it.
+another kind of layer is an error. A model of Tesseract (.traineddata) is loaded as [`load_tesseract`](@ref) loads it,
+and a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.yaml`, as NDLOCR-Lite's, as a
+[`PARSeqRecogniser`](@ref).
 """
 function load_model(path::AbstractString)
 	# A model of Tesseract, which Tesseract reads and runs
 	endswith(lowercase(path), ".traineddata") && return load_tesseract(path)
+	# A folder of PARSeq networks, as NDLOCR-Lite's
+	isdir(path) && return load_parseq_folder(path)
+	# An ONNX file of PARSeq, whose characters are given apart
+	endswith(lowercase(path), ".onnx") &&
+		throw(ArgumentError("$(path) is an ONNX file: load a PARSeq model with load_parseq(path; characters), or NDLOCR-Lite's with load_model(:ndlocr_lite)."))
 	bytes = read(path)
 	if is_safetensors(bytes)
 		metadata, tensors = read_safetensors(bytes, path)

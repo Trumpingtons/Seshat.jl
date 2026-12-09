@@ -216,7 +216,9 @@ its weights (see [`model_specification`](@ref)): its `model_type`; its `input`, 
 to and its `channels` (3 for colour, 1 for shades of grey); and its output: for a recognition model its `labels`, every
 label of its output with its text, as [`write_model_summary`](@ref) gives them, the blank first, and its `normalization`,
 the Unicode form its alphabet is written in; for a segmentation model its `classes`, every kind of object it finds with
-the channel of the output that maps it, and `topline` and `bounding_regions`, how it traces its lines.
+the channel of the output that maps it, and `topline` and `bounding_regions`, how it traces its lines; for an RTMDet
+network, the `side` of the square it scales a page to, its kinds of object in the group `boxes`, and `lines`,
+`"boxes"`, as it finds each line as a box.
 
 ```julia
 write_rules_summary("recognition.rules.json", model_path(:catmus_medieval); name = "CATMuS Medieval 1.6.2")
@@ -225,18 +227,23 @@ write_rules_summary("recognition.rules.json", model_path(:catmus_medieval); name
 function write_rules_summary(path::AbstractString, file::AbstractString; name::AbstractString = "")
 	spec = model_specification(file)
 	segmentation = spec.task == "segmentation"
-	labels = segmentation ? Dict{String, Any}[] : [label_summary(index - 1, text) for (index, text) in enumerate(["", spec.alphabet...])]
+	labels = segmentation ? Dict{String, Any}[] : spec.architecture == "PARSeq" ? parseq_label_summaries(spec.alphabet) :
+		[label_summary(index - 1, text) for (index, text) in enumerate(["", spec.alphabet...])]
 	classes = [Dict{String, Any}("group" => group, "name" => class, "channel" => channel)
-		for group in ("aux", "baselines", "regions") if haskey(spec.class_mapping, group)
+		for group in ("aux", "baselines", "regions", "boxes") if haskey(spec.class_mapping, group)
 		for (class, channel) in spec.class_mapping[group]]
 	sort!(classes; by = class -> class["channel"])
+	rtmdet = spec.architecture == "RTMDet"
 	summary = Dict{String, Any}("name" => name, "model_type" => spec.task, "vgsl" => isempty(spec.vgsl) ? nothing : spec.vgsl,
 		"architecture" => spec.architecture,
-		"input" => Dict("height" => spec.height, "channels" => spec.channels), "labels" => labels, "classes" => classes,
+		"input" => rtmdet ? Dict("height" => spec.height, "channels" => spec.channels, "side" => spec.side) :
+			isempty(spec.widths) ? Dict("height" => spec.height, "channels" => spec.channels) :
+			Dict("height" => spec.height, "channels" => spec.channels, "widths" => spec.widths), "labels" => labels, "classes" => classes,
 		"normalization" => spec.normalisation === nothing ? nothing : string(spec.normalisation))
 	if segmentation
 		summary["topline"] = spec.topline
 		summary["bounding_regions"] = spec.bounding_regions
+		rtmdet && (summary["lines"] = "boxes")
 	end
 	write(path, JSON.json(summary))
 	path
@@ -256,22 +263,23 @@ entry it lacks `nothing`:
   `name`, the name given; `file`, the path `source`; `sha256`, the SHA-256 checksum of that file; `base_model`, the
   label of the model it was fine-tuned from; `languages` and `training_data`, the languages and the transcribed lines it
   was trained on; and `references`, the keys of the works that describe it, in the Pollis library of references,
-  separated by `; `. A published model Seshat downloads (`model_path`) is known by its checksum; a model saved after
+  separated by `; `; for a model of several files in a folder, as NDLOCR-Lite's, the folder and the checksum of the
+  checksums of its files (`folder_sha256`). A published model Seshat downloads (`model_path`) is known by its checksum; a model saved after
   [`fine_tune`](@ref) by the entry `seshat` of its metadata; another file says none of these;
 - its network: `vgsl`, its VGSL specification, the layers it is built of, and `architecture`, `VGSL`; or, for a
   network of another kind, its name, as PP-OCRv6 [Medium], and no `vgsl`;
 - how it reads: `model_type`; for a recognition model `normalization` (the Unicode normalisation form of its texts),
   `normalize_whitespace`, `seg_type` (the kind of line it reads) and `labels` (the labels of its output, the blank left
-  out); for a segmentation model `topline` (whether it finds toplines) and `kinds` (the kinds of line and region it
-  finds); `one_channel_mode` (its colour mode), `legacy_polygons` and `weights`, the number of its weights;
+  out); for a segmentation model `topline` (whether it finds toplines, `nothing` for an RTMDet network, which finds
+  boxes) and `kinds` (the kinds of line and region it finds); `one_channel_mode` (its colour mode), `legacy_polygons` and `weights`, the number of its weights;
 - its training: `best_accuracy` and `best_word_accuracy`, the best character and word accuracies on the lines set aside
   to check it, `checkpoints`, the times they were measured, `last_train_loss`, the loss on the training lines at the
   last of them, and `hyper_params`, every setting of its training as its metadata keeps it.
 """
-function model_record(model::Union{AbstractRecogniser, BaselineSegmenter}; name::AbstractString = "",
+function model_record(model::Union{AbstractRecogniser, AbstractSegmenter}; name::AbstractString = "",
 		source::Union{Nothing, AbstractString} = nothing, weights = nothing)
-	metadata = model.metadata
-	sha = source === nothing ? "" : bytes2hex(open(SHA.sha256, source))
+	metadata = record_metadata(model)
+	sha = source === nothing ? "" : isdir(source) ? folder_sha256(source) : bytes2hex(open(SHA.sha256, source))
 	origin = model_origin(metadata, sha)
 	label = !isempty(origin.label) ? origin.label : source !== nothing ? first(splitext(basename(source))) : name
 	parameters = json_value(get(metadata, "hyper_params", nothing))
@@ -294,14 +302,20 @@ function model_record(model::Union{AbstractRecogniser, BaselineSegmenter}; name:
 		record["seg_type"] = text("seg_type")
 		record["labels"] = count(!isempty, labels(model))
 	else
-		record["topline"] = model.topline
-		record["kinds"] = join([class for group in ("baselines", "regions") if haskey(model.class_mapping, group)
-			for class in sort!(collect(keys(model.class_mapping[group])))], ", ")
+		record["topline"] = segmenter_topline(model)
+		record["kinds"] = segmenter_kinds(model)
 	end
 	record
 end
 
 blank_nothing(text::AbstractString) = isempty(text) ? nothing : text
+
+# The metadata of a model, which an RTMDet network's file does not have; whether a segmentation model finds toplines,
+# and the kinds of line and region it finds
+record_metadata(model) = model.metadata
+segmenter_topline(model::BaselineSegmenter) = model.topline
+segmenter_kinds(model::BaselineSegmenter) = join([class for group in ("baselines", "regions") if haskey(model.class_mapping, group)
+	for class in sort!(collect(keys(model.class_mapping[group])))], ", ")
 
 # The VGSL specification of a model's network, and the name of its network: VGSL for a model of Kraken's VGSL format
 model_vgsl(model) = model.vgsl

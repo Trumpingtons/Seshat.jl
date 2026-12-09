@@ -36,14 +36,15 @@ function Base.show(io::IO, model::BaselineSegmenter)
 end
 
 """
-	load_segmenter(path) -> BaselineSegmenter
+	load_segmenter(path) -> Union{BaselineSegmenter, RTMDetSegmenter}
 
 The segmentation model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
 as blla.mlmodel, the file of BLLA, or a safetensors file (.safetensors), whose segmentation model, the only one of the
 file, is built from its VGSL specification. Its layers are read as `load_model` reads them, and its class mapping from
-Kraken's metadata.
+Kraken's metadata. An ONNX file (.onnx) is read as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults.
 """
 function load_segmenter(path::AbstractString)
+	endswith(lowercase(path), ".onnx") && return load_rtmdet(path)
 	bytes = read(path)
 	prefix, biases = "", Dict{String, NTuple{2, Vector{Float32}}}()
 	if is_safetensors(bytes)

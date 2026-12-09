@@ -1,8 +1,6 @@
-# Tesseract's models and its layout analysis behind Seshat's interface: a model of tessdata_best, Tesseract's most
-# accurate models, one for each language and one for each script, reads lines as a recognition model does
-# (TesseractRecogniser), and Tesseract's layout analysis, which finds the lines by rules, not by a network, finds them as
-# a segmentation model does (TesseractSegmenter). What can be read without Tesseract is here: the models, downloaded
-# once, and what their files say. Running them needs Tesseract itself, Tesseract_jll, which the extension
+# Tesseract's models behind Seshat's interface: a model of tessdata_best, Tesseract's most accurate models, one for each
+# language and one for each script, reads lines as a recognition model does (TesseractRecogniser). What can be read
+# without Tesseract is here: the models, downloaded once, and what their files say. Running them needs Tesseract itself, Tesseract_jll, which the extension
 # SeshatTesseractExt calls: Seshat loads it the first time a model of Tesseract runs, when it is installed.
 
 # tessdata_best at the commit its files are downloaded from, so that a model is the same wherever it is downloaded
@@ -25,17 +23,6 @@ end
 function Base.show(io::IO, model::TesseractRecogniser)
 	print(io, "TesseractRecogniser(", repr(join(model.languages, '+')), ")")
 end
-
-"""
-	TesseractSegmenter()
-
-Tesseract's layout analysis, which finds the blocks and lines of a page by rules with parameters, from the tab-stops the
-page was set with, not by a network: run by `segment`. Each line has its baseline, as
-Tesseract finds it, and the box around it as its boundary; each block of text is a region.
-"""
-struct TesseractSegmenter <: AbstractSegmenter end
-
-Base.show(io::IO, ::TesseractSegmenter) = print(io, "TesseractSegmenter()")
 
 """
 The folder of Tesseract's models: `tesseract` in the folder the environment variable `SESHAT_MODELS` names, as Pollis
@@ -174,30 +161,20 @@ end
 # Run by the extension SeshatTesseractExt, through the C API of libtesseract; called through invokelatest, as the
 # extension may have been loaded by require_tesseract during the call
 function tesseract_recognise end
-function tesseract_segment end
 
 """
 	recognise(model::TesseractRecogniser, image, lines) -> Vector{Prediction}
 
 The text Tesseract reads on each of `lines` of `image`: each line cut out as the box around its boundary or, for a line
 without one, around its baseline with a margin of a third of its length, at most 40 pixels, above it and a third of
-that below, as it lies on the page, not straightened, and read alone; its characters in the order Tesseract gives
-them, each with its confidence and, for `first` and `last`, the columns of the box it lies in. A line whose box is
-empty gives an empty prediction.
+that below, as it lies on the page, not straightened, with a margin of white around it (a quarter of the line's
+thickness, at least 10 pixels), and read alone; its characters in the order Tesseract gives
+them, each with its confidence and, for `first` and `last`, the columns of the box it lies in. A model of vertical
+text (`jpn_vert`, `chi_tra_vert`...) reads a line whose baseline runs down the page as a single block of vertical text
+(page segmentation mode 5), its characters' `first` and `last` the rows of the box. A space parts Tesseract's words but
+two characters of Chinese or Japanese, written without spaces. A line whose box is empty gives an empty prediction.
 """
 function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; kwargs...)
 	require_tesseract()
 	Base.invokelatest(tesseract_recognise, model, image, lines)
-end
-
-"""
-	segment(model::TesseractSegmenter, image; path = "") -> Segmentation
-
-The lines and blocks of text Tesseract's layout analysis finds on the page `image`, in its reading order: each line
-with its baseline and its box as its boundary, of the kind `"default"`, and each block of text a region of its kind
-(`"text"`, `"heading"`, `"caption"`...).
-"""
-function segment(model::TesseractSegmenter, image::Array{UInt8, 3}; path::AbstractString = "", kwargs...)
-	require_tesseract()
-	Base.invokelatest(tesseract_segment, model, image; path)
 end

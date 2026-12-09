@@ -53,6 +53,48 @@ const MODELS = Dict(
 		"1ed39e732b26ccdd0f14b9abd3edc66c4b04a02e3d827d7f9e96a7fe7b585b64",
 		"catmus-print-large", "French, Spanish, German, English, Corsican, Catalan, Latin, Italian",
 		"", ["GCR2023a"], "catmus-print-large"),
+	# NDLOCR-Lite 2 (github.com/ndl-lab/ndlocr-lite, the National Diet Library, CC BY 4.0), its three PARSeq networks
+	# of Japanese, of 30, 50 and 100 characters at most, and its characters, the file NDLmoji.yaml at the commit 339d8e4,
+	# all in one folder; load_model(:ndlocr_lite) loads them together (parseq.jl)
+	:ndlocr_lite_30 => PublishedModel(
+		"https://lab.ndl.go.jp/dataset/ndlocr-lite/onnx/v2/parseq-ndl-24x256-30-tiny-499epoch-261124.onnx",
+		"parseq-ndl-24x256-30-tiny-499epoch-261124.onnx",
+		"063ec5b3201bce79d56c3ad73b5726cf76ec6a82f42e11a89466ae683755296c",
+		"ndlocr-lite-30", "Japanese", "", String[], "ndlocr-lite"),
+	:ndlocr_lite_50 => PublishedModel(
+		"https://lab.ndl.go.jp/dataset/ndlocr-lite/onnx/v2/parseq-ndl-24x384-50-tiny-278epoch-261124.onnx",
+		"parseq-ndl-24x384-50-tiny-278epoch-261124.onnx",
+		"d3dd9e7733aeff5c9f50687c7da6e8d01915a0bf07cfbefe1d9ac58241c61471",
+		"ndlocr-lite-50", "Japanese", "", String[], "ndlocr-lite"),
+	:ndlocr_lite_100 => PublishedModel(
+		"https://lab.ndl.go.jp/dataset/ndlocr-lite/onnx/v2/parseq-ndl-24x768-100-tiny-153epoch-261124.onnx",
+		"parseq-ndl-24x768-100-tiny-153epoch-261124.onnx",
+		"06462b0dbd5b0b8508545c8c3d485cf20dbf4ffa652fe145e69c9e7457080602",
+		"ndlocr-lite-100", "Japanese", "", String[], "ndlocr-lite"),
+	:ndlocr_lite_characters => PublishedModel(
+		"https://raw.githubusercontent.com/ndl-lab/ndlocr-lite/339d8e458774f8f63b833135df16ccae500eb04a/src/config/NDLmoji.yaml",
+		"NDLmoji.yaml",
+		"f6ad5a2de444b495155866af811cf1a98309dcae3225db802767ea531a2dc529",
+		"ndlocr-lite-characters", "", "", String[], "ndlocr-lite"),
+	# NDLkotenOCR-Lite (github.com/ndl-lab/ndlkotenocr-lite, the National Diet Library, CC BY 4.0), at the commit
+	# 0f80dce: its RTMDet network, which finds the lines of a page of classical Japanese, in a folder of its own
+	# (load_segmenter loads it, rtmdet.jl); and its PARSeq network, of 100 characters at most, with its characters,
+	# in another (load_model(:ndlkotenocr_lite) loads them together, parseq.jl)
+	:ndlkotenocr_lite_layout => PublishedModel(
+		"https://raw.githubusercontent.com/ndl-lab/ndlkotenocr-lite/0f80dcef7a605032ec1c784689c69969013a43ae/src/model/rtmdet-s-1280x1280.onnx",
+		"rtmdet-s-1280x1280.onnx",
+		"f46267754d406431f6e035f9e20b8552af8ff1ab5ca13bcac8f4b1abbd02090c",
+		"ndlkotenocr-lite-layout", "Japanese", "", ["LZHZW...2022a"], "ndlkotenocr-lite-layout"),
+	:ndlkotenocr_lite_recognition => PublishedModel(
+		"https://raw.githubusercontent.com/ndl-lab/ndlkotenocr-lite/0f80dcef7a605032ec1c784689c69969013a43ae/src/model/parseq-ndl-32x384-tiny-10.onnx",
+		"parseq-ndl-32x384-tiny-10.onnx",
+		"fd75b2c435d053fab9f9e563393ee5b6654a41434b2358b50fb63498a2c85b79",
+		"ndlkotenocr-lite", "Japanese", "", ["BA2022a"], "ndlkotenocr-lite"),
+	:ndlkotenocr_lite_characters => PublishedModel(
+		"https://raw.githubusercontent.com/ndl-lab/ndlkotenocr-lite/0f80dcef7a605032ec1c784689c69969013a43ae/src/config/NDLmoji.yaml",
+		"NDLmoji.yaml",
+		"775eb37e6b09ad0a97b762d48c916c60e7ce8879a4628ddb190ce037d0a15772",
+		"ndlkotenocr-lite-characters", "", "", String[], "ndlkotenocr-lite"),
 )
 
 # The published recognition models, by the name Seshat prints for them
@@ -79,11 +121,16 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` (`:catmus_medieval`, `:default_segmentation`, also loaded by its earlier names
-`:blla` and `:kraken_default`, `:ppocr_medium` or `:catmus_print_large`) in its folder (`model_folder`), downloaded the first time it is asked for and
+`:blla` and `:kraken_default`, `:ppocr_medium`, `:catmus_print_large`, or a file of NDLOCR-Lite, `:ndlocr_lite_30`,
+`:ndlocr_lite_50`, `:ndlocr_lite_100` or `:ndlocr_lite_characters`, or `:ndlocr_lite`, the folder of all four; a file
+of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition` or `:ndlkotenocr_lite_characters`, or
+`:ndlkotenocr_lite`, the folder of the last two) in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
 """
 function model_path(name::Symbol)
+	name == :ndlocr_lite && return ndlocr_lite_folder()
+	name == :ndlkotenocr_lite && return ndlkotenocr_lite_folder()
 	name = get(MODEL_ALIASES, name, name)
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
 	model = MODELS[name]
@@ -106,17 +153,19 @@ function model_path(name::Symbol)
 end
 
 """
-	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser}
+	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser}
 
-The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)) or
-`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), downloaded the first time.
+The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)),
+`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
+[`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
+`PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads), downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 
 """
-	load_segmenter(name::Symbol) -> BaselineSegmenter
+	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter}
 
-The published segmentation model `name` (`:default_segmentation`, the default segmentation model), downloaded the first
-time.
+The published segmentation model `name` (`:default_segmentation`, the default segmentation model, or
+`:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref)), downloaded the first time.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

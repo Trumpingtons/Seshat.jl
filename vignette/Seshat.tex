@@ -46,6 +46,15 @@
 \newfontfamily\junicode{Junicode-Regular.otf}[Path={resources/}]  % Junicode 2, SIL Open Font License (resources/Junicode-OFL.txt)
 \newcommand{\early}[1]{{\junicode #1}}
 
+% Chinese and Japanese characters, sans serif as the text, from fonts of Tectonic's bundle: Fandol for Simplified
+% Chinese, and HaranoAji for the Traditional and Japanese forms Fandol lacks
+\usepackage{xeCJK}
+\setCJKmainfont{FandolHei-Regular.otf}
+\setCJKsansfont{FandolHei-Regular.otf}
+\setCJKfallbackfamilyfont{rm}{HaranoAjiGothic-Regular.otf}
+\setCJKfallbackfamilyfont{sf}{HaranoAjiGothic-Regular.otf}
+\xeCJKsetup{AutoFallBack = true}
+
 \begin{document}
 \emergencystretch=3em
 
@@ -1363,15 +1372,90 @@ backward pass, its backward pass; a model whose layers have no backward pass of 
 Mooncake (\fn{backend}).
 
 Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, is run
-whole instead, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}. \fn{TesseractSegmenter()}
-is its layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
-not by a network (\nmcite{smith2009}{Smith, 2009}): each line has its baseline and the box around it. \fn{load\_tesseract}
+whole instead, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}. \fn{load\_tesseract}
 gives a \fn{TesseractRecogniser}, a model of tessdata\_best for a language or a script (\fn{"lat"}, \fn{"script/Latin"},
 or several joined by \fn{+}), downloaded the first time into the folder \fn{tesseract} of \fn{SESHAT\_MODELS}, which
-reads each line alone, cut out of the page as the box around it; \fn{load\_model} loads a \fn{.traineddata} file so.
-\fn{segment} and \fn{recognise} take both as they take the models Kraken runs, and give lines and texts of the same kinds, but
-neither can be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
+reads each line alone, cut out of the page as the box around it, on the lines any segmentation model finds;
+\fn{load\_model} loads a \fn{.traineddata} file so. A model of vertical text, such as \fn{"jpn\_vert"}, reads a line
+written from top to bottom in Tesseract's page segmentation mode 5, with no spaces between Chinese or Japanese
+characters. \fn{recognise} takes it as it takes the models Kraken runs, and gives texts of the same kind, but it cannot
+be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
 version, its network when the version gives it, whether it has a lexicon, and its characters.
+
+PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
+a Vision Transformer encodes the line image, scaled to a fixed size, and a decoder writes its characters one after the
+other, then reads them all again, each given the others before and after it. \fn{load\_model(:ndlocr\_lite)} gives a
+\fn{PARSeqRecogniser} of the three networks of NDLOCR-Lite, the National Diet Library's OCR of Japanese, of 30, 50 and
+100 characters at most, downloaded the first time with its list of 7,141 characters; \fn{load\_parseq} loads other
+networks of PARSeq saved as ONNX files, their characters given apart. Seshat reads the weights from the ONNX files and
+computes the networks itself. A line is first read by the network whose size fits its length over its height, and read
+again by the next network when it fills the first, as NDLOCR-Lite does; a line written from top to bottom is cut along
+its baseline, turned with its top on the left, as NDLOCR-Lite turns it. On 1,055 lines of 40 pages of the National Diet
+Library's dataset of books of the 1870s to the 1910s, Seshat reads the same text as ONNX Runtime on 1,050, at a character error
+rate of 5.87\% against 5.90\%. PARSeq does not say where on a line it read a character, so a \fn{PARSeqRecogniser}
+spreads the characters evenly along the line; it cannot be fine-tuned.
+
+RTMDet (\nmcite{lyu2022}{Lyu et al., 2022}) finds objects on an image as boxes: a backbone of convolutions looks at the
+image at three scales, and a head predicts, at each point of a grid at each scale, how likely an object is there and
+how far its box reaches on each side. \fn{load\_segmenter(:ndlkotenocr\_lite\_layout)} gives an \fn{RTMDetSegmenter}
+of the RTMDet network of NDLkotenOCR-Lite, the National Diet Library's OCR of classical Japanese, which finds the lines
+of a page as boxes of one class, downloaded the first time; \fn{load\_rtmdet} loads other networks of RTMDet saved as
+ONNX files by MMDeploy with their selection of boxes. Seshat reads the weights from the ONNX file and computes the
+network, the boxes and their selection itself, as the graph does: the page padded to a square and scaled to 1,024
+pixels a side by Pillow's bicubic filter, as NDLkotenOCR-Lite scales it; the 3,000 boxes of the highest scores; then,
+by score, each box that overlaps none kept before it by more than 65\% of their union, 200 at most. The boxes that
+score above 0.3 are the lines, each made taller by 2\% of its height above and below, as NDLkotenOCR-Lite takes them;
+a line's outline is its box, and its baseline runs down its middle when it is taller than wide, as a line of vertical
+writing does, else along its foot. The lines are put in NDLkotenOCR-Lite's reading order: their boxes are drawn on a
+coarse grid, which is cut again and again across its widest empty or emptiest band (an XY-cut); each line goes to the
+block it overlaps most; the lines of a block are read from the right in columns when most of them are vertical, else
+from the top in rows; and a line that overlaps the one before it by more than 90\% of the smaller is dropped. RTMDet
+finds no blocks of text. \fn{load\_model(:ndlkotenocr\_lite)} gives the \fn{PARSeqRecogniser} of NDLkotenOCR-Lite, of
+one network of PARSeq of 100 characters at most, 32 pixels high and 384 wide, which reads as NDLkotenOCR-Lite reads: each
+line cut as its box, turned a quarter to the left when it is taller than wide, and scaled by Pillow's bicubic filter.
+On NDLkotenOCR-Lite's four example pages, Seshat keeps the same 200 boxes as ONNX Runtime on each, within 0.03 pixels,
+and finds the same 57 lines as NDLkotenOCR-Lite's own code, in the same order, with the same text, all 1,049 of their
+characters.
+
+\textbf{What Seshat reads of ONNX.} An ONNX file holds a network as a graph: its nodes, each an operator of ONNX
+applied to tensors, as \texttt{MatMul}, a product of matrices; its weights; and its constants. ONNX Runtime runs such a
+graph node by node, and can run any graph whose operators it has. Seshat has no part of ONNX Runtime: it reads the
+file, decoding its graph, inputs, nodes, constants and weights itself, and computes the layers of PARSeq and RTMDet in Julia,
+each weight found by the node that uses it, as \texttt{encoder.blocks.0.attn.qkv}. From the graph it also reads the
+size of the input, the mask of the refinement, and how many refinements the network makes. So it runs the graphs of
+PARSeq and of RTMDet, and no other: \fn{show\_graph} lists the operators of each network's graph with what Seshat computes for
+each, and says whether it computes them all. NDLOCR-Lite's graphs, of 9,397, 11,986 and 22,936 nodes, use 32
+operators:
+\begin{valuetable}{@{}P{30mm} L L@{}}
+Role & Operators & What Seshat computes \\ \midrule
+Image to patches & \texttt{Conv} & The line cut into patches 4 pixels high and 8 wide, each projected onto the 192 numbers of
+  the encoder \\
+Attention and feed-forward & \texttt{MatMul}, \texttt{Gemm}, \texttt{Add}, \texttt{Mul}, \texttt{Div}, \texttt{Sqrt},
+  \texttt{Softmax}, \texttt{Split} & Multi-head attention, the feed-forward layers and the head, with their biases and
+  residual connections \\
+Activation and normalisation & \texttt{Erf}, \texttt{LayerNormalization} & GELU, exact; layer normalisation \\
+Embeddings and decoding & \texttt{Gather}, \texttt{ArgMax}, \texttt{ScatterND} & The embeddings of the characters read so
+  far; the character of the highest score at each place \\
+Masks & \texttt{Trilu}, \texttt{CumSum}, \texttt{Greater}, \texttt{Equal}, \texttt{Where}, \texttt{Cast}, \texttt{Mod} &
+  The mask of the order of the characters, and, in each refinement, the places after the first end of the line hidden \\
+Shapes, no arithmetic & \texttt{Reshape}, \texttt{Transpose}, \texttt{Slice}, \texttt{Concat}, \texttt{Shape},
+  \texttt{Unsqueeze}, \texttt{Squeeze}, \texttt{Expand}, \texttt{ConstantOfShape}, \texttt{Identity}, \texttt{Constant} &
+  Nothing: Julia's arrays are laid out as the layers need them \\
+\end{valuetable}
+\noindent The graph of NDLkotenOCR-Lite's RTMDet, of 448 nodes, uses 25 operators: \texttt{Conv}, with \texttt{Sigmoid}
+and \texttt{Mul} for SiLU, \texttt{Add}, \texttt{Concat}, \texttt{GlobalAveragePool} and \texttt{HardSigmoid} (the
+attention to channels), \texttt{MaxPool} and \texttt{Resize} (nearest, to twice the size) in the backbone and the neck;
+\texttt{Expand}, \texttt{Reshape}, \texttt{Unsqueeze}, \texttt{Cast}, \texttt{Transpose}, \texttt{Gather} and
+\texttt{Sub} for the grid of points and the boxes; \texttt{ReduceMax}, \texttt{TopK}, \texttt{NonMaxSuppression},
+\texttt{Flatten}, \texttt{Less}, \texttt{Where}, \texttt{Squeeze}, \texttt{Shape} and \texttt{Constant} for their
+selection. Seshat reads from the graph the size of its input, the strides of its three scales, its classes, and the
+numbers of its selection. It describes an RTMDet network as it describes a segmentation model in Kraken's format:
+\fn{model\_specification} and \fn{write\_rules\_summary} give its square input and its kinds of object, as boxes;
+\fn{weight\_tensors} its 184 tensors, a weight and a bias for each of its 92 convolutions, named after the modules of
+MMDetection that hold them, as \texttt{backbone.stem.0.weight}; \fn{model\_record} its row of the table of models; and
+\fn{check\_model} sets each tensor against the shape that MMDetection's RTMDet implies, given the channels of its stem and
+its neck and the blocks of its CSP layers. All 184 of NDLkotenOCR-Lite's fit. A graph with another operator, or of another network, stops as it is read. Running ONNX graphs in general
+would take an interpreter of all of ONNX's operators, and it would only run a model: it could not train one.
 
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
@@ -1717,6 +1801,42 @@ a Core ML file, the trained model is read by Kraken 7.2, with its 221 characters
 CATMuS-Print, run by Kraken, reads the 191 lines that BLLA finds on pages 9, 37, 141, 306 and 478 with the same
 text as when Seshat runs it, on every line.
 
+\nmsection{Printed books in Chinese}
+NDLOCR-Lite and NDLkotenOCR-Lite read Japanese, whose writing shares most of its characters with Chinese. On 9 December
+2026 they were tried on 56 pages of Chinese Wikisource, 14 of each of four books, every page proofread or validated
+there. Two are in Simplified characters, printed in rows: the State Council Gazette (国务院公报) of 1990 (issue 7) and the Ministry
+of Railways' rules for running locomotives. Two are in Traditional characters, cut in wood and written in columns from
+the right: the poems of Kou Zhun (寇準, 忠愍公詩集) in the Sibu Congkan (四部叢刊), and the first volume of the Wu Yingdian
+(武英殿) edition of the \emph{Shiji} (史記), whose commentary runs in pairs of small columns. The images are Wikimedia's, 1,920 pixels wide, and the
+ground truth is Wikisource's text of each page, its markup removed. That text punctuates the woodblock pages, which
+have no punctuation, so the error rates count letters and digits alone, in Unicode's NFKC form: 13,873 characters in
+Simplified, 4,502 in Traditional. Beside them are two systems of PaddleOCR, run in Python by PaddleOCR 3.8 and
+Transformers 5: PP-OCRv6, with its medium models for finding the lines and reading them, and the vision-language model
+PaddleOCR-VL-1.6, given each page whole with its prompt \texttt{OCR:}.
+
+\begin{valuetable}{@{}P{42mm} P{34mm} >{\raggedleft\arraybackslash}p{20mm} >{\raggedleft\arraybackslash}p{20mm}@{}}
+Lines found by & Read by & Simplified & Traditional \\ \midrule
+RTMDet of NDLkotenOCR-Lite & NDLkotenOCR-Lite & 128.0\% & 23.1\% \\
+RTMDet of NDLkotenOCR-Lite & NDLOCR-Lite & 159.3\% & 41.9\% \\
+BLLA & NDLkotenOCR-Lite & 26.5\% & \\
+BLLA & NDLOCR-Lite & 40.2\% & \\
+PP-OCRv6 & PP-OCRv6 & 1.1\% & 21.3\% \\
+\multicolumn{2}{@{}l}{PaddleOCR-VL-1.6, the page whole} & 1.1\% & 4.9\% \\
+\end{valuetable}
+
+RTMDet was trained on books written in columns. On pages printed in rows it finds tall, narrow boxes across the rows,
+157 on one page of the Gazette, and the two models then write more characters than the page holds. On the lines BLLA
+finds, they read the same pages at 26.5\% and 40.2\%. Part of that is their characters: the 7,141 of NDLOCR-Lite and
+NDLkotenOCR-Lite hold 78.0\% of the characters of the Simplified pages, against 97.7\% of the Traditional, and they write
+the Japanese form of a character where Japanese and Chinese write it differently, as 特別 for 特别. With both texts turned into Simplified characters
+by OpenCC, the rates are 17.0\% and 31.9\%. On the woodblock pages, NDLkotenOCR-Lite reads Kou Zhun at 10.8\% and the
+\emph{Shiji} at 32.8\%; PP-OCRv6 at 7.5\% and 32.0\%; PaddleOCR-VL-1.6 at 3.8\% and 5.7\%. Most of PP-OCRv6's errors on
+the \emph{Shiji} are of order, not of reading: it puts the small columns of the commentary in another order, and,
+counted without their order, its characters agree with Wikisource's at an F1 of 0.952, against 0.964 for
+PaddleOCR-VL-1.6 and 0.867 for NDLkotenOCR-Lite. PP-OCRv6 [Medium], the model of Kraken that Seshat runs
+(\fn{:ppocr\_medium}), has 1,622 characters and no Chinese one, and reads nothing on these pages. Four books are a small
+sample of Chinese print.
+
 \nmsection{Fields of application}
 Seshat reads whatever a model Kraken runs reads. From one field to the next, what changes is the script, the language, the
 layout of the page and the direction of writing, which decide the reading model, \texttt{text\_direction} and whether
@@ -1843,6 +1963,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 
 \nmsection{References}
 {\footnotesize\raggedright\setlength{\parskip}{1pt}
+\nmref{bautista2022}{Bautista, D. and Atienza, R. (2022). Scene text recognition with permuted autoregressive sequence models. \emph{Computer Vision -- ECCV 2022}, Lecture Notes in Computer Science, 178--196. \href{https://doi.org/10.1007/978-3-031-19815-1_11}{\color{pblue}doi:10.1007/978-3-031-19815-1\_11}}
 \nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
@@ -1857,13 +1978,13 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
+\nmref{lyu2022}{Lyu, C., Zhang, W., Huang, H., Zhou, Y., Wang, Y., Liu, Y., Zhang, S. and Chen, K. (2022). RTMDet: an empirical study of designing real-time object detectors. arXiv:2212.07784. \href{https://doi.org/10.48550/arXiv.2212.07784}{\color{pblue}doi:10.48550/arXiv.2212.07784}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
 \nmref{newton1687}{Newton, I. (1687). \emph{Philosophiae naturalis principia mathematica}. Londini: Jussu Societatis Regiae ac typis Josephi Streater. The Boston Public Library's copy on the Internet Archive, \href{https://archive.org/details/philosophiaenatu00newt_0}{\color{pblue}archive.org/details/philosophiaenatu00newt\_0}; its keyboarded text, EEBO-TCP A52251, Text Creation Partnership (2003), CC0 1.0, \href{https://github.com/textcreationpartnership/A52251}{\color{pblue}github.com/textcreationpartnership/A52251}}
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
-\nmref{smith2009}{Smith, R. W. (2009). Hybrid Page Layout Analysis via Tab-Stop Detection. In \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. IEEE. \nmdoi{10.1109/ICDAR.2009.257}}
 }
 
 \nmcredit

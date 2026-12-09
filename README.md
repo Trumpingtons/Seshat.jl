@@ -5,9 +5,9 @@ House of Books.*
 
 Reading historical manuscripts and printed books in Julia, without Python:
 
-- **Segmentation:** it finds a page's lines and regions and writes them to ALTO or PAGE files.
+- **Segmentation:** it finds a page's lines and regions, written to ALTO or PAGE files.
 - **Recognition:** it reads each line's text with a published model: CATMuS Medieval for manuscripts, CATMuS-Print
-  for printed books, PP-OCRv6 [Medium] for both, or, with `Tesseract_jll`, Tesseract's tessdata_best.
+  for printed books, PP-OCRv6 [Medium] for both, NDLOCR-Lite and NDLkotenOCR-Lite for Japanese, or Tesseract.
 - **Ground truth:** it cuts a transcription without line breaks into a page's lines.
 - **Evaluation:** it measures the text read against a ground truth by character and word error rates.
 - **Fine-tuning:** it trains a recognition or layout model further on transcribed pages.

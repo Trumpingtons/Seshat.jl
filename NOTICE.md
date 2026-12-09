@@ -29,6 +29,49 @@ with Kraken's copyright, Copyright 2015–2026 Benjamin Kiessling. Kraken 7.2 ha
 | `src/training.jl` | `kraken/train/vgsl.py`, `kraken/lib/codec.py`, `kraken/lib/dataset/recognition.py` |
 | `src/xml.jl` | `kraken/lib/xml` |
 
+## Files ported from PARSeq and NDLOCR-Lite
+
+`src/parseq.jl` is a port to Julia of the network of [PARSeq](https://github.com/baudm/parseq) at commit 1902db0
+(`strhub/models/parseq/model.py`, `modules.py`), Copyright 2022 Darwin Bautista, whose encoder is timm's
+`VisionTransformer`, Copyright 2019 Ross Wightman, both under the Apache License 2.0
+([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)); and of the reading of lines of
+[NDLOCR-Lite](https://github.com/ndl-lab/ndlocr-lite) at commit 339d8e4 (`src/parseq.py`, `src/ocr.py`: the line image
+prepared, the network chosen by the line's length, the line read in two halves, the spaces around 、 and 。 dropped),
+by the National Diet Library, under the Creative Commons Attribution 4.0 International licence
+([creativecommons.org/licenses/by/4.0](https://creativecommons.org/licenses/by/4.0/)). Both are changed in being
+written in another language; the choice of the first network by the line's length over its height is Seshat's, where
+NDLOCR-Lite takes it from its layout model. `src/parseq.jl` also ports the reading of lines of
+[NDLkotenOCR-Lite](https://github.com/ndl-lab/ndlkotenocr-lite) at commit 0f80dce (`src/parseq.py`, `src/ocr.py`: the
+line cut as its box, turned when taller than wide, scaled and read by its one network), by the National Diet Library,
+under the same Creative Commons licence.
+
+NDLOCR-Lite's networks and its list of characters, which `load_model(:ndlocr_lite)` downloads, are the National Diet
+Library's, under the same Creative Commons licence. The test lines `test/data/parseq_30.png`, `parseq_50.png` and
+`parseq_100.png` are cut from pages of the National Diet Library's OCR dataset of books of the 1870s to the 1940s
+([github.com/ndl-lab/pdmocrdataset-part1](https://github.com/ndl-lab/pdmocrdataset-part1)), in the public domain.
+
+## Files ported from RTMDet and NDLkotenOCR-Lite
+
+`src/rtmdet.jl` is a port to Julia of the network of [RTMDet](https://github.com/open-mmlab/mmdetection) as
+MMDetection 3.3.0 builds it (`mmdet/models/backbones/cspnext.py`, `mmdet/models/necks/cspnext_pafpn.py`,
+`mmdet/models/dense_heads/rtmdet_head.py`, `mmdet/models/layers/csp_layer.py`,
+`mmdet/models/task_modules/coders/distance_point_bbox_coder.py`), Copyright OpenMMLab, under the Apache License 2.0
+([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)); and of the finding of lines of
+[NDLkotenOCR-Lite](https://github.com/ndl-lab/ndlkotenocr-lite) at commit 0f80dce (`src/rtmdet.py`: the page padded,
+resized and normalised, the boxes kept by score, scaled to the page and made taller), by the National Diet Library,
+under the Creative Commons Attribution 4.0 International licence
+([creativecommons.org/licenses/by/4.0](https://creativecommons.org/licenses/by/4.0/)). Both are changed in being
+written in another language; the outline and the baseline of each line, and the boxes cut to the page, are Seshat's.
+
+`src/xycut.jl` is a port to Julia of the reading order of NDLkotenOCR-Lite at commit 0f80dce
+(`src/reading_order/xy_cut/block_xy_cut.py`, `src/reading_order/xy_cut/eval.py`, `src/reading_order/order/reorder.py`),
+Copyright 2023 the National Diet Library, under the same Creative Commons licence, changed in being written in another
+language.
+
+NDLkotenOCR-Lite's RTMDet and PARSeq networks and its list of characters, which `load_segmenter(:ndlkotenocr_lite_layout)`
+and `load_model(:ndlkotenocr_lite)` download, are the National Diet Library's, under the same Creative Commons licence; so is the test page `test/data/ndlkotenocr_page.jpg`, one of
+NDLkotenOCR-Lite's examples (`resource/1287221_0002.jpg`).
+
 ## Unicode data
 
 `src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters of the Unicode Character
@@ -49,4 +92,5 @@ licences, with their copyright.
 | [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl` |
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |
 | [torchmetrics](https://github.com/Lightning-AI/torchmetrics) 1.9 (multilabel accuracy and Jaccard index) | Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)) | © The Lightning team | `src/segtraining.jl` |

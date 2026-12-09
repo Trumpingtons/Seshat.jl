@@ -69,9 +69,15 @@ Unicode normalisation form its training texts were put in and its alphabet is wr
 `:NFKC`, or `nothing` when the file names none), as [`default_normalisation`](@ref) gives it for a model loaded; or for
 a segmentation model its `classes`, the kinds of object it finds by group, and `normalisation` `nothing`. For a
 segmentation model, `class_mapping` gives the channel of the network's output of each kind of object, by group, and
-`topline` and `bounding_regions` how its lines are traced, as [`load_segmenter`](@ref) reads them.
+`topline` and `bounding_regions` how its lines are traced, as [`load_segmenter`](@ref) reads them. A folder of
+PARSeq networks, as NDLOCR-Lite's, has the architecture `"PARSeq"`, the `widths` its networks scale a line to (empty
+for the others), and as its `alphabet` the text of each output after the end of the line. An ONNX file of an RTMDet
+network, as NDLkotenOCR-Lite's, is a segmentation model of the architecture `"RTMDet"`, whose `height` is the `side`
+of the square it scales a page to, with the `strides` of its scales and its kinds of object in the group `"boxes"`.
 """
 function model_specification(path::AbstractString)
+	isdir(path) && return parseq_specification(path)
+	endswith(lowercase(path), ".onnx") && return rtmdet_specification(path)
 	bytes = read(path)
 	if is_safetensors(bytes)
 		metadata, _ = read_safetensors(bytes, path)
@@ -117,7 +123,8 @@ function model_specification(path::AbstractString)
 	bounding = task == "segmentation" ? get(meta, "bounding_regions", nothing) : nothing
 	bounding_regions = bounding === nothing ? String[] : String.(json_value(bounding))
 	return (task = task, architecture = architecture, vgsl = vgsl, height = height, channels = channels, layers = vgsl_layer.(blocks), alphabet = alphabet,
-		normalisation = normalisation, classes = classes, class_mapping = class_mapping, topline = topline, bounding_regions = bounding_regions)
+		normalisation = normalisation, classes = classes, class_mapping = class_mapping, topline = topline, bounding_regions = bounding_regions,
+		widths = Int[])
 end
 
 model_specification(name::Symbol) = model_specification(model_path(name))

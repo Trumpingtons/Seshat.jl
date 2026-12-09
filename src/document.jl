@@ -331,16 +331,27 @@ written_vgsl(text::AbstractString, specification) = isempty(strip(text)) ? speci
 	show_rules(specification)
 
 Prints what a model takes and gives, as [`model_specification`](@ref) gives it: the height and colours of its input,
-and the maps of its output (a segmentation model) or its labels and the normalisation they are written in (a
+and the maps of its output (a segmentation model), or the boxes and scores of its output (an RTMDet network) or its labels and the normalisation they are written in (a
 recognition model).
 """
 function show_rules(specification)
 	colours = specification.channels == 3 ? "in colour" : "in shades of grey"
-	if specification.task == "segmentation"
+	if specification.architecture == "RTMDet"
+		println("Input: each page padded with black to a square and scaled to ", specification.side, " by ", specification.side, " pixels, ", colours)
+		for (channel, group, name) in sort!([(channel, group, name) for (group, names) in specification.class_mapping for (name, channel) in names])
+			println("Output scores ", channel, ": ", name, ", with a box, at each point of the scales of strides ", join(specification.strides, ", "))
+		end
+		println("Lines: the boxes kept, in reading order")
+	elseif specification.task == "segmentation"
 		println("Input: each page scaled to ", specification.height, " pixels high, ", colours)
 		for (channel, group, name) in sort!([(channel, group, name) for (group, names) in specification.class_mapping for (name, channel) in names])
 			println("Output map ", channel, ": ", group, ", ", name)
 		end
+	elseif specification.architecture == "PARSeq"
+		println("Input: each line scaled to ", specification.height, " pixels high and ", join(specification.widths, ", ", " or "),
+			" pixels wide, by its length, ", colours)
+		println("Output: ", length(specification.alphabet) + 1, " labels, the end of the line and ", length(specification.alphabet),
+			" characters, at each place, written in no Unicode form (not normalised)")
 	else
 		println("Input: each line scaled to ", specification.height, " pixels high, ", colours)
 		println("Output: ", length(specification.alphabet) + 1, " labels, the blank and ", length(specification.alphabet),

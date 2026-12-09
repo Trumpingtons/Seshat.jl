@@ -31,6 +31,7 @@ import LinearAlgebra
 import NNlib
 import Optimisers
 import PrecompileTools
+using Printf: @sprintf
 import Random
 import Scratch
 import SpecialFunctions
@@ -53,7 +54,9 @@ export pages_folder, document_path, layout_files, mirror_pages, write_descriptio
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
 export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_line_images, show_line_readings, line_image_count
 export PPOCRRecogniser, free_buffers!, KrakenMuon
-export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
+export PARSeqRecogniser, load_parseq, show_graph, write_graph_summary
+export RTMDetSegmenter, load_rtmdet
+export TesseractRecogniser, load_tesseract, tesseract_path, tesseract_specification
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 # the gradient of fine_tune and ctc_gradient (`backend`), from ADTypes: Seshat's own backward pass or an
 # automatic differentiation
@@ -64,6 +67,7 @@ export Document, document, evaluate, transcribe, Transcription, FineTuning, fine
 
 include("interface.jl")
 include("protobuf.jl")
+include("onnx.jl")
 include("network.jl")
 include("model.jl")
 include("safetensors.jl")
@@ -102,6 +106,9 @@ include("tesseract.jl")
 include("ppocr.jl")
 include("guided.jl")
 include("ppocr_training.jl")
+include("parseq.jl")
+include("rtmdet.jl")
+include("xycut.jl")
 include("workflow.jl")
 
 # Seshat's names as they were first spelt, with a z, kept so that code written for them still runs; fine_tune takes

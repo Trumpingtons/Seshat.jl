@@ -183,7 +183,7 @@ function show_coverage(io::IO, checks)
 	if coverage !== nothing
 		covered = coverage.characters - length(coverage.lacking)
 		println(io, isempty(coverage.lacking) ? "✓" : "⚠", " Coverage: the character set holds ", covered, " of the ", coverage.characters,
-			" characters of the text, in ", coverage.form, isempty(coverage.lacking) ? "" : string(", lacking ", round(100coverage.share; digits = 1), "% of the text:"))
+			" characters of the text, ", coverage.form === nothing ? "as written" : "in $(coverage.form)", isempty(coverage.lacking) ? "" : string(", lacking ", round(100coverage.share; digits = 1), "% of the text:"))
 		for (character, count) in coverage.lacking
 			println(io, "    ", character, "  ", code_point(character), "  ", count)
 		end
@@ -204,9 +204,12 @@ end
 # The entries of the metadata in words, and their values
 const METADATA_NAMES = Dict("normalization" => "Normalisation form", "normalize_whitespace" => "Runs of whitespace made one space",
 	"seg_type" => "Lines read", "one_channel_mode" => "Colour mode", "best_accuracy" => "Best accuracy on the validation lines",
-	"checkpoints" => "Checkpoints of the training", "topline" => "Lines found", "variant" => "Size")
+	"checkpoints" => "Checkpoints of the training", "topline" => "Lines found", "variant" => "Size",
+	"input_side" => "Page scaled to a square of (pixels)", "strides" => "Strides of the scales", "threshold" => "Score of a line kept, above",
+	"grow" => "Height added to a line above and below", "selection" => "Selection of the boxes")
 function check_metadata_text(key::AbstractString, value)
-	key == "normalization" && return value == "none" ? "none named (NFD assumed)" : string(value)
+	key == "normalization" && return value == "none" ? "none named (NFD assumed)" :
+		value == "as written" ? "none, the characters as written" : string(value)
 	key == "best_accuracy" && return string(round(100value; digits = 2), "%")
 	key == "topline" && return value ? "toplines" : "baselines"
 	key == "one_channel_mode" && return get(Dict("L" => "greyscale (L)", "1" => "black and white (1)", "RGB" => "colour (RGB)"), value, string(value))
@@ -215,19 +218,24 @@ function check_metadata_text(key::AbstractString, value)
 end
 show_checks(checks) = show_checks(stdout, checks)
 
+# What the first output of a recognition model stands for: the blank of CTC, or the end of the line for PARSeq
+first_output(checks) = haskey(checks, :first_output) ? checks.first_output : "the blank"
+
 # The character set or the kinds of object against the output layer, both read from the file of the weights
 function show_output(io::IO, checks)
 	mark(ok) = ok ? "✓" : "✗"
 	if checks.task == "recognition"
 		println(io, mark(checks.alphabet_matches), " Character set: ", checks.alphabet_matches ?
-			"one character for each of the $(checks.outputs - 1) units of the output layer, and the blank" :
-			"$(checks.labels) characters for the $(checks.outputs - 1) units of the output layer besides the blank's")
-		checks.blank_free || println(io, "    Unit 0, the blank's, is given a character")
+			"one character for each of the $(checks.outputs - 1) units of the output layer, and $(first_output(checks))" :
+			"$(checks.labels) characters for the $(checks.outputs - 1) units of the output layer besides that of $(first_output(checks))")
+		checks.blank_free || println(io, "    Unit 0, that of $(first_output(checks)), is given a character")
 		isempty(checks.unlabelled) || println(io, "    Units with no character: ", join(checks.unlabelled, ", "))
 		isempty(checks.beyond) || println(io, "    Units named beyond the last of the output layer: ", join(checks.beyond, ", "))
 	else
-		println(io, mark(checks.classes_match), " Kinds of object: ", checks.classes, " channels ", checks.classes_match ? "match" : "do not match",
-			" the ", checks.outputs, " maps of the output")
+		maps = haskey(checks, :output_kind) ? checks.output_kind : "maps of the output"
+		println(io, mark(checks.classes_match), " Kinds of object: ", checks.classes, checks.classes == 1 ? " channel " : " channels ",
+			checks.classes_match ? (checks.classes == 1 ? "matches" : "match") : (checks.classes == 1 ? "does not match" : "do not match"),
+			" the ", checks.outputs, " ", maps)
 	end
 end
 
@@ -242,6 +250,8 @@ function checks_summary(checks)
 		"normalization" => checks.normalisation === nothing ? nothing : string(checks.normalisation), "source" => checks.source,
 		"metadata" => [Dict{String, Any}("key" => key, "value" => value) for (key, value) in checks.metadata])
 	if checks.task == "recognition"
+		# what its first output stands for: the blank of CTC, or the end of the line of PARSeq
+		summary["first_output"] = haskey(checks, :first_output) ? "end" : "blank"
 		summary["labels"] = checks.labels
 		summary["alphabet_matches"] = checks.alphabet_matches
 		summary["blank_free"] = checks.blank_free
@@ -252,7 +262,7 @@ function checks_summary(checks)
 		summary["classes_match"] = checks.classes_match
 	end
 	coverage = checks.coverage
-	summary["coverage"] = coverage === nothing ? nothing : Dict{String, Any}("form" => string(coverage.form), "characters" => coverage.characters,
+	summary["coverage"] = coverage === nothing ? nothing : Dict{String, Any}("form" => coverage.form === nothing ? "" : string(coverage.form), "characters" => coverage.characters,
 		"share" => coverage.share, "lacking" => [Dict{String, Any}("text" => string(character), "codepoints" => [code_point(character)], "count" => count)
 			for (character, count) in coverage.lacking])
 	summary

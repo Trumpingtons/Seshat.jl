@@ -266,16 +266,30 @@ function lanczos(x::Float64)
 	-3.0 <= x < 3.0 ? sinc(x) * sinc(x / 3) : 0.0
 end
 
+"""Pillow's bicubic filter, of `a` = -0.5."""
+function bicubic(x::Float64)
+	a = -0.5
+	x = abs(x)
+	x < 1.0 && return ((a + 2.0) * x - (a + 3.0)) * x * x + 1
+	x < 2.0 && return (((x - 5) * x + 8) * x - 4) * a
+	0.0
+end
+
+"""Pillow's filters Seshat resamples by, each its function and its support."""
+const PILLOW_FILTERS = Dict(:lanczos => (lanczos, 3.0), :bicubic => (bicubic, 2.0))
+
 const PRECISION_BITS = 32 - 8 - 2
 
 """
 The bounds (first input, number of inputs) and the fixed-point coefficients of each of `outsize` outputs resampled
-from `insize` inputs by Pillow's Lanczos filter (`precompute_coeffs` and `normalize_coeffs_8bpc`).
+from `insize` inputs by Pillow's filter `filter`, `:lanczos` or `:bicubic` (`precompute_coeffs` and
+`normalize_coeffs_8bpc`).
 """
-function coefficients(insize::Int, outsize::Int)
+function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
+	weight, filtersupport = PILLOW_FILTERS[filter]
 	scale = Float64(Float32(insize)) / outsize
 	filterscale = max(scale, 1.0)
-	support = 3.0 * filterscale
+	support = filtersupport * filterscale
 	ksize = Int(ceil(support)) * 2 + 1
 	bounds = Vector{NTuple{2, Int}}(undef, outsize)
 	kk = zeros(Int32, ksize, outsize)
@@ -284,7 +298,7 @@ function coefficients(insize::Int, outsize::Int)
 		center = 0.0 + (xx + 0.5) * scale
 		xmin = max(unsafe_trunc(Int, center - support + 0.5), 0)
 		xmax = min(unsafe_trunc(Int, center + support + 0.5), insize) - xmin
-		k = [lanczos((x + xmin - center + 0.5) * inverse) for x in 0:xmax - 1]
+		k = [weight((x + xmin - center + 0.5) * inverse) for x in 0:xmax - 1]
 		total = sum(k; init = 0.0)
 		total != 0.0 && (k ./= total)
 		for x in 1:xmax
@@ -299,16 +313,16 @@ end
 clip8(s::Int32) = UInt8(clamp(s >> PRECISION_BITS, 0, 255))
 
 """
-	resize(grey, width, height) -> Matrix{UInt8}
+	resize(grey, width, height; filter = :lanczos) -> Matrix{UInt8}
 
-Pillow's `resize` of a grey image (width, height) by the Lanczos filter, with its passes in Pillow's order and its
-rounding to bytes between them (`ImagingResampleInner`).
+Pillow's `resize` of a grey image (width, height) by the Lanczos filter, or by the bicubic one (`filter = :bicubic`,
+Pillow's default), with its passes in Pillow's order and its rounding to bytes between them (`ImagingResampleInner`).
 """
-function resize(image::Matrix{UInt8}, width::Int, height::Int)
+function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = :lanczos)
 	inwidth, inheight = size(image)
 	(inwidth, inheight) == (width, height) && return copy(image)
 	horizontal(img) = begin
-		bounds, kk = coefficients(size(img, 1), width)
+		bounds, kk = coefficients(size(img, 1), width; filter)
 		out = Matrix{UInt8}(undef, width, size(img, 2))
 		# sums of integers, the same in any order
 		@inbounds for y in axes(img, 2), xx in 1:width
@@ -343,7 +357,7 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int)
 	end
 	need_horizontal, need_vertical = width != inwidth, height != inheight
 	horizontal_first = !((inheight - height) > 0 && (inheight - height) > (inwidth - width) * 2)
-	rows = coefficients(inheight, height)
+	rows = coefficients(inheight, height; filter)
 	if horizontal_first
 		img = image
 		if need_horizontal

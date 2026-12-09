@@ -1,6 +1,6 @@
 name = "Seshat"
 uuid = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
-version = "0.1.32"
+version = "0.1.33"
 authors = ["Antonio Saragga Seabra"]
 
 [deps]
@@ -22,6 +22,7 @@ LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NNlib = "872c559c-99b0-510c-b3b7-b6c96a88d5cd"
 Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 Scratch = "6c6a2e73-6563-6170-7368-637461726353"
@@ -59,6 +60,7 @@ Mooncake = "0.5"
 NNlib = "0.9"
 Optimisers = "0.4.12"
 PrecompileTools = "1"
+Printf = "1"
 Random = "1"
 SHA = "0.7, 1"
 Scratch = "1"

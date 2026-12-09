@@ -66,14 +66,22 @@ Prediction(id::AbstractString, text::AbstractString, characters::Vector{Characte
 Base.show(io::IO, prediction::Prediction) = print(io, "Prediction(", repr(prediction.id), ", ", repr(prediction.text), ")")
 
 """
-`line` of `image` cut out and prepared for the network of `model`, `(; cut, input)`, or `nothing` where Kraken emits an
-empty record: a line without a boundary, one it cannot cut (outside the image, or a baseline shorter than 5 pixels),
-and one whose image is empty or of a single shade.
+	line_cut(model, image, line) -> Array{UInt8, 3}
+
+The line `line` of the page `image` cut out as `model` reads it (bands, width, height, the line running along the
+width): by default along its baseline within its outline, as Kraken cuts it (`cut_line`).
+"""
+line_cut(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine) = cut_line(image, line.baseline, line.boundary)
+
+"""
+`line` of `image` cut out (`line_cut`) and prepared for the network of `model`, `(; cut, input)`, or `nothing` where
+Kraken emits an empty record: a line without a boundary, one it cannot cut (outside the image, or a baseline shorter
+than 5 pixels), and one whose image is empty or of a single shade.
 """
 function prepare_line(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine)
 	line.boundary === nothing && return nothing
 	cut = try
-		cut_line(image, line.baseline, line.boundary)
+		line_cut(model, image, line)
 	catch error
 		error isa ArgumentError || rethrow()
 		return nothing
