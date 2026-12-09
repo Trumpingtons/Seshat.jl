@@ -64,8 +64,8 @@ export transcription_text, count_characters, character_kind, character_note, sho
 # automatic differentiation
 using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
-# the workflow of Steps 1 to 4 of Pollis's Transcription panel, from a REPL
-export Document, document, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
+# the workflow of Steps 1 to 5 of Pollis's Transcription panel, from a REPL
+export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
 
 include("interface.jl")
 include("protobuf.jl")

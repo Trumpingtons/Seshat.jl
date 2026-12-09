@@ -3,8 +3,8 @@
 # doclayout_page.jpg, page 3 of Seshat's vignette, with LayoutDetection's defaults, PaddleOCR-VL-1.8's settings and nine
 # others; PaddleX's formula splitting and crops of the regions (formula_reference.toml) on formula_bent.jpg and
 # formula_tilt.jpg, a page of formulas typeset for these tests, bent and tilted; numpy's argsort, by which PaddleX sorts
-# its regions; PaddleX's plan to straighten a page; and the lines of a page put in the order of its regions, or found
-# region by region.
+# its regions; PaddleX's plan to straighten a page; the lines of a page put in the order of its regions, or found
+# region by region; and the Layout Phase of transcribe.
 
 """A segmenter for the tests: one line under the ink of the page it is given, from its first column of ink to its last."""
 struct InkSegmenter <: Seshat.AbstractSegmenter end
@@ -124,6 +124,26 @@ end
 		@test (ordered.line_regions, length(ordered.regions), by_region.line_regions, written, count("<TextBlock ", text),
 			occursin("<fileName>../page.png</fileName>", text), occursin("LABEL=\"header\"", text), occursin("<TextLine", text)) ==
 			([Int[]], 3, [[1], [2], [3]], joinpath(folder, ".regions", "page.alto.xml"), 3, true, true, false)
+	end
+end
+
+@testset "PP-DocLayoutV4: the Layout Phase of transcribe" begin
+	mktempdir() do folder
+		file = joinpath(folder, "page.jpg")
+		cp(joinpath(DATA, "doclayout_page.jpg"), file)
+		@test_throws ArgumentError transcribe(folder; by_region = true)
+		@test_throws ArgumentError segment(document(folder); by_region = true)
+		found = analyse_layout(load_segmenter(:pp_doclayoutv4), read_image(file)).regions
+		result = transcribe(folder; layout = :pp_doclayoutv4)
+		page = only(result.lines.segmentations)
+		text = read(only(result.lines.files), String)
+		# the regions of the Layout Phase are those of the model, written in .regions, and the lines put in their order
+		@test (only(result.regions.regions) == found, only(result.regions.files), [r.kind for r in page.regions] == [r.label for r in found],
+			count("<TextBlock ", text) == length(found), length(only(result.texts.predictions)) == length(page.lines), result.rates) ==
+			(true, joinpath(folder, ".regions", "page.alto.xml"), true, true, true, nothing)
+		# each line of a region comes before the lines of the regions after it
+		owners = [isempty(r) ? typemax(Int) : only(r) for r in page.line_regions]
+		@test issorted(owners) && count(<(typemax(Int)), owners) > 0
 	end
 end
 

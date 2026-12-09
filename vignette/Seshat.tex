@@ -117,11 +117,13 @@ and PP-OCRv6 [Medium], under the Apache 2.0 licence, from Zenodo. Each download 
 the file), and each model keeps its licence.
 
 \textbf{The steps in Pollis.} The Transcription panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
-\menupath{Transcribe a Document...}) runs Seshat in five steps, drawn below from left to right. Not every step is
-needed: Validation Against Transcription Benchmark (step 4) and Comparison among ATR Systems (step 5) each need a transcription made by
-hand, which most documents do not have: they are on the page only when the choice at the top of step 1 says the pages
-have one. Comparison among ATR Systems is optional as well. The lines of the benchmark or a lines file of your own,
-taken in step 3.7, make the Segmentation Phase (step 2) unneeded.
+\menupath{Transcribe a Document...}) runs Seshat in six steps, drawn below from left to right. Not every step is
+needed. The Layout Phase (step 2) is optional and left out at first: with it, PP-DocLayoutV4 finds the regions of each
+page and their reading order, and the Segmentation Phase puts its lines in that order or finds them region by region.
+Validation Against Transcription Benchmark (step 5) and Comparison among ATR Systems (step 6) each need a transcription
+made by hand, which most documents do not have: they are on the page only when the choice at the top of step 1 says the
+pages have one. Comparison among ATR Systems is optional as well. The lines of the benchmark or a lines file of your
+own, taken in step 4.7, make the Segmentation Phase (step 3) unneeded.
 \begin{center}
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[font=\footnotesize, x=1cm, y=1cm,
@@ -133,25 +135,26 @@ taken in step 3.7, make the Segmentation Phase (step 2) unneeded.
   arrow/.style={-latex, draw=soft, line width=0.6pt},
   around/.style={arrow, rounded corners=4pt},
   part/.style={font=\scriptsize\bfseries, text=soft}]
-  \foreach \i/\t/\o in {1/Document/0, 2/Segmentation\\Phase/0, 3/Recognition\\Phase/0,
-      4/Validation\\Against\\Transcription\\Benchmark/0, 5/Comparison\\among ATR\\Systems/1} {
+  \foreach \i/\t/\o in {1/Document/0, 2/Layout\\Phase/1, 3/Segmentation\\Phase/0, 4/Recognition\\Phase/0,
+      5/Validation\\Against\\Transcription\\Benchmark/0, 6/Comparison\\among ATR\\Systems/1} {
     \pgfmathsetmacro{\x}{(\i-1)*3.05}
     \ifnum\o=1 \node[optbox] (b\i) at (\x,0) {}; \node[optnum] at (\x-0.98,0) {\i};
     \else \node[box] (b\i) at (\x,0) {}; \node[num] at (\x-0.98,0) {\i}; \fi
     \node[title] at (\x-0.68,0) {\t};
   }
-  \node[draw=soft, rounded corners=6pt, minimum width=1cm, minimum height=0.55cm, font=\scriptsize, text=soft] (end) at (14.1,0) {End};
-  \foreach \i/\j in {1/2, 2/3, 3/4, 4/5} {\draw[arrow] (b\i.east) -- (b\j.west);}
-  \draw[arrow] (b5.east) -- (end.west);
+  \node[draw=soft, rounded corners=6pt, minimum width=1cm, minimum height=0.55cm, font=\scriptsize, text=soft] (end) at (17.15,0) {End};
+  \foreach \i/\j in {1/2, 2/3, 3/4, 4/5, 5/6} {\draw[arrow] (b\i.east) -- (b\j.west);}
+  \draw[arrow] (b6.east) -- (end.west);
   % the parts
-  \foreach \a/\b/\n in {1/1/DATASETS, 2/3/TRANSCRIPTION, 4/5/VALIDATION} {
+  \foreach \a/\b/\n in {1/1/DATASETS, 2/4/TRANSCRIPTION, 5/6/VALIDATION} {
     \draw[soft!60, line width=0.4pt] ($(b\a.north west)+(0,0.9)$) -- ($(b\b.north east)+(0,0.9)$);
     \node[part, anchor=south] at ($(b\a.north west)!0.5!(b\b.north east)+(0,0.95)$) {\n};
   }
-  % the way around the optional steps, and around step 2
-  \draw[around] (b4.north) -- ++(0,0.45) -| (end.north);
-  \draw[around] (b1.north) -- ++(0,0.45) -| (b3.north);
-  \node[font=\scriptsize\itshape, text=soft, anchor=south, inner sep=1pt] at ($(b2.north)+(0,0.47)$) {Loading the Lines of the Benchmark};
+  % the ways around the optional steps, the Layout Phase's drawn under it, and around step 3, named over it
+  \draw[around] (b5.north) -- ++(0,0.45) -| (end.north);
+  \draw[around] (b1.south) -- ++(0,-0.45) -| (b3.south);
+  \draw[around] (b2.north) -- ++(0,0.45) -| (b4.north);
+  \node[font=\scriptsize\itshape, text=soft, anchor=south, inner sep=1pt] at ($(b3.north)+(0,0.47)$) {Loading the Lines of the Benchmark};
 \end{tikzpicture}}
 
 {\scriptsize\color{soft} Dashed: an optional step. A line over steps goes around them.}
@@ -869,7 +872,7 @@ metadata:
 
 # Transcribe Lines
 
-You are one of the systems compared by the Transcription panel of Pollis (**Explore > Transcription > Transcribe a Document...**, Step 5, Comparison among ATR Systems). Pollis cut lines of writing out of the pages of a document into images, and the same images, with the same instructions, go to the other systems: models trained for text recognition and vision-language models run on this computer. Pollis then measures every system's text against a transcription made by hand, which you do not have, by its character and word error rates.
+You are one of the systems compared by the Transcription panel of Pollis (**Explore > Transcription > Transcribe a Document...**, Step 6, Comparison among ATR Systems). Pollis cut lines of writing out of the pages of a document into images, and the same images, with the same instructions, go to the other systems: models trained for text recognition and vision-language models run on this computer. Pollis then measures every system's text against a transcription made by hand, which you do not have, by its character and word error rates.
 
 Nobody will answer questions while you work: decide for yourself.
 
@@ -1548,6 +1551,9 @@ kinds, which \fn{write\_lines} writes to ALTO or PAGE. For a document, \fn{analy
 page, \fn{write\_regions} writes them alone, to draw them on the page, and \fn{segment\_pages}, given them as
 \texttt{regions}, orders the lines by them, or with \texttt{by\_region = true} finds them region by region. Region by
 region costs a run of the model for each region: about five times as long on a printed page of six regions.
+In one call, \fn{transcribe}\texttt{(source; layout = :pp\_doclayoutv4)} runs the Layout Phase as step 2, by
+\fn{analyse}, and puts the lines in the order of the regions, or with \texttt{by\_region = true} finds them region by
+region; without \texttt{layout}, as by default, it leaves the Layout Phase out.
 
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
@@ -1690,7 +1696,7 @@ with BLLA and CATMuS Medieval 1.6.2, the same files in both.
 \begin{valuetable}{@{}P{25mm} L@{}}
  & How the times were taken \\ \midrule
 Threads & Julia and PyTorch each on one thread: Julia started with one thread, Kraken with its own default of one thread for PyTorch; the products of matrices by Apple's Accelerate in both, in its default mode, which uses several threads \\
-Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 2 and 3 of Seshat's workflow, as Steps 2.7 and 3.8 of Pollis's Transcription panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
+Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 3 and 4 of Seshat's workflow, as Steps 3.7 and 4.8 of Pollis's Transcription panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
 Kraken & Kraken 7.2 on PyTorch 2.14.0, in one call of \texttt{kraken segment -bl \ldots\ ocr} for the seven pages; its time reading the lines is the sum of the times of its progress bars \\
 \end{valuetable}
 
@@ -1724,10 +1730,10 @@ The benchmark's & CATMuS Medieval 1.6.2 & Kraken & 2 min 5 s & 1 min 50 s & 2.1\
 The benchmark's & PP-OCRv6 [Medium] & Seshat & 2 min 34 s & 2 min 34 s & 4.5\% & 26.7\% \\
 The benchmark's & PP-OCRv6 [Medium] & Kraken & 5 min 19 s & 5 min 5 s & 4.5\% & 26.7\% \\
 \end{valuetable}
-On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 2 (55 s) and 3 (43 s) of its workflow
+On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 3 (55 s) and 4 (43 s) of its workflow
 (1 min 1 s and 3 min 8 s with PP-OCRv6 [Medium]),
-Steps 2.7 and 3.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition
-only, Step 4 for Seshat, with the error rates computed, Step 4.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
+Steps 3.7 and 4.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition
+only, Step 4 for Seshat, with the error rates computed, Step 5.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
 the times of its progress bars.
 The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error
 rates over the six pages of the benchmark. CATMuS Medieval and PP-OCRv6 [Medium] each read the same text whichever
@@ -1806,7 +1812,7 @@ checked to find the same lines and read the same text:
   against 2,302. The output is NNlib's, bit for bit, in a quarter of the time or less, and every convolution takes
   fewer bytes than NNlib took.
 \item \textbf{Compiling.} A workload of small networks of the same layers is run when Seshat is precompiled, so that
-  the first page of a session compiles for 2.3 s in Step 2 and 6.6 s in Step 3, against 10.4 s and 11.8 s.
+  the first page of a session compiles for 2.3 s in Step 3 and 6.6 s in Step 4, against 10.4 s and 11.8 s.
 \end{itemize}
 On folio 228r, with all of them, BLLA's network takes 2.8 s, against Kraken's 12.9 s. Seshat's tests check, on each
 system and matrix library, that the kernels make no call decided at run time and that the innermost allocate nothing

@@ -1,9 +1,9 @@
-# The workflow of Steps 1 to 4 on the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, run when
-# SESHAT_WORKFLOW=true, as on GitHub, on each system and matrix library (SESHAT_BLAS=MKL loads oneMKL): the lines found and
+# The workflow of Steps 1 to 5, without the Layout Phase, on the example, folios 228r to 231r of Leipzig,
+# Universitätsbibliothek, Ms 758, run when SESHAT_WORKFLOW=true, as on GitHub, on each system and matrix library (SESHAT_BLAS=MKL loads oneMKL): the lines found and
 # the text read on each, against those of data/workflow.json, which Seshat found and read on an Apple M4 with OpenBLAS
 # and Accelerate alike, as Kraken 7.2 finds and reads them; the error rates; the lines found read by PP-OCRv6 [Medium],
 # against the texts Kraken 7.2 reads on the same lines with one PyTorch thread, and its error rates; then each step
-# again on one page, compiled, Step 3 with each model, its time, memory and allocations printed, its allocations within a
+# again on one page, compiled, Step 4 with each model, its time, memory and allocations printed, its allocations within a
 # limit a little above those GitHub's runners count (with bounds checked, as Pkg.test checks them), so that a change that
 # allocates again in a loop fails here.
 
@@ -12,7 +12,7 @@ if get(ENV, "SESHAT_BLAS", "") == "MKL"
 	@eval using MKL
 end
 
-@testset "the workflow of Steps 1 to 4 on the example" begin
+@testset "the workflow of Steps 1 to 5 on the example" begin
 	reference = JSON.parsefile(joinpath(DATA, "workflow.json"))
 	println("Matrix library: ", Seshat.matrix_library(), ", ", BLAS.get_config(), "; Julia's threads: ", Threads.nthreads())
 	folder = mktempdir()
@@ -62,10 +62,10 @@ end
 		s.value
 	end
 	doc = step(() -> document(one; benchmark = joinpath(one, "ground_truth")), "Step 1: Document")
-	lines = step(() -> segment(doc), "Step 2: Segmentation")
-	texts = step(() -> recognise(doc, lines), "Step 3: Recognition")
-	step(() -> recognise(doc, lines; model = :ppocr_medium), "Step 3: Recognition, PP-OCRv6 [Medium]")
-	step(() -> evaluate(doc, texts), "Step 4: Comparison with the benchmark")
+	lines = step(() -> segment(doc), "Step 3: Segmentation")
+	texts = step(() -> recognise(doc, lines), "Step 4: Recognition")
+	step(() -> recognise(doc, lines; model = :ppocr_medium), "Step 4: Recognition, PP-OCRv6 [Medium]")
+	step(() -> evaluate(doc, texts), "Step 5: Comparison with the benchmark")
 	println("\nOne page, ", page, ", compiled: ", Seshat.matrix_library(), ", ", Threads.nthreads(), Threads.nthreads() == 1 ? " thread" : " threads")
 	println(rpad("Step", 40), lpad("Time", 10), lpad("MiB", 10), lpad("Allocations", 14), lpad("Limit", 14))
 	for (name, m) in measured

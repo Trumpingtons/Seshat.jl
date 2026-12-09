@@ -1,6 +1,6 @@
-# The workflow of automatic transcription, from a REPL, as Pollis's Transcription panel runs it without its Layout Phase: a
-# document (its pages, its transcription benchmark, the characters it holds), its lines found, its lines read, and the
-# text read compared with the benchmark. Each step prints what it finds, writes the files the panel writes, and ends
+# The workflow of automatic transcription, from a REPL, as Pollis's Transcription panel runs it: a document (its pages,
+# its transcription benchmark, the characters it holds), the regions of its pages and their reading order (optional),
+# its lines found, its lines read, and the text read compared with the benchmark. Each step prints what it finds, writes the files the panel writes, and ends
 # with its time, the memory it allocated, the matrix library and the number of Julia's threads.
 
 """
@@ -70,7 +70,7 @@ end
 
 Step 1: the document whose pages are `source`, a page image or a folder of them (.jpg, .jpeg, .png), its files written
 in the folder of its pages. With `benchmark`, a transcription benchmark of its pages (an ALTO, PAGE XML or text file
-for each page, or a folder of them), Step 4 can measure the text read against it. `direction` is how the writing runs:
+for each page, or a folder of them), Step 5 can measure the text read against it. `direction` is how the writing runs:
 `:auto` (each line in the direction of its first strong character), `:ltr`, `:rtl`, `:ttb` (columns from top to bottom,
 the first on the right), `:ttbl` (the first on the left) or `:mirror` (mirror writing: each page turned over, then read
 from left to right). The characters the document is expected to hold, those of `characters` or else of the benchmark,
@@ -136,7 +136,12 @@ const SESHAT_REPOSITORY = "https://github.com/Trumpingtons/Seshat.jl"
 
 # The work each published model Seshat runs in Julia is based on
 const MODEL_SOURCES = Dict(:default_segmentation => "Kiessling (2020)", :catmus_medieval => "Clérice et al. (2024), CATMuS Medieval 1.6.2",
-	:ppocr_medium => "Kiessling (2026), PP-OCRv6 [Medium]", :catmus_print_large => "Gabay, Clérice and Reul (2023), CATMuS-Print [Large]")
+	:ppocr_medium => "Kiessling (2026), PP-OCRv6 [Medium]", :catmus_print_large => "Gabay, Clérice and Reul (2023), CATMuS-Print [Large]",
+	:pp_doclayoutv4 => "Cui et al. (2026), PP-DocLayoutV4")
+
+# The implementation whose network weights a published model's are, when it is not its authors' reference implementation
+# in PyTorch
+const MODEL_REFERENCES = Dict(:pp_doclayoutv4 => "those of PaddlePaddle's, as its port to Transformers publishes them")
 
 """
 Prints what the `task` model `model` is: a published model, the work it is based on, its network weights those of its
@@ -146,33 +151,72 @@ function show_model_source(model::Union{Symbol, AbstractString}, task::AbstractS
 	name = model isa Symbol ? get(MODEL_ALIASES, model, model) : nothing
 	if name !== nothing && haskey(MODEL_SOURCES, name)
 		println(uppercasefirst(task), " model: a model in Julia based on ", MODEL_SOURCES[name], ", with network weights identical to")
-		println("  those of the authors' reference implementation in PyTorch; see ", SESHAT_REPOSITORY)
+		println("  ", get(MODEL_REFERENCES, name, "those of the authors' reference implementation in PyTorch"), "; see ", SESHAT_REPOSITORY)
 	else
 		println(uppercasefirst(task), " model: ", basename(model_file(model)), ", run in Julia by Seshat.jl; see ", SESHAT_REPOSITORY)
 	end
 end
 
 """
-	segment(doc::Document; model = :default_segmentation, formats = (:alto,)) -> (pages, files, segmentations)
+	analyse(doc::Document; model = :pp_doclayoutv4, settings = :paddlex, split_formulas = false, format = :alto)
+		-> (regions, files)
 
-Step 2: the lines of each page of `doc` found by the segmentation model `model`, a published model by its name or a
+Step 2, the Layout Phase: the regions of each page of `doc` and their reading order, found by the layout analysis model
+`model`, PaddlePaddle's PP-DocLayoutV4 (`:pp_doclayoutv4`) or a folder of it: the model is read with PaddleX's settings
+(`settings = :paddlex`) or PaddleOCR-VL-1.8's (`:paddleocr_vl`, [`PADDLEOCR_VL_LAYOUT`](@ref)), its tensors checked
+against its network, the regions found on each page, with each displayed formula of several rows split into a region
+for each row when `split_formulas` is true, and written by [`write_regions`](@ref) in `format`, ALTO (`:alto`) or PAGE
+XML (`:page`), in the hidden folder `.regions` beside the pages. Returns the regions of each page, which
+[`segment`](@ref) takes as `segment(doc, layout)`, and the files written.
+"""
+function analyse(doc::Document; model::Union{Symbol, AbstractString} = :pp_doclayoutv4, settings::Symbol = :paddlex,
+		split_formulas::Bool = false, format::Symbol = :alto)
+	settings in (:paddlex, :paddleocr_vl) ||
+		throw(ArgumentError("The settings of PP-DocLayoutV4 are :paddlex and :paddleocr_vl, not $(repr(settings))."))
+	format in (:alto, :page) || throw(ArgumentError("The format of the regions files is :alto or :page, not $(repr(format))."))
+	run_step("Step 2: Layout Phase") do
+		file = model_file(model)
+		show_model_source(model, "layout analysis")
+		analyser = settings === :paddleocr_vl ? load_doclayout(file; PADDLEOCR_VL_LAYOUT...) : load_doclayout(file)
+		show_checks(check_model(analyser; source = file))
+		regions = split_formulas ? analyse_pages(analyser, doc.images, doc.page_images; layout_split_formula = true) :
+			analyse_pages(analyser, doc.images, doc.page_images)
+		(regions = regions, files = write_regions(doc.images, regions, doc.page_images; format))
+	end
+end
+
+"""
+	segment(doc::Document; model = :default_segmentation, formats = (:alto,)) -> (pages, files, segmentations)
+	segment(doc::Document, layout; by_region = false, model = :default_segmentation, formats = (:alto,))
+
+Step 3: the lines of each page of `doc` found by the segmentation model `model`, a published model by its name or a
 model file (.mlmodel or .safetensors): the model is read, its weights checked against its layers, the lines found on
 each page and written beside it in each of `formats`, ALTO (`:alto`) and PAGE XML (`:page`), none when `formats` is
-empty. Returns the pages with their lines, as they are in memory, which [`recognise`](@ref) reads; the lines files of
-each page, in ALTO when it is among `formats`, else in PAGE XML, or `nothing` when none is written; and the lines and
-regions of each page.
+empty. With `layout`, the regions [`analyse`](@ref) found, each line is given to the region that holds the largest share
+of its baseline and the lines are put in the reading order of the regions ([`order_lines`](@ref)), or, with
+`by_region = true`, the lines are found region by region ([`segment_regions`](@ref)), at the cost of a run of the model
+for each region; the lines files then hold the regions with their kinds. Returns the pages with their lines, as they
+are in memory, which [`recognise`](@ref) reads; the lines files of each page, in ALTO when it is among `formats`, else
+in PAGE XML, or `nothing` when none is written; and the lines and regions of each page.
 """
-function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_segmentation, formats = (:alto,))
+segment(doc::Document, layout::NamedTuple; by_region::Bool = false, model::Union{Symbol, AbstractString} = :default_segmentation,
+	formats = (:alto,)) = segment(doc; model, formats, regions = layout.regions, by_region)
+
+function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_segmentation, formats = (:alto,),
+		regions = nothing, by_region::Bool = false)
 	formats = Symbol.(collect(formats))
 	unknown = setdiff(formats, (:alto, :page))
 	isempty(unknown) || throw(ArgumentError("The formats of the lines files are :alto and :page, not $(join(repr.(unknown), ", "))."))
-	run_step("Step 2: Segmentation") do
+	by_region && regions === nothing &&
+		throw(ArgumentError("by_region = true finds the lines region by region, which needs the regions analyse(doc) finds: segment(doc, analyse(doc); by_region = true)."))
+	run_step("Step 3: Segmentation") do
 		file = model_file(model)
 		specification = model_specification(file)
 		show_model_source(model, specification.task)
 		segmenter = load_segmenter(file)
 		show_checks(check_model(segmenter, specification.vgsl; source = file, architecture = file))
-		segmentations = segment_pages(segmenter, doc.images, doc.page_images; text_direction = doc.text_direction)
+		segmentations = segment_pages(segmenter, doc.images, doc.page_images; text_direction = doc.text_direction, regions,
+			by_region)
 		# a lines file in each format, PAGE XML first, so that the ALTO files, when there are, are those given
 		files = nothing
 		for format in sort(unique(formats); rev = true)
@@ -193,7 +237,7 @@ found_pages(images, segmentations) =
 	recognise(doc::Document, lines; model = :catmus_medieval) -> (pages, predictions, lines, model, segmentations)
 	recognise(doc::Document; model = :catmus_medieval)
 
-Step 3: the text of the lines of `doc` read by the recognition model `model`, a published model by its name or a model
+Step 4: the text of the lines of `doc` read by the recognition model `model`, a published model by its name or a model
 file: the lines found by [`segment`](@ref) (`lines`), taken from memory, whether or not their files were written, or,
 without `lines`, those of the document's benchmark, read from its files (recognition alone). The model is read and its weights checked against its layers, and its characters against those
 the document holds; the lines are read, and the text written by [`write_transcription`](@ref) in the folder
@@ -202,7 +246,7 @@ named after its folder or file. Returns the pages, the
 text read on each line, which lines they are (`:found` or `:benchmark`), the model and the segmentations.
 """
 function recognise(doc::Document, lines::NamedTuple; model::Union{Symbol, AbstractString} = :catmus_medieval)
-	run_step("Step 3: Recognition") do
+	run_step("Step 4: Recognition") do
 		read_document(doc, lines.files, model, :found, lines.segmentations, lines.pages)
 	end
 end
@@ -210,7 +254,7 @@ end
 function recognise(doc::Document; model::Union{Symbol, AbstractString} = :catmus_medieval)
 	doc.benchmark === nothing &&
 		throw(ArgumentError("The document has no benchmark, whose lines recognise(doc) reads: find its lines first, recognise(doc, segment(doc))."))
-	run_step("Step 3: Recognition, on the benchmark's lines") do
+	run_step("Step 4: Recognition, on the benchmark's lines") do
 		read_document(doc, layout_files(doc.benchmark), model, :benchmark, nothing)
 	end
 end
@@ -224,7 +268,7 @@ recognition_checks(model::LineRecogniser, file, text) =
 recognition_checks(model::PPOCRRecogniser, file, text) = check_model(model; text, source = file)
 
 """
-The lines of `doc` read by `model` and written, as [`recognise`](@ref) gives them: `pages`, those Step 2 found, as they
+The lines of `doc` read by `model` and written, as [`recognise`](@ref) gives them: `pages`, those Step 3 found, as they
 are in memory, or, when there are none, those the lines files `files` hold. `files`, when given, lend their layout to the
 transcription's ALTO or PAGE files.
 """
@@ -233,7 +277,7 @@ function read_document(doc::Document, files, model, lines::Symbol, segmentations
 	show_model_source(model, "recognition")
 	recogniser = load_model(file)
 	show_checks(recognition_checks(recogniser, file, doc.characters))
-	# the lines Step 2 found, as they are in memory; or those of the files, the benchmark's
+	# the lines Step 3 found, as they are in memory; or those of the files, the benchmark's
 	pages === nothing && (pages = read_pages(files))
 	predictions = recognise_pages(recogniser, pages; base_direction = doc.base_direction)
 	write_transcription(joinpath(doc.folder, "transcription"), basename(document_path(doc.source)), pages, predictions;
@@ -245,7 +289,7 @@ end
 	evaluate(doc::Document, texts; alone = texts.lines === :found, threshold = 0.5, top = 20)
 		-> (rates, compared, left_out, line_scores, confusions)
 
-Step 4: the text read by [`recognise`](@ref) (`texts`) against the benchmark of `doc`: the pages compared, matched by
+Step 5: the text read by [`recognise`](@ref) (`texts`) against the benchmark of `doc`: the pages compared, matched by
 the names of their images (a page whose benchmark leaves lines empty is left out), the character and word error rates
 of each page and of all, written to `transcription.comparison.json`; with `alone`, the rates of the model reading the
 benchmark's own lines too, recognition without segmentation; for lines found by [`segment`](@ref), how many of the
@@ -253,7 +297,7 @@ benchmark's lines were found, at an intersection over union of `threshold`; and 
 """
 function evaluate(doc::Document, texts::NamedTuple; alone::Bool = texts.lines === :found, threshold::Real = 0.5, top::Integer = 20)
 	doc.truth === nothing && throw(ArgumentError("The document has no benchmark to compare with: give one to document(...; benchmark)."))
-	run_step("Step 4: Comparison with the benchmark") do
+	run_step("Step 5: Comparison with the benchmark") do
 		compared, left_out = compare_pages(texts.pages, texts.predictions, doc.truth)
 		show_left_out(left_out)
 		write_comparison(joinpath(doc.folder, "transcription.comparison.json"), compared; left_out)
@@ -282,13 +326,14 @@ end
 """
 	Transcription
 
-What [`transcribe`](@ref) gives: `document`, the [`Document`](@ref); `lines`, the lines found by [`segment`](@ref);
-`texts`, the text read by [`recognise`](@ref); and `rates`, the comparison with the benchmark by [`evaluate`](@ref), or
-`nothing` without a benchmark. It prints as a short summary, and can be taken apart as
-`doc, lines, texts, rates = transcribe(...)`.
+What [`transcribe`](@ref) gives: `document`, the [`Document`](@ref); `regions`, the regions found by
+[`analyse`](@ref), or `nothing` without the Layout Phase; `lines`, the lines found by [`segment`](@ref); `texts`, the
+text read by [`recognise`](@ref); and `rates`, the comparison with the benchmark by [`evaluate`](@ref), or `nothing`
+without a benchmark. It prints as a short summary, and can be taken apart as `doc, lines, texts, rates = transcribe(...)`.
 """
 struct Transcription
 	document::Document
+	regions::Union{NamedTuple, Nothing}
 	lines::NamedTuple
 	texts::NamedTuple
 	rates::Union{NamedTuple, Nothing}
@@ -314,30 +359,39 @@ function Base.show(io::IO, ::MIME"text/plain", t::Transcription)
 end
 
 """
-	transcribe(source; benchmark = nothing, direction = :auto, segmentation = :default_segmentation,
-		recognition = :catmus_medieval, formats = (:alto,)) -> Transcription
+	transcribe(source; benchmark = nothing, direction = :auto, layout = nothing, by_region = false,
+		segmentation = :default_segmentation, recognition = :catmus_medieval, formats = (:alto,)) -> Transcription
 	transcribe(name::Symbol; folder = string(name), ...)
 
-Steps 1 to 4 in one call: the [`document`](@ref) of `source` (or the example document `name`), its lines found by
-[`segment`](@ref) with the model `segmentation`, its lines files written in `formats`, read by [`recognise`](@ref) with the model `recognition`, and, when
-it has a benchmark, compared with it by [`evaluate`](@ref). Gives a [`Transcription`](@ref): `document`, `lines`,
-`texts` and `rates` (`nothing` without a benchmark).
+Steps 1 to 5 in one call: the [`document`](@ref) of `source` (or the example document `name`); with `layout`, the
+layout analysis model (`:pp_doclayoutv4`, or a folder of it), the regions of its pages found by [`analyse`](@ref), with
+PaddleX's settings, and left out when `layout` is `nothing`, as by default; its lines found by [`segment`](@ref) with the
+model `segmentation`, in the reading order of the regions or, with `by_region = true`, region by region, and its lines
+files written in `formats`; its lines read by [`recognise`](@ref) with the model `recognition`; and, when it has a
+benchmark, the text compared with it by [`evaluate`](@ref). Gives a [`Transcription`](@ref): `document`, `regions`
+(`nothing` without `layout`), `lines`, `texts` and `rates` (`nothing` without a benchmark).
 
 ```julia
 result = transcribe(:leipzig_ms758)
 result = transcribe("~/pages"; benchmark = "~/pages/truth")
+result = transcribe("~/pages"; layout = :pp_doclayoutv4, by_region = true)
 result.texts.predictions[1]  # the lines read on the first page
 ```
 """
 function transcribe(source::Union{AbstractString, Symbol}; benchmark::Union{AbstractString, Nothing} = nothing,
 		folder::AbstractString = string(source), direction::Symbol = :auto,
+		layout::Union{Symbol, AbstractString, Nothing} = nothing, by_region::Bool = false,
 		segmentation::Union{Symbol, AbstractString} = :default_segmentation,
 		recognition::Union{Symbol, AbstractString} = :catmus_medieval, formats = (:alto,))
+	by_region && layout === nothing &&
+		throw(ArgumentError("by_region = true finds the lines region by region, which needs the regions of a layout model: give layout = :pp_doclayoutv4."))
 	doc = source isa Symbol ? document(source; folder, direction) : document(source; benchmark, direction)
-	lines = segment(doc; model = segmentation, formats)
+	regions = layout === nothing ? nothing : analyse(doc; model = layout)
+	lines = regions === nothing ? segment(doc; model = segmentation, formats) :
+		segment(doc, regions; by_region, model = segmentation, formats)
 	texts = recognise(doc, lines; model = recognition)
 	rates = doc.truth === nothing ? nothing : evaluate(doc, texts)
-	Transcription(doc, lines, texts, rates)
+	Transcription(doc, regions, lines, texts, rates)
 end
 
 """
