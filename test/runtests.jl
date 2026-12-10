@@ -634,6 +634,15 @@ end
 				(["a b", "c"], ([("f1.png", ["a b", "c"], ["a b", "c"])], [("page.png", lines - 1, lines)]))
 		end
 	end
+	@testset "an example document found by the name of its folder, and one without an authoritative transcription" begin
+		other = joinpath(mktempdir(), "pages")
+		@test example_document(other) == other
+		@test !ispath(other)
+		@test [(name, example.transcribed) for (name, example) in sort!(collect(Seshat.EXAMPLES); by = first)] ==
+			[(:leipzig_ms758, true), (:rosetta_stone, false)]
+		@test_throws ArgumentError Seshat.example_transcription(:rosetta_stone, mktempdir())
+	end
+
 	@testset "the colour of the ink of each word on a drawn line: black, red, struck through in red" begin
 		# paper with words in black ink in columns 11 to 30, in red ink in 61 to 80, and in black ink in 111 to 130 struck
 		# through by a red line two rows high; 75 steps, two columns each

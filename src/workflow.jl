@@ -77,8 +77,9 @@ from left to right). The characters the document is expected to hold, those of `
 are counted and shown, and written to `alphabet.json`; `description` (source, licence, language...) is written with
 the pages and the direction to `document.toml`.
 
-With a `name`, an example document is downloaded into `folder` the first time, with its authoritative transcription as its benchmark:
-`:leipzig_ms758`, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758.
+With a `name`, an example document is downloaded into `folder` the first time, with its authoritative transcription as its
+benchmark when it has one: `:leipzig_ms758`, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, or
+`:rosetta_stone`, a photograph of the Greek text of the Rosetta Stone, without one (see [`example_document`](@ref)).
 
 ```julia
 doc = document(:leipzig_ms758)
@@ -124,7 +125,7 @@ end
 
 function document(name::Symbol; folder::AbstractString = string(name), direction::Symbol = :auto)
 	example_document(name, folder)
-	document(folder; benchmark = joinpath(folder, "ground_truth"), direction)
+	document(folder; benchmark = EXAMPLES[name].transcribed ? joinpath(folder, "ground_truth") : nothing, direction)
 end
 
 """The file of the model `model`: a published model by its name (`:default_segmentation`, `:catmus_medieval`...), or a file."""
@@ -575,8 +576,7 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 		resize::Symbol = :union, output::AbstractString = joinpath(folder, "fine-tuning"), top::Integer = 10, kwargs...)
 	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
 	if source isa Symbol
-		example_document(source, folder)
-		source = joinpath(folder, "ground_truth")
+		source = example_transcription(source, folder)
 	end
 	pages = page_files(expanduser(source); extensions = (".xml",))
 	model_specification(model_file(model)).task == "segmentation" &&
@@ -826,8 +826,7 @@ function fine_tune_layout(source::Union{AbstractString, Symbol}; model::Union{Sy
 	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
 	merge === :model || merge isa AbstractDict || throw(ArgumentError("merge is :model or a Dict of kind => class, not $(repr(merge))."))
 	if source isa Symbol
-		example_document(source, folder)
-		source = joinpath(folder, "ground_truth")
+		source = example_transcription(source, folder)
 	end
 	files = page_files(expanduser(source); extensions = (".xml",))
 	# the sets first, from the files alone, so that a wrong set stops before the model is read

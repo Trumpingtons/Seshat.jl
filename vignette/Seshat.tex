@@ -164,7 +164,7 @@ own, taken in step 4.7, make the Segmentation Phase (step 3) unneeded.
 \nmsection{From a page image to its text}
 \begin{valuetable}{@{}P{25mm} P{40mm} L@{}}
 Step & Function & What it does \\ \midrule
-Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
+Example & \fn{example\_document} & An example document downloaded by name, or by the name of its folder, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's authoritative transcription when it has one: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0); \texttt{:rosetta\_stone}, a photograph of the Greek text of the Rosetta Stone (Wikimedia Commons, CC0), without one \\
 Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once \\
 Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB), PP-OCRv6 [Medium] (\fn{:ppocr\_medium}) from Zenodo (64 MB), and CATMuS-Print [Large] (\fn{:catmus\_print\_large}) from Zenodo (23 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
 Lines & \fn{segment}, \fn{write\_alto}, \fn{write\_page\_xml} & The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it \\
@@ -620,23 +620,22 @@ Aramaic & Right to left & -- & -- & -- & -- & -- \\
 Hangul & Left to right or top to bottom & 1 & 1 & 1 & 1 & -- \\
 \multicolumn{7}{@{}l}{\textbf{Alphasyllabaries}} \\
 \multicolumn{7}{@{}l}{\textit{Brahmic Scripts}} \\
-Devanagari & Left to right & 1 & 1 & 4 & 5 & 2 \\
-Gujarati & Left to right & 1 & 1 & 1 & 1 & -- \\
-Gurmukhi & Left to right & 1 & 1 & 1 & 1 & -- \\
-Bengali & Left to right & 1 & 1 & 2 & 2 & -- \\
-Odia & Left to right & 1 & 1 & 1 & 1 & -- \\
-Sinhala & Left to right & 1 & 1 & 1 & 1 & -- \\
-Tamil & Left to right & 1 & 1 & 1 & 1 & -- \\
-Telugu & Left to right & 1 & 1 & 1 & 1 & -- \\
-Kannada & Left to right & 1 & 1 & 1 & 1 & -- \\
-Malayalam & Left to right & 2 & 2 & 1 & 1 & 1 \\
-Thai & Left to right & 1 & 1 & 1 & 1 & -- \\
-Lao & Left to right & 1 & 1 & 1 & 1 & -- \\
-Burmese & Left to right & 1 & 1 & 1 & 1 & -- \\
-Khmer & Left to right & 1 & 1 & 1 & 1 & -- \\
-Tibetan & Left to right & 1 & 1 & 2 & 2 & -- \\
-Baybayin & Left to right & -- & -- & -- & -- & -- \\
-\multicolumn{7}{@{}l}{\textit{Ethiopic}} \\
+\quad Devanagari & Left to right & 1 & 1 & 4 & 5 & 2 \\
+\quad Gujarati & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Gurmukhi & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Bengali & Left to right & 1 & 1 & 2 & 2 & -- \\
+\quad Odia & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Sinhala & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Tamil & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Telugu & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Kannada & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Malayalam & Left to right & 2 & 2 & 1 & 1 & 1 \\
+\quad Thai & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Lao & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Burmese & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Khmer & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Tibetan & Left to right & 1 & 1 & 2 & 2 & -- \\
+\quad Baybayin & Left to right & -- & -- & -- & -- & -- \\
 Ethiopic (Ge'ez) & Left to right & 2 & 2 & 2 & 2 & -- \\
 \multicolumn{7}{@{}l}{\textbf{Syllabaries}} \\
 Hiragana & Left to right or top to bottom & 5 & 5 & 1 & 1 & -- \\
