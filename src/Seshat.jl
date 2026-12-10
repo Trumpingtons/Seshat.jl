@@ -58,6 +58,7 @@ export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_li
 export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
+export TrOCRRecogniser, load_trocr
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
@@ -124,6 +125,7 @@ include("ppocr_training.jl")
 include("paddleocr.jl")
 include("paddledet.jl")
 include("parseq.jl")
+include("trocr.jl")
 include("rtmdet.jl")
 include("xycut.jl")
 include("lexicon_search.jl")

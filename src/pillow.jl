@@ -275,14 +275,17 @@ function bicubic(x::Float64)
 	0.0
 end
 
+"""Pillow's bilinear filter, a triangle of support 1."""
+bilinear(x::Float64) = abs(x) < 1.0 ? 1.0 - abs(x) : 0.0
+
 """Pillow's filters Seshat resamples by, each its function and its support."""
-const PILLOW_FILTERS = Dict(:lanczos => (lanczos, 3.0), :bicubic => (bicubic, 2.0))
+const PILLOW_FILTERS = Dict(:lanczos => (lanczos, 3.0), :bicubic => (bicubic, 2.0), :bilinear => (bilinear, 1.0))
 
 const PRECISION_BITS = 32 - 8 - 2
 
 """
 The bounds (first input, number of inputs) and the fixed-point coefficients of each of `outsize` outputs resampled
-from `insize` inputs by Pillow's filter `filter`, `:lanczos` or `:bicubic` (`precompute_coeffs` and
+from `insize` inputs by Pillow's filter `filter`, `:lanczos`, `:bicubic` or `:bilinear` (`precompute_coeffs` and
 `normalize_coeffs_8bpc`).
 """
 function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
@@ -316,7 +319,7 @@ clip8(s::Int32) = UInt8(clamp(s >> PRECISION_BITS, 0, 255))
 	resize(grey, width, height; filter = :lanczos) -> Matrix{UInt8}
 
 Pillow's `resize` of a grey image (width, height) by the Lanczos filter, or by the bicubic one (`filter = :bicubic`,
-Pillow's default), with its passes in Pillow's order and its rounding to bytes between them (`ImagingResampleInner`).
+Pillow's default) or the bilinear one (`filter = :bilinear`), with its passes in Pillow's order and its rounding to bytes between them (`ImagingResampleInner`).
 """
 function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = :lanczos)
 	inwidth, inheight = size(image)

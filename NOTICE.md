@@ -115,6 +115,21 @@ and `src/doclayoutcrops.jl` of its crops of the regions (`CropByBoxes`, `rectify
 `pipelines/components/common/crop_image_regions.py`), Copyright PaddlePaddle Authors, under the Apache License 2.0,
 changed in being written in another language.
 
+## Files ported from transformers
+
+`src/trocr.jl` is a port to Julia of Hugging Face's [transformers](https://github.com/huggingface/transformers) 5.8.1:
+the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/trocr/modeling_trocr.py`,
+`models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search (`generation/utils.py`) and its
+ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
+(`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
+Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written
+in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` downloads, is Sergio Torres Aguilar's
+([huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts)),
+under the MIT licence. The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
+Universitätsbibliothek, Ms 758, and scaled to half its size, from
+[CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0
+International licence ([creativecommons.org/licenses/by/4.0](https://creativecommons.org/licenses/by/4.0/)).
+
 ## Unicode data
 
 `src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters, and

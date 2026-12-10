@@ -178,14 +178,16 @@ recognition model, the only one of the file, is built from its VGSL specificatio
 Convolutions, max-pooling, reshape, group normalisation, bidirectional LSTMs, dropout and the output layer are read;
 another kind of layer is an error. A model of Tesseract (.traineddata) is loaded as [`load_tesseract`](@ref) loads it,
 a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.yaml`, as NDLOCR-Lite's, as a
-[`PARSeqRecogniser`](@ref), and PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
-[`load_paddleocr`](@ref) loads it.
+[`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
+[`load_paddleocr`](@ref) loads it, and a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it.
 """
 function load_model(path::AbstractString)
 	# A model of Tesseract, which Tesseract reads and runs
 	endswith(lowercase(path), ".traineddata") && return load_tesseract(path)
 	# A PP-OCRv6 recognition model of PaddlePaddle's: its folder, the model.safetensors of the folder, or a file Seshat
 	# saved it to, which holds its characters itself
+	# A TrOCR model, as transformers saves a VisionEncoderDecoderModel, as TRIDIS v2's
+	is_trocr_folder(path) && return load_trocr(path)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
 	# A folder of PARSeq networks, as NDLOCR-Lite's
 	isdir(path) && return load_parseq_folder(path)

@@ -144,11 +144,33 @@ const MODELS = Dict(
 		"preprocessor_config.json",
 		"48755e11ce7ce77d0a9438cc85d1f2350ec3d37d2fbacff82f38e0150d747f29",
 		"pp-doclayoutv4-preprocessor", "", "", String[], "pp-doclayoutv4"),
+	# TRIDIS v2 (huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts, Sergio Torres Aguilar, MIT), at the
+	# commit a9893de: a TrOCR model of medieval manuscripts (Torres Aguilar, 2025), fine-tuned from Microsoft's
+	# trocr-large-handwritten (Li et al., 2023), its weights, its configuration and its tokenizer in one folder;
+	# load_model(:tridis_v2) loads them together (trocr.jl); its languages are those of its model card, its training
+	# data the corpora its README lists
+	:tridis_v2_weights => PublishedModel(
+		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/model.safetensors",
+		"model.safetensors",
+		"196c0a4bc191f97255ae6e167aff40d9597d20588fa41f6dbc2ef224687013f1",
+		"tridis-v2", "Latin, French, Spanish, German",
+		"Alcar-HOME, e-NDP, Himanis, Königsfelden Abbey, CODEA and Monumenta Luxemburgensia, and 400,000 synthetic lines",
+		["Tor2025a", "LLCCL...2023a"], "tridis-v2"),
+	:tridis_v2_config => PublishedModel(
+		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/config.json",
+		"config.json",
+		"870acc728c046e5707ea52d92ebe5b21d85715fdd9aee137e95db54cf7088af3",
+		"tridis-v2-config", "", "", String[], "tridis-v2"),
+	:tridis_v2_tokenizer => PublishedModel(
+		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/tokenizer.json",
+		"tokenizer.json",
+		"fc50654fa00fc7804256a505b26e110ac2fd7204ac3e72abaecb25d11ab67800",
+		"tridis-v2-tokenizer", "", "", String[], "tridis-v2"),
 )
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
-	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec")
+	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -177,7 +199,8 @@ of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition`
 `:pp_ocrv6_medium_rec_weights` or `:pp_ocrv6_medium_rec_characters`, or `:pp_ocrv6_medium_rec`, the folder of both;
 a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medium_det_config`, or
 `:pp_ocrv6_medium_det`, the folder of both; a file of PP-DocLayoutV4, `:pp_doclayoutv4_weights`,
-`:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three)
+`:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three; a file of
+TRIDIS v2, `:tridis_v2_weights`, `:tridis_v2_config` or `:tridis_v2_tokenizer`, or `:tridis_v2`, the folder of the three)
 in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
 another folder, is moved there rather than downloaded again.
@@ -188,6 +211,7 @@ function model_path(name::Symbol)
 	name == :pp_doclayoutv4 && return dirname(first([model_path(n) for n in (:pp_doclayoutv4_weights, :pp_doclayoutv4_config, :pp_doclayoutv4_preprocessor)]))
 	name == :pp_ocrv6_medium_det && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_det_weights, :pp_ocrv6_medium_det_config)]))
 	name == :pp_ocrv6_medium_rec && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_rec_weights, :pp_ocrv6_medium_rec_characters)]))
+	name == :tridis_v2 && return dirname(first([model_path(n) for n in (:tridis_v2_weights, :tridis_v2_config, :tridis_v2_tokenizer)]))
 	name = get(MODEL_ALIASES, name, name)
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
 	model = MODELS[name]
@@ -210,13 +234,14 @@ function model_path(name::Symbol)
 end
 
 """
-	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser}
+	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser}
 
 The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
-`PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads), downloaded the first time.
+`PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
+manuscripts, a [`TrOCRRecogniser`](@ref)), downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 
