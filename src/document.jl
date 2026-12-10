@@ -447,6 +447,10 @@ function show_rules(specification)
 		for (channel, group, name) in sort!([(channel, group, name) for (group, names) in specification.class_mapping for (name, channel) in names])
 			println("Output map ", channel, ": ", group, ", ", name)
 		end
+	elseif specification.architecture == "Tesseract"
+		println("Input: each line scaled to ", specification.height, " pixels high, ", colours)
+		println("Output: ", specification.outputs, " labels at each step, ", length(specification.alphabet), " characters or marks and the blank, at output ",
+			specification.blank, "; a character Tesseract codes as several outputs, as a letter with a breathing and an accent, written by them in turn")
 	elseif specification.architecture == "PARSeq"
 		println("Input: each line scaled to ", specification.height, " pixels high and ", join(specification.widths, ", ", " or "),
 			" pixels wide, by its length, ", colours)
@@ -493,7 +497,16 @@ end
 	write_vgsl_summary(path, vgsl, specification; name = "")
 
 [`write_vgsl_summary`](@ref) of the VGSL specification `vgsl`, named `name` when it is the model's own, from its
-`specification`, and "VGSL Written" when it was written by hand.
+`specification`, and "VGSL Written" when it was written by hand. For a model of Tesseract, its layers are those
+Tesseract builds (`tesseract_layers`), with their weights as Tesseract counts them.
 """
-write_vgsl_summary(path::AbstractString, vgsl::AbstractString, specification; name::AbstractString = "") =
-	write_vgsl_summary(path, vgsl; name = vgsl == specification.vgsl ? name : "VGSL Written")
+function write_vgsl_summary(path::AbstractString, vgsl::AbstractString, specification; name::AbstractString = "")
+	written = vgsl == specification.vgsl ? name : "VGSL Written"
+	specification.architecture == "Tesseract" || return write_vgsl_summary(path, vgsl; name = written)
+	layers = tesseract_layer_summaries(tesseract_layers(vgsl))
+	input = parse.(Int, split(split(tesseract_vgsl(vgsl)[2:end - 1], ' ')[1], ','))
+	write(path, JSON.json(Dict("name" => written, "model_type" => "recognition", "vgsl" => tesseract_vgsl(vgsl), "architecture" => "Tesseract",
+		"input" => Dict("height" => input[2], "channels" => input[4]), "layers" => layers, "weights" => sum(layer -> layer["weights"], layers; init = 0),
+		"architecture_only" => true, "labels" => Dict{String, Any}[], "classes" => Dict{String, Any}[])))
+	path
+end

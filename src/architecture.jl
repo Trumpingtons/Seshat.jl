@@ -83,6 +83,7 @@ with its 25 kinds of region in the group `"regions"`. A folder of a TrOCR model,
 `"TrOCR"`, its `height` the side of the square it scales a line to, and as its `alphabet` the text of each of its tokens.
 """
 function model_specification(path::AbstractString)
+	endswith(lowercase(path), ".traineddata") && return tesseract_file_specification(path)
 	is_trocr_folder(path) && return trocr_specification(path)
 	isdir(path) && is_doclayout_folder(path) && return doclayout_specification(path)
 	basename(path) == "model.safetensors" && is_doclayout_folder(dirname(abspath(path))) && return doclayout_specification(dirname(abspath(path)))

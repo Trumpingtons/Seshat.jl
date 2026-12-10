@@ -230,6 +230,7 @@ function write_rules_summary(path::AbstractString, file::AbstractString; name::A
 	spec = model_specification(file)
 	segmentation = spec.task == "segmentation"
 	labels = segmentation ? Dict{String, Any}[] : spec.architecture == "PARSeq" ? parseq_label_summaries(spec.alphabet) :
+		spec.architecture == "Tesseract" ? tesseract_label_summaries(spec.labels) :
 		[label_summary(index - 1, text) for (index, text) in enumerate(["", spec.alphabet...])]
 	classes = [Dict{String, Any}("group" => group, "name" => class, "channel" => channel)
 		for group in ("aux", "baselines", "regions", "boxes") if haskey(spec.class_mapping, group)
@@ -248,6 +249,7 @@ function write_rules_summary(path::AbstractString, file::AbstractString; name::A
 			isempty(spec.widths) ? Dict("height" => spec.height, "channels" => spec.channels) :
 			Dict("height" => spec.height, "channels" => spec.channels, "widths" => spec.widths), "labels" => labels, "classes" => classes,
 		"normalization" => spec.normalisation === nothing ? nothing : string(spec.normalisation))
+	spec.architecture == "Tesseract" && (summary["blank"] = spec.blank)
 	if segmentation
 		summary["topline"] = spec.topline
 		summary["bounding_regions"] = spec.bounding_regions

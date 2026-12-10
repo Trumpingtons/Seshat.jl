@@ -1547,7 +1547,13 @@ the network after 30 steps are again Tesseract's, byte for byte; Tesseract 5.1 w
 hexadecimal, and Seshat writes them in hexadecimal. A model of Chinese or Korean, whose characters Tesseract codes by
 their parts, has none added.
 \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
-version, its network when the version gives it, whether it has a lexicon, and its characters.
+version, its network when the version gives it, whether it has a lexicon, and its characters. A model of Tesseract is
+described as the others are, by \fn{model\_specification}, \fn{write\_model\_summary}, \fn{model\_record} and
+\fn{check\_model}: \fn{tesseract\_vgsl} writes the VGSL specification of its network with its layers apart, Tesseract
+writing them joined, and \fn{tesseract\_layers} gives its layers as Tesseract builds them, with their weights as
+Tesseract counts them, 934,148 for Latin's model, as the header of its network says. Each output of the network stands
+for a character, or for a mark that comes only after another in Tesseract's codes, as the breathings and accents of
+Greek capitals in the model of Ancient Greek; the blank is its last output, where Kraken's models keep it first.
 
 PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
 a Vision Transformer encodes the line image, scaled to a fixed size, and a decoder writes its characters one after the

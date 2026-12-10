@@ -61,7 +61,7 @@ export RTMDetSegmenter, load_rtmdet
 export TrOCRRecogniser, load_trocr
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
-export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification
+export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 # the gradient of fine_tune and ctc_gradient (`backend`), from ADTypes: Seshat's own backward pass or an
@@ -118,6 +118,7 @@ include("tesseract_beam.jl")
 include("tesseract_dict.jl")
 include("lexicon.jl")
 include("tesseract.jl")
+include("tesseract_summary.jl")
 include("tesseract_training.jl")
 include("ppocr.jl")
 include("guided.jl")

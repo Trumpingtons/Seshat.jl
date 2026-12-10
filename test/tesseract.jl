@@ -20,6 +20,30 @@
 	@test unique(p.decoding for p in recognise(model, image, lines; lexicon = nothing)) == ["Tesseract's beam search, without a lexicon"]
 end
 
+# A model of Tesseract described as the Transcription panel describes a model (Steps 4.1 to 4.6): its VGSL specification
+# with its layers apart, the weights of its layers as Tesseract counts them against the count Tesseract wrote in the header
+# of its network (934,148 for lat, 419,700 for grc), its weight matrices against the shapes its specification implies,
+# and the outputs of the Ancient Greek model (grc, 5.2 MB) that come only after a capital in its codes: the combining
+# perispomeni (U+0342), psili (U+0313) and acute accent (U+0301)
+@testset "Tesseract: its Latin and Ancient Greek models described as the Transcription panel describes a model" begin
+	@test tesseract_vgsl("[1,36,0,1Ct3,3,16Mp3,3Lfys64Lfx96Lrx96Lfx384O1c1]"; outputs = 100) ==
+		"[1,36,0,1 Ct3,3,16 Mp3,3 Lfys64 Lfx96 Lrx96 Lfx384 O1c100]"
+	described = Any[]
+	for language in ("lat", "grc")
+		file = tesseract_path(language)
+		model = load_model(file)
+		m = only(model.models)
+		specification = model_specification(file)
+		checks = check_model(model; text = language == "lat" ? "Philosophiae naturalis" : "ΠΤΟΛΕΜΑΙΟΥ ἀθανάτου", source = file)
+		push!(described, (specification.architecture, specification.height, specification.outputs, specification.blank,
+			sum(layer -> layer["weights"], tesseract_layers(Seshat.model_vgsl(model)); init = 0) == m.network.header.weights,
+			sum(t -> t.count, weight_tensors(model)) == m.network.header.weights,
+			checks.architecture_matches, checks.alphabet_matches, isempty(checks.coverage.lacking)))
+	end
+	@test described == [("Tesseract", 36, 100, 99, true, true, true, true, true), ("Tesseract", 48, 212, 211, true, true, true, true, true)]
+	@test Seshat.tesseract_labels(only(load_model(tesseract_path("grc")).models))[[23, 54, 55]] == ["͂", "̓", "́"]
+end
+
 # Each line read as Tesseract 5 reads it (Tesseract_jll, its line read alone, page segmentation mode 13): the same
 # words, and each character's confidence within 0.001, with the model's lexicon, without one, and with words of the
 # user's added to it (Tesseract's user_words_file)
