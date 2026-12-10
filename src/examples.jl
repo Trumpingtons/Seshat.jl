@@ -1,9 +1,9 @@
-# The example documents Seshat downloads by name: page images with their ground truth, from a collection of transcribed
+# The example documents Seshat downloads by name: page images with their authoritative transcription, from a collection of transcribed
 # pages at a fixed commit, so that what is downloaded never changes.
 
 """
 An example document: the address of the folder its files are downloaded from, the names of its pages (each page an
-image `.jpg` and its ground truth `.xml`, in ALTO, under the same name), and where it comes from.
+image `.jpg` and its authoritative transcription `.xml`, in ALTO, under the same name), and where it comes from.
 """
 struct ExampleDocument
 	url::String
@@ -21,7 +21,7 @@ const EXAMPLES = Dict(
 """
 	example_document(name::Symbol, folder::AbstractString) -> String
 
-Downloads the example document `name` into `folder`: its page images, and in `folder/ground_truth` its ground truth, an
+Downloads the example document `name` into `folder`: its page images, and in `folder/ground_truth` its authoritative transcription, an
 ALTO file for each page, each file only when it is missing. Returns `folder`. The one example is `:leipzig_ms758`, folios
 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, a 14th-century Latin manuscript, from CREMMA Medieval LAT
 (CC BY 4.0).

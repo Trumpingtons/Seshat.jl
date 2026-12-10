@@ -77,7 +77,7 @@ from left to right). The characters the document is expected to hold, those of `
 are counted and shown, and written to `alphabet.json`; `description` (source, licence, language...) is written with
 the pages and the direction to `document.toml`.
 
-With a `name`, an example document is downloaded into `folder` the first time, with its ground truth as its benchmark:
+With a `name`, an example document is downloaded into `folder` the first time, with its authoritative transcription as its benchmark:
 `:leipzig_ms758`, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758.
 
 ```julia
@@ -536,7 +536,7 @@ end
 Fine-tuning in one call, as the Fine-Tune a Recognition Model panel runs it: the recognition model `model` (a published model by its
 name, or a model file) trained further on the transcribed lines of `source`, a folder of ALTO or PAGE files (or one
 such file), or of the example document `name` (`:leipzig_ms758`, downloaded into `folder` the first time with its
-ground truth), then tested against the model it started from.
+authoritative transcription), then tested against the model it started from.
 
 - Step 1: the base model, read.
 - Step 2: the transcribed lines of the pages, drawn at random by [`draw_lines`](@ref) with `seed` (or `rng`) into a
@@ -788,7 +788,7 @@ end
 Fine-tuning a layout model in one call, as the Fine-Tune a Line Detection Model panel runs it: the layout model `model` (a
 published model by its name, as `:default_segmentation`, BLLA, or a model file) trained further on the lines and
 regions of the pages of `source`, a folder of ALTO or PAGE files with their images, or of the example document `name`
-(`:leipzig_ms758`, downloaded into `folder` the first time with its ground truth), then tested against the model it
+(`:leipzig_ms758`, downloaded into `folder` the first time with its authoritative transcription), then tested against the model it
 started from.
 
 - Step 1: the base model, read, with its classes.

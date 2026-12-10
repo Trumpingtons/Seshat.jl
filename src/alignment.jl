@@ -1,4 +1,4 @@
-# Ground truth from a transcription without line breaks: the transcription of a page (an edition's text, a keyboarded
+# An authoritative transcription from a text without line breaks: the transcription of a page (an edition's text, a keyboarded
 # text such as EEBO-TCP's) cut into the page's lines by aligning it with a model's readings of them, and the texts of
 # the lines written into the page's ALTO or PAGE file, for fine_tune.
 
@@ -10,7 +10,7 @@ A line of a page with its part of a transcription, as [`align_text`](@ref) finds
 - `id`: the line's id.
 - `reading`: the model's reading of the line.
 - `text`: the part of the transcription aligned with the line, `""` when none is.
-- `ground_truth`: the line's text as ground truth: `text` with the characters of `restore` put back where the model
+- `ground_truth`: the line's text as an authoritative transcription: `text` with the characters of `restore` put back where the model
   reads them, or `""` when the line is left out.
 - `status`: `:kept`, or why the line is left out: `:empty` (the model reads nothing), `:absent` (the transcription does
   not have the line, as a running head or a catchword), `:excluded` (its text matches `exclude`), `:inside_word` (the
@@ -219,10 +219,10 @@ word is taken.
 
 `equivalents` pairs a character the model writes with the transcription's form of it, for the alignment only: by
 default [`PRINT_EQUIVALENTS`](@ref), as most transcriptions of early printed books write s for ſ and ae for æ. The
-characters of `restore` (`"æÆ"`, say) are put back in a line's ground truth where the model reads them and the
+characters of `restore` (`"æÆ"`, say) are put back in a line's authoritative transcription where the model reads them and the
 transcription writes their equivalent.
 
-A line is left out of the ground truth (its `ground_truth` is `""`, which `fine_tune` skips) when the model reads
+A line is left out of the authoritative transcription (its `ground_truth` is `""`, which `fine_tune` skips) when the model reads
 nothing in it, when the transcription does not have it (a running head, a catchword, a signature, a letter of a
 diagram), when its text matches the regular expression `exclude` (marks of the transcription the page does not print),
 when it starts or ends inside a word of the transcription, or when its text differs from its reading by more than
@@ -283,7 +283,7 @@ align_text(model::AbstractRecogniser, page::Page, transcription::AbstractString;
 	write_texts(source, destination, texts; image = nothing) -> destination
 
 Write the ALTO or PAGE file `source` to `destination` with the text of each line whose id `texts` has: a dictionary
-from line ids to texts, or the lines [`align_text`](@ref) returns, whose ground truth is written. Everything else of
+from line ids to texts, or the lines [`align_text`](@ref) returns, whose authoritative transcription is written. Everything else of
 the file is kept. A line of an ALTO file gets one `String` with the text as its `CONTENT`, a line of a PAGE file its
 own `TextEquiv`. With `image`, the file names that image instead, as a path relative to `destination`'s folder or
 absolute: [`read_page`](@ref) looks for it there.

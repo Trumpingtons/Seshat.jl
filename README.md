@@ -10,8 +10,8 @@ Reading historical manuscripts and printed books in Julia, without Python:
 - **Recognition:** it reads each line's text with a published model: CATMuS Medieval and TRIDIS v2 for manuscripts, CATMuS-Print
   for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite and NDLkotenOCR-Lite
   for Japanese, or Tesseract.
-- **Ground truth:** it cuts an unbroken transcription into a page's lines.
-- **Evaluation:** it measures the text read against a ground truth by character and word error rates.
+- **Authoritative transcription:** it cuts an unbroken transcription into a page's lines.
+- **Evaluation:** it measures the text read against an authoritative transcription by character and word error rates.
 - **Fine-tuning:** it trains a recognition or layout model further on transcribed pages.
 
 It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text the models give when Kraken runs them.

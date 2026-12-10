@@ -620,7 +620,7 @@ end
 			@test [[(l.id, l.baseline, l.boundary) for l in read_page(file).lines] for file in (alto, pagexml)] == [lines, lines]
 		end
 	end
-	@testset "the pages read matched to a ground truth, a page with lines not transcribed left out" begin
+	@testset "the pages read matched to an authoritative transcription, a page with lines not transcribed left out" begin
 		mktempdir() do folder
 			# a .txt file with a blank line, and the ALTO file of the test page with its first line's words emptied
 			write(joinpath(folder, "f1.txt"), "a b\n\nc\n")

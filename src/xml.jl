@@ -164,7 +164,7 @@ end
 The page of the ALTO or PAGE file at `path`: its image and its text lines, each with its baseline, boundary polygon and
 transcription, read as Kraken reads them for a baseline model. A line without a baseline is left out. The image path is
 the one the file gives, relative to the file's folder, or the file of the same name next to it when that path does not
-exist, or in the folder above it, as when ground truth is kept in a folder of its own beside the images.
+exist, or in the folder above it, as when an authoritative transcription is kept in a folder of its own beside the images.
 """
 function read_page(path::AbstractString)
 	root = EzXML.root(EzXML.readxml(path))

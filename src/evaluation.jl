@@ -1,4 +1,4 @@
-# The text read on a page measured against a ground truth: the character and word error rates, and the two texts side
+# The text read on a page measured against an authoritative transcription: the character and word error rates, and the two texts side
 # by side with what differs marked, for Pollis's Transcription panel.
 
 """The lines `lines` as one text in Unicode's normalisation form `form`, each line's runs of whitespace made one space."""
@@ -10,13 +10,13 @@ end
 """
 	error_rates(read, truth; form = :NFD) -> NamedTuple
 
-The character error rate and word error rate of the text `read` against the ground truth `truth`, each a text or a
-vector of lines: the characters (or words) to insert, delete or replace to turn the text read into the ground truth,
-their edit or Levenshtein distance, divided by the number of characters (or words) of the ground truth. Both texts are
+The character error rate and word error rate of the text `read` against the authoritative transcription `truth`, each a text or a
+vector of lines: the characters (or words) to insert, delete or replace to turn the text read into the authoritative transcription,
+their edit or Levenshtein distance, divided by the number of characters (or words) of the authoritative transcription. Both texts are
 put in Unicode's normalisation form `form` (`:NFD`, as CATMuS Medieval writes, or `:NFC`), their runs of whitespace
 made one space and their lines joined by a space, so that a line break counts as a space: the rates do not depend on
-where the lines were cut. Gives `cer`, `wer`, the `characters` and `words` of the ground truth, and the
-`character_errors` and `word_errors`; a rate is `nothing` when the ground truth is empty.
+where the lines were cut. Gives `cer`, `wer`, the `characters` and `words` of the authoritative transcription, and the
+`character_errors` and `word_errors`; a rate is `nothing` when the authoritative transcription is empty.
 """
 function error_rates(read, truth; form::Symbol = :NFD)
 	a = replace(page_text(read isa AbstractString ? [read] : read, form), '\n' => ' ')
@@ -112,13 +112,13 @@ page_stem(name::AbstractString) = splitext(basename(name))[1]
 """
 	compare_pages(pages, predictions, truth) -> (compared, left_out)
 
-The pages read, `pages` with the `predictions` of their lines, matched by the names of their images to the ground truth
+The pages read, `pages` with the `predictions` of their lines, matched by the names of their images to the authoritative transcription
 `truth`, the lines of each page by the name of its image without its extension (as `transcribed_pages` gives them).
-`compared` has, for `write_comparison` and `error_rates`, a `(name, read, truth)` for each page with a ground truth: the
+`compared` has, for `write_comparison` and `error_rates`, a `(name, read, truth)` for each page with an authoritative transcription: the
 name of its image and the lines read and transcribed. `left_out` has a `(name, transcribed, lines)` for each page whose
-ground truth leaves some of its lines empty, with the number of lines transcribed and of all its lines: compared with
-all that was read on it, every line not transcribed would count as an error, so the page is left out. A page without a
-ground truth is in neither.
+authoritative transcription leaves some of its lines empty, with the number of lines transcribed and of all its lines: compared with
+all that was read on it, every line not transcribed would count as an error, so the page is left out. A page without an
+authoritative transcription is in neither.
 """
 function compare_pages(pages, predictions, truth::AbstractDict)
 	compared = Tuple{String, Vector{String}, Vector{String}}[]
@@ -140,18 +140,18 @@ end
 """
 	write_comparison(path, pages; form = :NFD, left_out = [])
 
-Writes to the JSON file at `path` the text read on each page beside its ground truth, for Pollis's Transcription panel:
+Writes to the JSON file at `path` the text read on each page beside its authoritative transcription, for Pollis's Transcription panel:
 `pages`, a vector of `(name, read, truth)`, the page's name and its two texts, each a vector of lines. For each page,
-its `name`, `cer`, `wer`, the `characters` and `words` of its ground truth and the `character_errors` and
-`word_errors` of the text read (the edits that make it the ground truth), and the `read` and `truth` texts cut into
+its `name`, `cer`, `wer`, the `characters` and `words` of its authoritative transcription and the `character_errors` and
+`word_errors` of the text read (the edits that make it the authoritative transcription), and the `read` and `truth` texts cut into
 runs, each with its `text` and whether it is the `same` in the other text, aligned character by character at the least
 number of edits (a line break and a space being the same); and the same rates and counts of all the pages together. The texts are put in Unicode's normalisation form `form`.
 `left_out`, the pages `compare_pages` leaves out, each a `(name, transcribed, lines)`, is written with them, so that
 the panel says which pages were not compared and why.
 """
 function write_comparison(path::AbstractString, pages; form::Symbol = :NFD, left_out = Tuple{String, Int, Int}[])
-	isempty(pages) && throw(ArgumentError(isempty(left_out) ? "No page of the ground truth has the name of a page read." :
-		"No page read has a ground truth with all its lines transcribed."))
+	isempty(pages) && throw(ArgumentError(isempty(left_out) ? "No page of the authoritative transcription has the name of a page read." :
+		"No page read has an authoritative transcription with all its lines transcribed."))
 	entries = Dict{String, Any}[]
 	all_read, all_truth = String[], String[]
 	for (name, read, truth) in pages
@@ -174,11 +174,11 @@ end
 """
 	confusions(read, truth; form = :NFD) -> Vector{NamedTuple}
 
-The mistakes of the text `read` against the ground truth `truth`, each a text or a vector of lines, put as
+The mistakes of the text `read` against the authoritative transcription `truth`, each a text or a vector of lines, put as
 [`error_rates`](@ref) puts them (Unicode's normalisation form `form`, runs of whitespace one space, lines joined by a
-space) and aligned character by character at the least number of edits: every pair of a character of the ground truth
+space) and aligned character by character at the least number of edits: every pair of a character of the authoritative transcription
 (`truth`) and what was read in its place (`read`), with how many times it occurs (`count`), the most frequent first.
-A character read where the ground truth has none has `truth` empty, and a character of the ground truth read as
+A character read where the authoritative transcription has none has `truth` empty, and a character of the authoritative transcription read as
 nothing has `read` empty. Characters read rightly are left out.
 
 ```julia
@@ -220,7 +220,7 @@ end
 """
 	show_confusions([io], confusions; top = 20)
 
-Print the `top` most frequent mistakes of [`confusions`](@ref), one to a line: the character of the ground truth, what
+Print the `top` most frequent mistakes of [`confusions`](@ref), one to a line: the character of the authoritative transcription, what
 was read in its place, each with its Unicode code, and how many times. A missing character is shown as `(none)`, a
 space as `(space)`, a combining mark on a dotted circle.
 """
@@ -230,9 +230,9 @@ function show_confusions(io::IO, confusions; top::Integer = 20)
 	code(text) = join(["U+" * uppercase(string(UInt32(c); base = 16, pad = 4)) for c in text], " ")
 	total = sum(c -> c.count, confusions; init = 0)
 	println(io, total, " characters read wrongly, ", length(confusions), " kinds of mistake; the ", min(top, length(confusions)), " most frequent:")
-	println(io, rpad("Ground truth", 22), rpad("Read as", 22), lpad("Times", 7))
+	println(io, rpad("Authoritative transcription", 30), rpad("Read as", 22), lpad("Times", 7))
 	for c in first(confusions, top)
-		println(io, rpad(string(shown(c.truth), " ", code(c.truth)), 22), rpad(string(shown(c.read), " ", code(c.read)), 22), lpad(c.count, 7))
+		println(io, rpad(string(shown(c.truth), " ", code(c.truth)), 30), rpad(string(shown(c.read), " ", code(c.read)), 22), lpad(c.count, 7))
 	end
 end
 show_confusions(confusions; top::Integer = 20) = show_confusions(stdout, confusions; top)
@@ -254,17 +254,17 @@ end
 	line_scores(found, truth; threshold = 0.5) -> NamedTuple
 
 The lines found on each page, `found` (the `Segmentation`s of [`segment`](@ref), or the `Page`s of
-[`read_page`](@ref)), measured against the lines of its ground truth, `truth` (`Page`s read from ALTO or PAGE files),
+[`read_page`](@ref)), measured against the lines of its authoritative transcription, `truth` (`Page`s read from ALTO or PAGE files),
 the pages matched by the names of their images. Lines are compared by their outlines: a line found and a line of the
-ground truth match when the area they share is at least `threshold` of the area of the two together (their
-intersection over union), each line matched once, the best pairs first. A line of the ground truth left unmatched is
+authoritative transcription match when the area they share is at least `threshold` of the area of the two together (their
+intersection over union), each line matched once, the best pairs first. A line of the authoritative transcription left unmatched is
 `missed`, and `split` when two or more lines found each cover at least a fifth of it; a line found left unmatched is
-`extra`, and `merged` when it covers at least half of each of two or more lines of the ground truth.
+`extra`, and `merged` when it covers at least half of each of two or more lines of the authoritative transcription.
 
-Gives `pages`, for each page compared its `name`, the lines of the ground truth (`truth`) and found (`found`),
+Gives `pages`, for each page compared its `name`, the lines of the authoritative transcription (`truth`) and found (`found`),
 `matched`, `missed`, `extra`, `split`, `merged`, `precision` (matched / found), `recall` (matched / truth), `f1` and
 the mean intersection over union of the lines matched (`iou`); `total`, the same over all the pages; and `left_out`, the
-names of the pages of the ground truth without outlines or without a page found.
+names of the pages of the authoritative transcription without outlines or without a page found.
 """
 function line_scores(found, truth; threshold::Real = 0.5)
 	found_by_name = Dict(page_stem(page.image) => page for page in found)
@@ -331,7 +331,7 @@ intersection over union of the lines matched; then the pages left out.
 """
 function show_line_scores(io::IO, scores)
 	if isempty(scores.pages) && isempty(scores.left_out)
-		println(io, "No page compared: the ground truth needs ALTO or PAGE files, which give the lines.")
+		println(io, "No page compared: the authoritative transcription needs ALTO or PAGE files, which give the lines.")
 		return
 	end
 	percent(x) = x === nothing ? "-" : string(round(100x; digits = 1), "%")
@@ -341,19 +341,19 @@ function show_line_scores(io::IO, scores)
 		println(io, rpad(s.name, 26), lpad(s.truth, 7), lpad(s.found, 7), lpad(s.matched, 9), lpad(s.missed, 8), lpad(s.extra, 7),
 			lpad(s.split, 7), lpad(s.merged, 8), lpad(percent(s.precision), 11), lpad(percent(s.recall), 9), lpad(percent(s.f1), 8), lpad(percent(s.iou), 8))
 	end
-	isempty(scores.left_out) || println(io, "Left out (no outlines in the ground truth, or no lines found): ", join(scores.left_out, ", "))
+	isempty(scores.left_out) || println(io, "Left out (no outlines in the authoritative transcription, or no lines found): ", join(scores.left_out, ", "))
 end
 show_line_scores(scores) = show_line_scores(stdout, scores)
 
 """
 	show_left_out(left_out)
 
-Prints the pages [`compare_pages`](@ref) left out, each with the number of its lines transcribed in the ground truth and
+Prints the pages [`compare_pages`](@ref) left out, each with the number of its lines transcribed in the authoritative transcription and
 of all its lines.
 """
 function show_left_out(left_out)
 	for (name, transcribed, lines) in left_out
-		println("Left out: ", name, ", only ", transcribed, " of its ", lines, " lines transcribed in the ground truth")
+		println("Left out: ", name, ", only ", transcribed, " of its ", lines, " lines transcribed in the authoritative transcription")
 	end
 end
 
@@ -361,7 +361,7 @@ end
 	show_error_rates(compared)
 
 Prints the character and word error rates of each page of `compared`, the `(name, read, truth)` of
-[`compare_pages`](@ref), with the characters and words of its ground truth, and of all the pages together.
+[`compare_pages`](@ref), with the characters and words of its authoritative transcription, and of all the pages together.
 """
 function show_error_rates(compared)
 	percent(rate) = rate === nothing ? "-" : string(round(100rate; digits = 1), "%")

@@ -21,7 +21,7 @@ end
 	model_readings(model, pages; segmenter = nothing, kwargs...) -> Dict{String, Vector{String}}
 
 The text `model` reads on each line of each of `pages`, under the name of its page: on the lines of each page as it
-gives them (those of a ground truth, say), or, with `segmenter`, on the lines `segmenter` finds on its image (as
+gives them (those of an authoritative transcription, say), or, with `segmenter`, on the lines `segmenter` finds on its image (as
 `load_segmenter(:default_segmentation)`, or `TesseractSegmenter()`, Tesseract's layout analysis). `recognise` without the colours of the ink, with `kwargs`
 (`base_direction`...). Prints, for each page, the number of its lines transcribed and the time it took.
 """
@@ -46,7 +46,7 @@ end
 	compared_readings(compared) -> (read, truth)
 
 The pages of `compared`, the `(name, read, truth)` of [`compare_pages`](@ref), as two readings, the lines of each page
-under its name (`page_stem`): those read and those of the ground truth.
+under its name (`page_stem`): those read and those of the authoritative transcription.
 """
 function compared_readings(compared)
 	read = Dict{String, Vector{String}}(page_stem(name) => lines for (name, lines, _) in compared)
@@ -57,7 +57,7 @@ end
 """
 	ground_truth_pages(files; stems = nothing) -> Vector{Page}
 
-The pages of the ALTO or PAGE files `files` of a ground truth that can be read again: those whose image is there and
+The pages of the ALTO or PAGE files `files` of an authoritative transcription that can be read again: those whose image is there and
 that have lines, and, with `stems`, only those whose names (`page_stem`) are in it.
 """
 function ground_truth_pages(files; stems = nothing)
@@ -103,10 +103,10 @@ by_line(readings::AbstractDict) = Dict((stem, line) => text for (stem, texts) in
 	system_rates(readings, truth) -> Vector
 
 The character and word error rates of each reading of `readings`, a vector of `name => reading`, each reading the lines
-of each page under its name (as [`page_readings`](@ref) gives them), against the ground truth `truth`, the lines of each
+of each page under its name (as [`page_readings`](@ref) gives them), against the authoritative transcription `truth`, the lines of each
 page under its name: over the pages it shares with `truth`, their lines joined in the order of the keys of `truth`. A
 reading with no page of `truth` is left out. Each row is `(name, count, cer, wer)`, `count` the number of pages, and a
-rate `nothing` when the ground truth has no characters or no words.
+rate `nothing` when the authoritative transcription has no characters or no words.
 
 	system_rates(readings, lines, truth) -> Vector
 
@@ -276,7 +276,7 @@ end
 
 A recognition model, run by Kraken 7.2 (Kiessling, 2019) in Python, `model` as for [`kraken_pages`](@ref), CATMuS
 Medieval 1.6.2 by default, reads the lines of the ALTO or PAGE files
-`files`, a ground truth, say, rather than lines a segmentation model finds: each file is copied into `folder` with the full path of its page image,
+`files`, an authoritative transcription, say, rather than lines a segmentation model finds: each file is copied into `folder` with the full path of its page image,
 by which Kraken finds the image, and Kraken writes beside it an ALTO or PAGE file (`format`) named as
 `f228v.kraken-benchmark.alto.xml`. Gives the text read on each line of each page, in the order of the lines of its file,
 under the name of its page; a line Kraken gives nothing for is `""`. Only pages whose image is there and that have lines
@@ -313,7 +313,7 @@ end
 """
 	compare_systems(path, systems, truth; line_systems = [], vision_systems = [], lines = [], line_truth = Dict())
 
-Prints the error rates of each reading of `systems` against the ground truth `truth` over the pages it shares with it
+Prints the error rates of each reading of `systems` against the authoritative transcription `truth` over the pages it shares with it
 ([`system_rates`](@ref), [`show_rates`](@ref)); and, when vision-language models have read the line images `lines` (as
 `write_line_images` gives them), those of every reading line by line, of `line_systems` and `vision_systems`, over those
 lines against `line_truth`. Writes them all to the JSON file at `path` ([`write_systems`](@ref)), and gives the rows,

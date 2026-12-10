@@ -1,4 +1,4 @@
-# The lines of a document read by vision-language models: a sample of the lines of its ground truth cut out of their
+# The lines of a document read by vision-language models: a sample of the lines of its authoritative transcription cut out of their
 # pages as images, in a folder with the instructions every model receives; read there by a model run on this computer
 # behind an OpenAI-compatible API, or by a coding agent, which writes its readings in the same form.
 
@@ -68,7 +68,7 @@ function write_line_images(folder::AbstractString, pages::AbstractVector{Page}; 
 	isempty(strip(instructions)) && throw(ArgumentError("Give the instructions every model receives."))
 	if isempty(pages)
 		rm(joinpath(folder, "lines.json"); force = true)
-		println("Left out: no page of the ground truth gives its lines, which need ALTO or PAGE files.")
+		println("Left out: no page of the authoritative transcription gives its lines, which need ALTO or PAGE files.")
 		return NamedTuple{(:file, :page, :line), Tuple{String, String, Int}}[]
 	end
 	candidates = [(p, l) for (p, page) in enumerate(pages) for (l, line) in enumerate(page.lines)
@@ -178,7 +178,7 @@ none, as a vision-language model then has nothing to read.
 function line_image_count(folder::AbstractString)
 	path = joinpath(folder, "lines.json")
 	count = isfile(path) ? length(JSON.parsefile(path)["lines"]) : 0
-	count == 0 && error("There are no line images in ", folder, ": write_line_images writes them from a ground truth in ALTO or PAGE files.")
+	count == 0 && error("There are no line images in ", folder, ": write_line_images writes them from an authoritative transcription in ALTO or PAGE files.")
 	count
 end
 
