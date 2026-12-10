@@ -7,7 +7,7 @@
 # TrOCR reads a line as a whole: a Vision Transformer encodes the line image, scaled to a square, and a Transformer
 # decoder writes its text token after token, each from the image and the tokens before it, by a beam search over the
 # most probable texts (Li et al., 2023). Its tokens are pieces of words of a byte-level BPE vocabulary, as RoBERTa's.
-# TRIDIS v2, a TrOCR model of medieval manuscripts (Torres Aguilar, 2025), is read as its README loads it into
+# TRIDIS v2, a TrOCR model of medieval manuscripts (Torres Aguilar, 2024), is read as its README loads it into
 # transformers: Microsoft's trocr-large-handwritten with an output layer of TRIDIS's 8000 tokens.
 
 """

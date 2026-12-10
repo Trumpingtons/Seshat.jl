@@ -33,5 +33,5 @@ end
 		length(checks.architecture), checks.outputs, checks.coverage.lacking, Seshat.trocr_weights(model),
 		[record[k] for k in ("label", "architecture", "languages", "references")]) ==
 		("recognition", "TrOCR", 384, 8000, ["<s>", "<pad>", "</s>"], true, 636, 8000, Pair{Char, Int}[], 522097472,
-			["tridis-v2", "TrOCR", "Latin, French, Spanish, German", "Tor2025a; LLCCL...2023a"])
+			["tridis-v2", "TrOCR", "Latin, Old French, Middle High German, Spanish", "Tor2024a; Tor2025a; LLCCL...2023a"])
 end

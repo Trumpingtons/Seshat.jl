@@ -145,17 +145,17 @@ const MODELS = Dict(
 		"48755e11ce7ce77d0a9438cc85d1f2350ec3d37d2fbacff82f38e0150d747f29",
 		"pp-doclayoutv4-preprocessor", "", "", String[], "pp-doclayoutv4"),
 	# TRIDIS v2 (huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts, Sergio Torres Aguilar, MIT), at the
-	# commit a9893de: a TrOCR model of medieval manuscripts (Torres Aguilar, 2025), fine-tuned from Microsoft's
+	# commit a9893de: a TrOCR model of medieval manuscripts (Torres Aguilar, 2024), fine-tuned from Microsoft's
 	# trocr-large-handwritten (Li et al., 2023), its weights, its configuration and its tokenizer in one folder;
-	# load_model(:tridis_v2) loads them together (trocr.jl); its languages are those of its model card, its training
-	# data the corpora its README lists
+	# load_model(:tridis_v2) loads them together (trocr.jl); its languages are those of its corpora, as Torres Aguilar
+	# (2025) names them, Spanish as its model card says, which does not say which languages of Spain, its training data the corpora its README lists
 	:tridis_v2_weights => PublishedModel(
 		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/model.safetensors",
 		"model.safetensors",
 		"196c0a4bc191f97255ae6e167aff40d9597d20588fa41f6dbc2ef224687013f1",
-		"tridis-v2", "Latin, French, Spanish, German",
+		"tridis-v2", "Latin, Old French, Middle High German, Spanish",
 		"Alcar-HOME, e-NDP, Himanis, Königsfelden Abbey, CODEA and Monumenta Luxemburgensia, and 400,000 synthetic lines",
-		["Tor2025a", "LLCCL...2023a"], "tridis-v2"),
+		["Tor2024a", "Tor2025a", "LLCCL...2023a"], "tridis-v2"),
 	:tridis_v2_config => PublishedModel(
 		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/config.json",
 		"config.json",

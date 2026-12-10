@@ -1456,6 +1456,19 @@ On NDLkotenOCR-Lite's four example pages, Seshat keeps the same 200 boxes as ONN
 and finds the same 57 lines as NDLkotenOCR-Lite's own code, in the same order, with the same text, all 1,049 of their
 characters.
 
+\textbf{Medieval manuscripts with TrOCR: TRIDIS v2.} TrOCR (\nmcite{li2023}{Li et al., 2023}) also reads a line as a
+whole: a Vision Transformer encodes the line image, scaled to a square, and a Transformer decoder writes its text a token
+at a time, each token a piece of a word. \fn{load\_model(:tridis\_v2)} gives the \fn{TrOCRRecogniser} of TRIDIS v2
+(\nmcite{torresaguilar2024}{Torres Aguilar, 2024}), a TrOCR model of medieval documentary manuscripts in Latin, Old
+French, Middle High German and Spanish, downloaded the first time from Hugging Face (2.3 GB); \fn{load\_trocr}
+loads other TrOCR models saved by Hugging Face's Transformers library. It writes the abbreviations out, as the
+transcriptions it was trained on do (\emph{dñi} as \emph{domini}), so its text is not a diplomatic transcription.
+Seshat reads the weights from the safetensors file and computes the network and the beam search of Transformers 5.8.1
+itself (three texts kept, no three tokens repeated, a length penalty of 2), each line cut as its box and scaled to 384
+pixels a side by Pillow's bilinear filter. On four lines of folio 228r of Leipzig, Universitätsbibliothek, Ms 758,
+Seshat writes the same tokens as Transformers, its decoder's outputs within 0.00006, in 6 to 10 s a line on an Apple
+M4. Like PARSeq, it does not say where on a line it read a character, and it cannot be fine-tuned.
+
 \textbf{What Seshat reads of ONNX.} An ONNX file holds a network as a graph: its nodes, each an operator of ONNX
 applied to tensors, as \texttt{MatMul}, a product of matrices; its weights; and its constants. ONNX Runtime runs such a
 graph node by node, and can run any graph whose operators it has. Seshat has no part of ONNX Runtime: it reads the
@@ -2161,6 +2174,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
 \nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
+\nmref{li2023}{Li, M., Lv, T., Chen, J., Cui, L., Lu, Y., Florencio, D., Zhang, C., Li, Z. and Wei, F. (2023). TrOCR: Transformer-based optical character recognition with pre-trained models. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 37(11), 13094--13102. \href{https://doi.org/10.1609/aaai.v37i11.26538}{\color{pblue}doi:10.1609/aaai.v37i11.26538}}
 \nmref{liao2020}{Liao, M., Wan, Z., Yao, C., Chen, K. and Bai, X. (2020). Real-time scene text detection with differentiable binarization. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11474--11481. \nmdoi{10.1609/aaai.v34i07.6812}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
 \nmref{lyu2022}{Lyu, C., Zhang, W., Huang, H., Zhou, Y., Wang, Y., Liu, Y., Zhang, S. and Chen, K. (2022). RTMDet: an empirical study of designing real-time object detectors. arXiv:2212.07784. \href{https://doi.org/10.48550/arXiv.2212.07784}{\color{pblue}doi:10.48550/arXiv.2212.07784}}
@@ -2171,6 +2185,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
+\nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}
 \nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}
 \nmref{zhao2024}{Zhao, Y., Lv, W., Xu, S., Wei, J., Wang, G., Dang, Q., Liu, Y. and Chen, J. (2024). DETRs beat YOLOs on real-time object detection. \emph{2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 16965--16974. \nmdoi{10.1109/CVPR52733.2024.01605}}
 \nmref{zhu2021}{Zhu, X., Su, W., Lu, L., Li, B., Wang, X. and Dai, J. (2021). Deformable DETR: deformable transformers for end-to-end object detection. \emph{International Conference on Learning Representations (ICLR 2021)}. arXiv:2010.04159. \href{https://doi.org/10.48550/arXiv.2010.04159}{\color{pblue}doi:10.48550/arXiv.2010.04159}}
