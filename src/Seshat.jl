@@ -34,6 +34,7 @@ import PrecompileTools
 using Printf: @sprintf
 import Random
 import Scratch
+import Serialization
 import SpecialFunctions
 import SHA
 import TOML
@@ -51,6 +52,7 @@ export write_line_images, line_instructions, vision_read, line_readings
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
 export compared_readings, ground_truth_pages, add_reading!, compare_systems, show_error_rates, show_left_out
 export pages_folder, document_path, layout_files, mirror_pages, write_description, transcription_format, segment_pages, write_lines
+export licence_name, writing_direction, transcription_kind
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
 export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_line_images, show_line_readings, line_image_count
 export PPOCRRecogniser, free_buffers!, KrakenMuon
@@ -67,6 +69,9 @@ using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
 # the workflow of Steps 1 to 5 of Pollis's Transcription panel, from a REPL
 export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
+# the steps of the Fine-Tune panels: the pages and the base model, a training in a process of its own, the test, the best model saved
+export layout_pages, load_base_segmenter, show_kinds, save_best_model, TrainingRun, start_training, show_training, stop_training,
+	line_pages, load_base_recogniser, compare_recognition_models
 
 include("interface.jl")
 include("protobuf.jl")
@@ -129,6 +134,7 @@ include("formulasplit.jl")
 include("doclayoutcrops.jl")
 include("layoutlines.jl")
 include("workflow.jl")
+include("finetuning_steps.jl")
 
 # Seshat's names as they were first spelt, with a z, kept so that code written for them still runs; fine_tune takes
 # normalization as well as normalisation

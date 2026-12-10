@@ -64,6 +64,81 @@ function write_description(path::AbstractString, description::AbstractDict)
 	path
 end
 
+"""The licences of a document or a transcription, by the short names `licence_name` takes."""
+const LICENCES = Dict("ccby" => "CC BY 4.0", "ccbysa" => "CC BY-SA 4.0", "ccbync" => "CC BY-NC 4.0",
+	"ccbyncsa" => "CC BY-NC-SA 4.0", "ccbynd" => "CC BY-ND 4.0", "ccbyncnd" => "CC BY-NC-ND 4.0", "cc0" => "CC0 1.0",
+	"pdm" => "Public Domain Mark", "copyright" => "In Copyright", "unknown" => "Not Known")
+
+"""
+	licence_name(choice; other = "") -> String
+
+The name of the licence `choice`, as the Transcription panel's Licence of the Images and Licence of the Transcription give it: `"ccby"` (CC BY 4.0),
+`"ccbysa"`, `"ccbync"`, `"ccbyncsa"`, `"ccbynd"`, `"ccbyncnd"` (the Creative Commons licences, 4.0), `"cc0"` (CC0 1.0),
+`"pdm"` (Public Domain Mark), `"copyright"` (In Copyright) or `"unknown"` (Not Known); `"other"` gives `other`, a
+licence written out.
+
+```julia
+licence_name("ccbync")                          # "CC BY-NC 4.0"
+licence_name("other"; other = "Etalab 2.0")     # "Etalab 2.0"
+```
+"""
+function licence_name(choice::AbstractString; other::AbstractString = "")
+	choice == "other" && return String(other)
+	haskey(LICENCES, choice) || throw(ArgumentError("The licence is one of $(join(sort(collect(keys(LICENCES))), ", ")) or other, not $(repr(choice))."))
+	LICENCES[choice]
+end
+
+"""The ways of writing `writing_direction` takes: the text direction of the lines, and that of the characters."""
+const WRITING_DIRECTIONS = Dict{String, Tuple{String, Union{Symbol, Nothing}}}("auto" => ("horizontal-lr", nothing),
+	"ltr" => ("horizontal-lr", :L), "rtl" => ("horizontal-rl", :R), "ttb" => ("vertical-rl", nothing),
+	"ttbl" => ("vertical-lr", nothing), "mirror" => ("horizontal-lr", :L))
+
+"""
+	writing_direction(choice) -> (text_direction, base_direction)
+
+Which way the writing of a document runs, as the Transcription panel's Text Directionality gives it: `text_direction`,
+the order of the lines on a page, which [`segment_pages`](@ref) takes, and `base_direction`, that of the characters of
+a line, which `recognise` takes (`nothing` for the direction of each line's first strong character):
+
+| `choice` | Writing | `text_direction` | `base_direction` |
+|---|---|---|---|
+| `"auto"` | Each line in the direction of its first strong character | `"horizontal-lr"` | `nothing` |
+| `"ltr"` | Left to right | `"horizontal-lr"` | `:L` |
+| `"rtl"` | Right to left | `"horizontal-rl"` | `:R` |
+| `"ttb"` | Columns from top to bottom, the first on the right | `"vertical-rl"` | `nothing` |
+| `"ttbl"` | Columns from top to bottom, the first on the left, as in Mongolian | `"vertical-lr"` | `nothing` |
+| `"mirror"` | Mirror writing, read from left to right once each page is turned over ([`mirror_pages`](@ref)) | `"horizontal-lr"` | `:L` |
+
+```julia
+text_direction, base_direction = writing_direction("rtl")
+```
+"""
+function writing_direction(choice::AbstractString)
+	haskey(WRITING_DIRECTIONS, choice) || throw(ArgumentError(
+		"The direction of writing is one of $(join(sort(collect(keys(WRITING_DIRECTIONS))), ", ")), not $(repr(choice))."))
+	text, base = WRITING_DIRECTIONS[choice]
+	(text_direction = text, base_direction = base)
+end
+
+"""The kinds of transcription of a benchmark `transcription_kind` takes, each with what it keeps of the text."""
+const TRANSCRIPTION_KINDS = Dict("graphematic" => "graphematic: the letters and signs as written, abbreviations not expanded",
+	"semidiplomatic" => "semi-diplomatic: abbreviations expanded, spelling kept",
+	"normalised" => "normalised: abbreviations expanded, spelling and punctuation modernised", "unknown" => "not known")
+
+"""
+	transcription_kind(choice) -> String
+
+The kind of transcription of a benchmark, as the Transcription panel's Kind of Transcription gives it, with what it
+keeps of the text: `"graphematic"` (the letters and signs as written, abbreviations not expanded), `"semidiplomatic"`
+(abbreviations expanded, spelling kept), `"normalised"` (abbreviations expanded, spelling and punctuation modernised)
+or `"unknown"`.
+"""
+function transcription_kind(choice::AbstractString)
+	haskey(TRANSCRIPTION_KINDS, choice) || throw(ArgumentError(
+		"The kind of transcription is one of $(join(sort(collect(keys(TRANSCRIPTION_KINDS))), ", ")), not $(repr(choice))."))
+	TRANSCRIPTION_KINDS[choice]
+end
+
 """
 	transcription_format(path) -> String
 

@@ -634,7 +634,7 @@ const TESS_MIN_TIME_PROB = 1e-8 # kMinTotalTimeProb_
 const TESS_MIN_FINAL_PROB = 1e-6 # kMinTotalFinalProb_
 const TESS_FLT_MAX = Float64(floatmax(Float32))
 
-tess_logf(x::Float32) = ccall(:logf, Float32, (Float32,), x)
+# tess_logf, C's logf, is defined in tesseract_beam.jl
 tess_expf(x::Float32) = ccall(:expf, Float32, (Float32,), x)
 
 """CTC::NormalizeProbs: each step's probabilities divided by their sum, none below 1e-12, in place."""

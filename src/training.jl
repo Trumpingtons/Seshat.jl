@@ -132,7 +132,8 @@ transcribed_lines(pages::AbstractVector{<:AbstractString}) = [(String(page), num
 	for (number, line) in enumerate(read_page(page).lines) if !isempty(strip(line.text)) && line.boundary !== nothing]
 
 """
-	draw_lines(pages; validation = 0.1, held_out = 0.1, rng = Random.Xoshiro(1)) -> (training, validation, held_out)
+	draw_lines(pages; validation = 0.1, held_out = 0.1, seed = 1, rng = Random.Xoshiro(seed), output = nothing)
+		-> (training, validation, held_out)
 
 The transcribed lines of `pages` (paths of ALTO or PAGE files), those with a text and a boundary, drawn at random with
 `rng` into a share `validation` (at least one line), a share `held_out` and the rest, for training, each line a pair
@@ -140,13 +141,17 @@ of its page file and its number among the lines of the page, in the order of the
 takes the pairs in place of pages, and so does [`missing_characters`](@ref). The lines are drawn from all the pages
 together, so that each set has lines of the pages at random, and no page is kept out whole.
 
+With `output`, a folder, the draw is written there to `lines.json`, each line with its page, its number and its set,
+and the `seed`, as the Fine-Tune a Recognition Model panel keeps it, and how many lines each set has is printed, with
+the held-out lines of each page.
+
 ```julia
 drawn = draw_lines(page_files("ground_truth"; extensions = (".xml",)); held_out = 0.2)
 tuned, report = fine_tune(model, drawn.training; validation = drawn.validation)
 ```
 """
 function draw_lines(pages::AbstractVector{<:AbstractString}; validation::Real = 0.1, held_out::Real = 0.1,
-		rng = Random.Xoshiro(1))
+		seed::Integer = 1, rng = Random.Xoshiro(seed), output::Union{AbstractString, Nothing} = nothing)
 	0 < validation < 1 && 0 <= held_out < 1 && validation + held_out < 1 ||
 		throw(ArgumentError("validation (more than 0) and held_out (0 or more) are shares of the lines, less than 1 together."))
 	lines = transcribed_lines(pages)
@@ -155,8 +160,10 @@ function draw_lines(pages::AbstractVector{<:AbstractString}; validation::Real = 
 	tested, validated = round(Int, held_out * n), max(1, round(Int, validation * n))
 	n - tested - validated >= 1 ||
 		throw(ArgumentError("$(n) transcribed lines are too few to draw training, validation and held-out lines from."))
-	(training = lines[sort(order[tested + validated + 1:end])], validation = lines[sort(order[tested + 1:tested + validated])],
+	drawn = (training = lines[sort(order[tested + validated + 1:end])], validation = lines[sort(order[tested + 1:tested + validated])],
 		held_out = lines[sort(order[1:tested])])
+	output === nothing || write_line_sets(output, drawn, seed)
+	drawn
 end
 
 """

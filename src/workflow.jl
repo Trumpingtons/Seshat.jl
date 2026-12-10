@@ -457,21 +457,25 @@ function show_changed_lines(compared, top::Integer; better::Bool)
 end
 
 """
-	choose_lines(pages; validation, held_out = [], training = nothing) -> (training, validation, held_out)
+	choose_lines(pages; validation, held_out = [], training = nothing, output = nothing) -> (training, validation, held_out)
 
 The transcribed lines of `pages` (paths of ALTO or PAGE files), those with a text and a boundary, chosen by hand for
 training, validation and testing, as [`draw_lines`](@ref) draws them at random: each set a list of pages, each standing
 for all its transcribed lines, and of lines, each line a pair of its page and its number on the page, or a text
-`"page:5"`, or `"page:5-9"` for lines 5 to 9. A page is named by its file, the file's name or its name without the
-extension. Without `training`, the transcribed lines in no other set train. A page or line that is not among the
-transcribed lines of `pages`, or a line in two sets, is an error. Gives each set as pairs of a page file and a line's
-number, which [`fine_tune`](@ref) takes in place of pages.
+`"page:5"`, or `"page:5-9"` for lines 5 to 9; or a text of such pages and lines separated by commas, semicolons or
+spaces, as typed in a field. A page is named by its file, the file's name or its name without the extension. Without
+`training`, the transcribed lines in no other set train. A page or line that is not among the transcribed lines of
+`pages`, or a line in two sets, is an error. Gives each set as pairs of a page file and a line's number, which
+[`fine_tune`](@ref) takes in place of pages. With `output`, a folder, the sets are written there to `lines.json` and
+printed, as [`draw_lines`](@ref) writes them, without a seed.
 
 ```julia
 sets = choose_lines(pages; validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r:1-2"])
+sets = choose_lines(pages; validation = "UBL_Ms758_230r", held_out = "UBL_Ms758_230v, UBL_Ms758_231r:1-2", output = "run")
 ```
 """
-function choose_lines(pages::AbstractVector{<:AbstractString}; validation, held_out = (), training = nothing)
+function choose_lines(pages::AbstractVector{<:AbstractString}; validation, held_out = (), training = nothing,
+		output::Union{AbstractString, Nothing} = nothing)
 	transcribed = transcribed_lines(pages)
 	known = Set(transcribed)
 	function page_file(name::AbstractString)
@@ -495,7 +499,7 @@ function choose_lines(pages::AbstractVector{<:AbstractString}; validation, held_
 		line in known || throw(ArgumentError("Line $(line[2]) of $(page_stem(file)) is not a transcribed line, with a text and a boundary."))
 		[line]
 	end
-	chosen(set) = sort(unique(reduce(vcat, (lines_of(entry) for entry in set); init = Tuple{String, Int}[])))
+	chosen(set) = sort(unique(reduce(vcat, (lines_of(entry) for entry in page_names(set)); init = Tuple{String, Int}[])))
 	validation, held_out = chosen(validation), chosen(held_out)
 	others = Set([validation; held_out])
 	training = training === nothing ? filter(line -> !(line in others), transcribed) : chosen(training)
@@ -504,7 +508,24 @@ function choose_lines(pages::AbstractVector{<:AbstractString}; validation, held_
 		" in two sets, such as line ", first(shared)[2], " of ", page_stem(first(shared)[1]), ".")))
 	isempty(validation) && throw(ArgumentError("The sets need validation lines."))
 	isempty(training) && throw(ArgumentError("No line is left to train on."))
-	(training = training, validation = validation, held_out = held_out)
+	chosen_sets = (training = training, validation = validation, held_out = held_out)
+	output === nothing || write_line_sets(output, chosen_sets, nothing)
+	chosen_sets
+end
+
+"""
+Writes the sets of lines `split` to `lines.json` in `folder`, each line with its page, its number on the page and its
+set, and the `seed` of the draw (`nothing` for sets chosen by hand), and prints how many lines each set has, with the
+held-out lines of each page.
+"""
+function write_line_sets(folder::AbstractString, split::NamedTuple, seed)
+	mkpath(folder)
+	write(joinpath(folder, "lines.json"), JSON.json(Dict("seed" => seed, "lines" =>
+		[Dict("page" => basename(page), "line" => line, "set" => string(set)) for set in keys(split) for (page, line) in split[set]])))
+	println(sum(length, split), " transcribed lines", seed === nothing ? ", chosen by hand: " : ", drawn at random: ",
+		length(split.training), " to train on, ", length(split.validation), " to validate on, ", length(split.held_out), " held out")
+	pages = sort(unique(first(line) for set in split for line in set))
+	println("Held out, by page: ", join(["$(page_stem(page)) $(count(line -> first(line) == page, split.held_out))" for page in pages], ", "))
 end
 
 """
@@ -669,20 +690,52 @@ function Base.show(io::IO, ::MIME"text/plain", f::LayoutFineTuning)
 end
 
 """
-	choose_pages(pages; validation = 1, held_out = 2, rng = Random.Xoshiro(1), sets = nothing) -> (training, validation, held_out)
+	choose_pages(pages; validation = 1, held_out = 2, seed = 1, rng = Random.Xoshiro(seed), sets = nothing,
+		output = nothing) -> (training, validation, held_out)
 
 The page files `pages` split for fine-tuning a layout model: `validation` pages drawn at random by `rng` to measure the
 model after each epoch, `held_out` pages kept out for the test, and the rest to train on; or, with `sets`, as chosen
 by hand, a named tuple of `validation` and, optionally, `held_out` and `training`, each a list of pages, named by their
-file, the file's name or its name without the extension (without `training`, the pages in no other set train). A page
-in two sets, or not among `pages`, is an error.
+file, the file's name or its name without the extension, or a text of such names separated by commas, semicolons or
+spaces, as typed in a field (without `training`, the pages in no other set train). A page in two sets, or not among
+`pages`, is an error.
+
+With `output`, a folder, the split is written there to `pages.json`, each page with its set, and the `seed` of the draw
+(none for sets chosen by hand), as the Fine-Tune a Line Detection Model panel keeps it, and each set's pages are printed.
 
 ```julia
 choose_pages(pages; sets = (validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
+choose_pages(pages; sets = (validation = "UBL_Ms758_230r", held_out = "UBL_Ms758_230v, UBL_Ms758_231r"), output = "run")
 ```
 """
 function choose_pages(pages::AbstractVector{<:AbstractString}; validation::Integer = 1, held_out::Integer = 2,
-		rng = Random.Xoshiro(1), sets::Union{NamedTuple, Nothing} = nothing)
+		seed::Integer = 1, rng = Random.Xoshiro(seed), sets::Union{NamedTuple, Nothing} = nothing,
+		output::Union{AbstractString, Nothing} = nothing)
+	split = page_sets(pages; validation, held_out, rng, sets)
+	output === nothing || write_page_sets(output, split, sets === nothing ? seed : nothing)
+	split
+end
+
+"""Page names as typed in a field, separated by commas, semicolons or spaces, or a list of them as it is."""
+page_names(names::AbstractString) = String.(Base.split(names, r"[,;\s]+"; keepempty = false))
+page_names(names) = names
+
+"""
+Writes the split of the pages `split` to `pages.json` in `folder`, each page with its set, and the `seed` of the draw,
+with `extra` entries beside them, and prints each set's pages.
+"""
+function write_page_sets(folder::AbstractString, split::NamedTuple, seed; extra = Dict{String, Any}())
+	mkpath(folder)
+	write(joinpath(folder, "pages.json"), JSON.json(merge(Dict{String, Any}("seed" => seed,
+		"pages" => [Dict("page" => basename(p), "set" => string(set)) for set in keys(split) for p in split[set]]), extra)))
+	for set in keys(split)
+		println(rpad(string(set, ":"), 12), isempty(split[set]) ? "none" : join(page_stem.(split[set]), ", "))
+	end
+end
+
+"""The split of [`choose_pages`](@ref), without writing it."""
+function page_sets(pages::AbstractVector{<:AbstractString}; validation::Integer, held_out::Integer, rng,
+		sets::Union{NamedTuple, Nothing})
 	pages = String.(collect(pages))
 	if sets === nothing
 		validation >= 1 && held_out >= 0 || throw(ArgumentError("validation is 1 or more pages, and held_out 0 or more."))
@@ -697,7 +750,7 @@ function choose_pages(pages::AbstractVector{<:AbstractString}; validation::Integ
 		k === nothing && throw(ArgumentError("$(name) is not among the pages: $(join(page_stem.(pages), ", "))."))
 		pages[k]
 	end
-	chosen(set) = sort(unique(String[file_of(name) for name in set]))
+	chosen(set) = sort(unique(String[file_of(name) for name in page_names(set)]))
 	haskey(sets, :validation) || throw(ArgumentError("The sets need validation pages."))
 	valid, held = chosen(sets.validation), chosen(get(sets, :held_out, String[]))
 	train = haskey(sets, :training) ? chosen(sets.training) : filter(p -> !(p in valid) && !(p in held), pages)
@@ -732,7 +785,7 @@ end
 		output = joinpath(folder, "layout-fine-tuning"), kwargs...) -> LayoutFineTuning
 	fine_tune_layout(name::Symbol; ...)
 
-Fine-tuning a layout model in one call, as the Fine-Tune a Layout Model panel runs it: the layout model `model` (a
+Fine-tuning a layout model in one call, as the Fine-Tune a Line Detection Model panel runs it: the layout model `model` (a
 published model by its name, as `:default_segmentation`, BLLA, or a model file) trained further on the lines and
 regions of the pages of `source`, a folder of ALTO or PAGE files with their images, or of the example document `name`
 (`:leipzig_ms758`, downloaded into `folder` the first time with its ground truth), then tested against the model it
