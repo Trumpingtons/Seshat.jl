@@ -42,7 +42,8 @@ the colour of the ink of each character on the page, `colours`: `:red`, `:black`
 through with a red line, measured word by word (`word_colours`), or `:none` for a space, a word with too little ink to
 tell, a page in grey, or a line read without `colours`; `positions`, where each character starts and ends along
 the line's baseline, in pixels, as Kraken places it (`step_position`), empty when not known; and `steps`, the number of
-steps of the network's output along the line, by which `ink_colours` measures the ink of its words, 0 when not known.
+steps of the network's output along the line, by which `ink_colours` measures the ink of its words, 0 when not known;
+and `decoding`, how the network's output was decoded, and with which lexicon, as `"greedy"`, `""` when not known.
 """
 struct Prediction
 	id::String
@@ -51,7 +52,11 @@ struct Prediction
 	colours::Vector{Symbol}
 	positions::Vector{NTuple{2, Int}}
 	steps::Int
+	decoding::String
 end
+
+Prediction(id::AbstractString, text::AbstractString, characters::Vector{Character}, colours::Vector{Symbol},
+	positions::Vector{NTuple{2, Int}}, steps::Integer) = Prediction(id, text, characters, colours, positions, steps, "")
 
 Prediction(id::AbstractString, text::AbstractString, characters::Vector{Character}, colours::Vector{Symbol},
 	positions::Vector{NTuple{2, Int}}) = Prediction(id, text, characters, colours, positions, 0)
@@ -111,15 +116,17 @@ function logical_order(characters::Vector{Character}, base_direction::Union{Noth
 end
 
 """
-	recognise(model, image, lines; reorder = true, base_direction = nothing, colours = true, red_share = 0.5)
-		-> Vector{Prediction}
+	recognise(model, image, lines; lexicon = :model, reorder = true, base_direction = nothing, colours = true,
+		red_share = 0.5) -> Vector{Prediction}
 	recognise(model, page::Page; ...) -> Vector{Prediction}
 	recognise(model, path; ...) -> Vector{Prediction}
 
 The text of each of `lines` (text lines with their baselines and boundaries) of `image` (bands, width, height), read by
 `model`, any `AbstractRecogniser`: each line cut out along its baseline and boundary, prepared for the network
 (`line_image`, `network_input`), read by it (`network_output`) and decoded (`decode`); with a model in Kraken's format, as Kraken
-reads it, decoded greedily. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
+reads it, decoded greedily. `lexicon` is a `Lexicon` whose words the reading prefers, decoded by a beam search with it
+(`LexiconSearch`) by a model trained with CTC; `:model` or `nothing`, none, as these models hold none; each
+prediction records the decoding. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
 Unicode Bidirectional Algorithm, as `kraken ocr` does by default (`--reorder`), which a line of Hebrew, Syriac or
 Arabic needs, the network reading it from left to right; a line of a left-to-right script alone is the same in both
 orders. `base_direction` is the direction of a line where its characters do not settle it (`--base-dir`): `:L`, `:R`,
@@ -130,10 +137,12 @@ ink is red; with `colours = false`, `ink_colours` measures them afterwards. A li
 prediction. With a `page` or the `path`
 of its ALTO or PAGE file, the lines of that page, on its image. The lines are read on Julia's threads.
 """
-function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; reorder::Bool = true,
-		base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
+function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
+		reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
+	search = lexicon_decoding(model, lexicon)
+	decoding = search === nothing ? "greedy" : search.description
 	predictions = Vector{Prediction}(undef, length(lines))
 	prepared = Vector{Any}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
@@ -145,13 +154,14 @@ function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::Abs
 	output = Dict(zip(read, outputs))
 	Threads.@threads :dynamic for i in eachindex(lines)
 		seen = prepared[i] === nothing ? nothing : (; prepared[i].cut, steps = size(output[i], 2))
-		characters = seen === nothing ? Character[] : decode(model, output[i])
+		characters = seen === nothing ? Character[] : search === nothing ? decode(model, output[i]) : lexicon_beam_search(search, output[i])
 		reorder && (characters = logical_order(characters, base_direction))
 		inks = colours && seen !== nothing && size(image, 1) == 3 ? word_colours(model, seen.cut, seen.steps, characters; red_share) :
 			fill(:none, length(characters))
 		positions = seen === nothing ? NTuple{2, Int}[] :
 			[(step_position(model, seen.cut, seen.steps, c.first), step_position(model, seen.cut, seen.steps, c.last)) for c in characters]
-		predictions[i] = Prediction(lines[i].id, transcription(characters), characters, inks, positions, seen === nothing ? 0 : seen.steps)
+		predictions[i] = Prediction(lines[i].id, transcription(characters), characters, inks, positions, seen === nothing ? 0 : seen.steps,
+			decoding)
 	end
 	predictions
 end
@@ -165,14 +175,14 @@ recognise(model::AbstractRecogniser, path::AbstractString; kwargs...) = recognis
 
 Writes the text read on each line of `page` to the JSON file at `path`: the page's `image`, `width` and `height`, and for
 each line its `id`, `baseline` and `boundary` (lists of [x, y] points, the boundary `null` when the file gives none), the
-`text` read, the `transcription` the page file gives (empty when none), and `runs`, the text read cut where the colour
+`text` read, the `transcription` the page file gives (empty when none), the `decoding` that read it, and `runs`, the text read cut where the colour
 of its ink changes, each run with its `text` and `colour` (`"red"`, `"black"`, `"struck"` for black ink struck through in
 red, or `""` for a space or a word whose colour was not told), which together make the `text`.
 """
 function write_predictions(path::AbstractString, page::Page, predictions::AbstractVector{Prediction})
 	length(predictions) == length(page.lines) || throw(ArgumentError("$(length(predictions)) predictions for $(length(page.lines)) lines"))
 	points(v) = v === nothing ? nothing : [[x, y] for (x, y) in v]
-	lines = [Dict("id" => l.id, "baseline" => points(l.baseline), "boundary" => points(l.boundary), "text" => p.text, "transcription" => l.text,
+	lines = [Dict("id" => l.id, "baseline" => points(l.baseline), "boundary" => points(l.boundary), "text" => p.text, "transcription" => l.text, "decoding" => p.decoding,
 		"runs" => colour_runs(p)) for (l, p) in zip(page.lines, predictions)]
 	write(path, JSON.json(Dict("image" => page.image, "width" => page.width, "height" => page.height, "lines" => lines)))
 	path

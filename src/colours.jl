@@ -199,7 +199,7 @@ function ink_colours(model::AbstractRecogniser, page::Page, predictions::Abstrac
 			end
 			cut === nothing || (inks = word_colours(model, cut, p.steps, p.characters; red_share))
 		end
-		coloured[i] = Prediction(p.id, p.text, p.characters, inks, p.positions, p.steps)
+		coloured[i] = Prediction(p.id, p.text, p.characters, inks, p.positions, p.steps, p.decoding)
 	end
 	coloured
 end

@@ -650,6 +650,7 @@ end
 					Dict("text" => " ", "colour" => ""), Dict("text" => "ef", "colour" => "struck")])
 	end
 	include("tesseract.jl")
+	include("lexicon.jl")
 	include("parseq.jl")
 	include("ndlkotenocr.jl")
 	include("paddleocr.jl")

@@ -1,10 +1,10 @@
 # Tesseract run for Seshat, through the C API of libtesseract, which Tesseract_jll builds: its layout analysis alone,
-# which finds the blocks and lines of a page (TessBaseAPIAnalyseLayout, with no model loaded), and its LSTM models,
-# each line read alone in the page segmentation mode of the model (7, a single line; 13, a raw line), or, for a model
-# of vertical text, as a single block of vertical text (5).
+# which finds the blocks and lines of a page (TessBaseAPIAnalyseLayout, with no model loaded); and, for the checks of
+# Seshat's port of its models alone, its own reading of line images, each as a raw line (13). Seshat reads lines with
+# the models of tessdata_best in Julia.
 module SeshatTesseractExt
 
-using Seshat: Seshat, TesseractRecogniser, TesseractSegmenter, TextLine, Region, Segmentation, Prediction, Character
+using Seshat: Seshat, TesseractSegmenter, TextLine, Region, Segmentation
 using Tesseract_jll: libtesseract
 
 # The levels of Tesseract's page iterators (PageIteratorLevel)
@@ -103,97 +103,58 @@ function Seshat.tesseract_segment(::TesseractSegmenter, image::Array{UInt8, 3}; 
 end
 
 """
-The box around `line` on a page of `width` by `height` pixels, its boundary's or, without one, its baseline's with a
-margin of a third of its length, at most 40 pixels: (left, top, right, bottom) as indices of the page's columns and
-rows, from 1, where the line's points are pixels from 0; or `nothing` when it is empty.
-"""
-function line_box(line::TextLine, width::Int, height::Int)
-	points = line.boundary === nothing ? line.baseline : line.boundary
-	isempty(points) && return nothing
-	xs, ys = first.(points), last.(points)
-	margin = line.boundary === nothing ? min(40, (maximum(xs) - minimum(xs)) ÷ 3) : 0
-	left, right = clamp(minimum(xs) + 1, 1, width), clamp(maximum(xs) + 1, 1, width)
-	top, bottom = clamp(minimum(ys) + 1 - margin, 1, height), clamp(maximum(ys) + 1 + margin ÷ 3, 1, height)
-	right - left < 2 || bottom - top < 2 ? nothing : (left, top, right, bottom)
-end
+	tesseract_reference(datapath, languages, lines; user_words = "") -> Vector
 
+Tesseract's own reading of `lines`, grey line images (width, height), for the checks of Seshat's port of its models:
+each read by Tesseract_jll with its models of `languages` (`"lat"`, `"lat+ita"`) in `datapath` as a raw line (page
+segmentation mode 13, given to every language), with the words of the file `user_words` added to its lexicon if
+given. For each line, its words,
+each its text and the text and confidence (0 to 100) of each of its characters.
 """
-Whether `c` is written without spaces between words: the kanji (Han), hiragana and katakana of Chinese and Japanese,
-their punctuation and full-width forms; not Korean, whose words are parted by spaces.
-"""
-unspaced(c::Char) = '\u3000' <= c <= '\u30ff' || '\u3400' <= c <= '\u4dbf' || '\u4e00' <= c <= '\u9fff' ||
-	'\uf900' <= c <= '\ufaff' || '\uff00' <= c <= '\uffef' || '\U20000' <= c <= '\U3134f'
-
-"""
-The characters Tesseract read in its last recognition, a space between words but between two characters of Chinese or
-Japanese, each with its confidence and where it starts and ends along the line: its columns, or its rows on a line
-read from top to bottom (`vertical`).
-"""
-function read_characters(api::Ptr{Cvoid}; vertical::Bool = false)
-	characters = Character[]
-	iterator = @ccall libtesseract.TessBaseAPIGetIterator(api::Ptr{Cvoid})::Ptr{Cvoid}
-	iterator == C_NULL && return characters
-	page = @ccall libtesseract.TessResultIteratorGetPageIterator(iterator::Ptr{Cvoid})::Ptr{Cvoid}
-	try
-		while true
-			text = @ccall libtesseract.TessResultIteratorGetUTF8Text(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Ptr{UInt8}
-			if text != C_NULL
-				symbol = unsafe_string(text)
-				@ccall libtesseract.TessDeleteText(text::Ptr{UInt8})::Cvoid
-				confidence = Float32((@ccall libtesseract.TessResultIteratorConfidence(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Cfloat) / 100)
-				left, top, right, bottom = something(box(page, SYMBOL), (0, 0, 0, 0))
-				start, stop = vertical ? (top, bottom) : (left, right)
-				spaced = isempty(characters) || isempty(symbol) || !(unspaced(last(characters[end].text)) && unspaced(first(symbol)))
-				at_beginning(page, WORD) && !isempty(characters) && spaced && push!(characters, Character(" ", start, start, confidence))
-				push!(characters, Character(symbol, start, stop, confidence))
-			end
-			(@ccall libtesseract.TessResultIteratorNext(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Cint) != 0 || break
-		end
-	finally
-		@ccall libtesseract.TessResultIteratorDelete(iterator::Ptr{Cvoid})::Cvoid
-	end
-	characters
-end
-
-"""The predictions of `lines` with indices `range`, read by a Tesseract of its own, which cannot be shared between threads."""
-function read_lines(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}, range)
-	_, width, height = size(image)
+function Seshat.tesseract_reference(datapath::AbstractString, languages::AbstractString, lines::AbstractVector;
+		user_words::AbstractString = "")
 	with_api() do api
-		started = @ccall libtesseract.TessBaseAPIInit3(api::Ptr{Cvoid}, model.datapath::Cstring, join(model.languages, '+')::Cstring)::Cint
-		started == 0 || error("Tesseract could not load $(join(model.languages, '+')) from $(model.datapath).")
-		# A model of vertical text (jpn_vert, chi_tra_vert...) reads a line whose baseline runs down the page as a single
-		# block of vertical text (5)
-		reads_vertical = any(language -> endswith(language, "_vert"), model.languages)
-		map(range) do i
-			line = lines[i]
-			bounds = line_box(line, width, height)
-			bounds === nothing && return Prediction(line.id, "", Character[])
-			left, top, right, bottom = bounds
-			(x1, y1), (x2, y2) = first(line.baseline), last(line.baseline)
-			vertical = reads_vertical && y2 - y1 > abs(x2 - x1)
-			@ccall libtesseract.TessBaseAPISetPageSegMode(api::Ptr{Cvoid}, (vertical ? 5 : model.page_segmentation)::Cint)::Cvoid
-			# Cut out with a margin of white around it, a quarter of the line's thickness and at least 10 pixels, as
-			# Tesseract reads text best with paper around it
-			margin = max(10, min(right - left + 1, bottom - top + 1) ÷ 4)
-			cut = fill(0xff, size(image, 1), right - left + 1 + 2margin, bottom - top + 1 + 2margin)
-			cut[:, margin + 1:end - margin, margin + 1:end - margin] .= @view image[:, left:right, top:bottom]
-			characters = GC.@preserve cut begin
-				set_image(api, cut)
-				(@ccall libtesseract.TessBaseAPIRecognize(api::Ptr{Cvoid}, C_NULL::Ptr{Cvoid})::Cint) == 0 ? read_characters(api; vertical) : Character[]
+		# Each language reads the whole line: the mode given to Init4 reaches the other languages too, which
+		# TessBaseAPISetPageSegMode does not
+		names, values = ["tessedit_pageseg_mode"], ["13"]
+		isempty(user_words) || (push!(names, "user_words_file"); push!(values, user_words))
+		started = GC.@preserve names values begin
+			name_pointers, value_pointers = pointer.(names), pointer.(values)
+			@ccall libtesseract.TessBaseAPIInit4(api::Ptr{Cvoid}, datapath::Cstring, languages::Cstring, 1::Cint,
+				C_NULL::Ptr{Ptr{UInt8}}, 0::Cint, name_pointers::Ptr{Ptr{UInt8}}, value_pointers::Ptr{Ptr{UInt8}},
+				length(names)::Csize_t, 0::Cint)::Cint
+		end
+		started == 0 || error("Tesseract could not load $(languages) from $(datapath).")
+		@ccall libtesseract.TessBaseAPISetPageSegMode(api::Ptr{Cvoid}, 13::Cint)::Cvoid
+		map(lines) do grey
+			image = reshape(Matrix{UInt8}(grey), 1, size(grey)...)
+			words = Tuple{String, Vector{Tuple{String, Float32}}}[]
+			GC.@preserve image begin
+				set_image(api, image)
+				(@ccall libtesseract.TessBaseAPIRecognize(api::Ptr{Cvoid}, C_NULL::Ptr{Cvoid})::Cint) == 0 || return words
+				iterator = @ccall libtesseract.TessBaseAPIGetIterator(api::Ptr{Cvoid})::Ptr{Cvoid}
+				iterator == C_NULL && return words
+				page = @ccall libtesseract.TessResultIteratorGetPageIterator(iterator::Ptr{Cvoid})::Ptr{Cvoid}
+				try
+					while true
+						text = @ccall libtesseract.TessResultIteratorGetUTF8Text(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Ptr{UInt8}
+						if text != C_NULL
+							symbol = unsafe_string(text)
+							@ccall libtesseract.TessDeleteText(text::Ptr{UInt8})::Cvoid
+							confidence = @ccall libtesseract.TessResultIteratorConfidence(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Cfloat
+							(isempty(words) || at_beginning(page, WORD)) && push!(words, ("", Tuple{String, Float32}[]))
+							push!(words[end][2], (symbol, Float32(confidence)))
+							words[end] = (words[end][1] * symbol, words[end][2])
+						end
+						(@ccall libtesseract.TessResultIteratorNext(iterator::Ptr{Cvoid}, SYMBOL::Cint)::Cint) != 0 || break
+					end
+				finally
+					@ccall libtesseract.TessResultIteratorDelete(iterator::Ptr{Cvoid})::Cvoid
+				end
 			end
-			# Where each character lies, in the box without the margin
-			characters = [Character(c.text, c.first - margin, c.last - margin, c.confidence) for c in characters]
-			Prediction(line.id, join(c.text for c in characters), characters)
+			words
 		end
 	end
-end
-
-function Seshat.tesseract_recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine})
-	isempty(lines) && return Prediction[]
-	# The lines shared among Julia's threads, each part read by a Tesseract of its own
-	parts = collect(Iterators.partition(eachindex(lines), cld(length(lines), Threads.nthreads())))
-	tasks = [Threads.@spawn read_lines(model, image, lines, part) for part in parts]
-	reduce(vcat, fetch.(tasks))
 end
 
 end

@@ -72,6 +72,23 @@ NDLkotenOCR-Lite's RTMDet and PARSeq networks and its list of characters, which 
 and `load_model(:ndlkotenocr_lite)` download, are the National Diet Library's, under the same Creative Commons licence; so is the test page `test/data/ndlkotenocr_page.jpg`, one of
 NDLkotenOCR-Lite's examples (`resource/1287221_0002.jpg`).
 
+## Files ported from Tesseract and Leptonica
+
+`src/tesseract_lstm.jl`, `src/tesseract_beam.jl`, `src/tesseract_dict.jl`, `src/tesseract_training.jl`,
+`src/lexicon.jl` and `src/tesseract.jl` are ports to Julia of parts of [Tesseract](https://github.com/tesseract-ocr/tesseract)
+5.1.0: its LSTM networks and the preparation of their lines (`src/lstm`), its beam search (`recodebeam.cpp`), its
+lexicons and their graphs (`src/dict`), its characters and recoder (`unicharset.cpp`, `unicharcompress.cpp`), the
+choice of words between models (`linerec.cpp`, `control.cpp`, `stopper.cpp`), its training (`lstmtrainer.cpp`, `ctc.cpp`, and the
+backward pass and update of each layer) and its files (`tessdatamanager.cpp`), Copyright Google Inc. and the
+Tesseract contributors, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in
+being written in another language. The models of tessdata_best, which `load_tesseract` downloads, are Google's, under
+the same licence.
+
+`src/leptonica.jl` is a port to Julia of the parts of [Leptonica](http://www.leptonica.org) 1.82.0 that Tesseract calls
+to prepare a line (`pixConvertRGBToLuminance`, `pixScale` and the functions it calls), Copyright 2001–2020 Leptonica,
+under the BSD 2-Clause licence ([LICENSES/Leptonica-BSD-2-Clause.txt](LICENSES/Leptonica-BSD-2-Clause.txt)), changed
+in being written in another language.
+
 ## Files ported from PaddleOCR and PaddleX
 
 `src/paddleocr.jl` and `src/paddledet.jl` are ports to Julia of PaddlePaddle's PP-OCRv6 models as the port to
@@ -100,8 +117,9 @@ changed in being written in another language.
 
 ## Unicode data
 
-`src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters of the Unicode Character
-Database 17.0.0, Copyright © 1991–2026 Unicode, Inc., under the Unicode License v3
+`src/bidi_data.jl` holds the bidirectional classes, paired brackets and mirrored characters, and
+`src/unicode_scripts.jl` the scripts of the code points (`Scripts.txt`), of the Unicode Character Database 17.0.0,
+Copyright © 1991–2026 Unicode, Inc., under the Unicode License v3
 ([LICENSES/Unicode-3.0.txt](LICENSES/Unicode-3.0.txt)).
 
 ## Code following other libraries

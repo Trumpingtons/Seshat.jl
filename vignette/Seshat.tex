@@ -296,11 +296,11 @@ geometry library and the general libraries that read images and files.
   in the package (\texttt{network.jl}), each step of an LSTM layer taking all the rows, or columns, of the map
   together. The maps are scaled back to the page as PyTorch scales them
   (nearest neighbour) and put through a sigmoid (\texttt{segmenter.jl}). Neither Python nor PyTorch is needed or called.
-\item \textbf{From the maps to the lines.} In Kraken this is Python code (\texttt{kraken/lib/segmentation.py} and
-  \texttt{kraken/lib/vgsl/spred.py}) that uses NumPy; SciPy's image filters; scikit-image's filters, thinning, easiest
+\item \textbf{From the maps to the lines.} In Kraken this is Python code (\texttt{kraken/\allowbreak lib/\allowbreak segmentation.py} and
+  \texttt{kraken/\allowbreak lib/\allowbreak vgsl/\allowbreak spred.py}) that uses NumPy; SciPy's image filters; scikit-image's filters, thinning, easiest
   paths and drawing; Pillow; and Shapely. In Seshat it is rewritten in Julia: \texttt{baselines.jl} (Kraken's
-  \texttt{vectorize\_lines}), \texttt{outlines.jl} (\texttt{calculate\_polygonal\_environment}), \texttt{regions.jl}
-  (\texttt{vectorize\_regions}, the reading order and the order of the steps of \texttt{blla.segment}) and
+  \texttt{vectorize\_\allowbreak lines}), \texttt{outlines.jl} (\texttt{calculate\_\allowbreak polygonal\_\allowbreak environment}), \texttt{regions.jl}
+  (\texttt{vectorize\_\allowbreak regions}, the reading order and the order of the steps of \texttt{blla.segment}) and
   \texttt{filters.jl} (the image filters, calculated as the C code of SciPy and scikit-image calculates them).
   \fn{segment} calls them in Kraken's order.
 \item \textbf{What is not Julia.} The geometry of the outlines and blocks (joining, widening, cutting and overlapping
@@ -408,7 +408,7 @@ step from one column to the next, for all the lines at once, each line ending at
 The probabilities are then turned into text by greedy CTC decoding.
 
 \textbf{The models Kraken runs that Seshat reads.} Kraken's VGSL can describe many kinds of layer (Kraken 7.2,
-\texttt{kraken/lib/vgsl/model.py}). Seshat can calculate those used by Kraken's default designs, those of CATMuS
+\texttt{kraken/\allowbreak lib/\allowbreak vgsl/\allowbreak model.py}). Seshat can calculate those used by Kraken's default designs, those of CATMuS
 Medieval and of the default line-finding model. \fn{load\_model} and \fn{load\_segmenter} read a model file, Core ML or
 safetensors, built only from these kinds of layer. A model with any other kind of layer stops as it is read, with an
 error that names the layer.
@@ -1374,9 +1374,9 @@ Function & What the model provides \\ \midrule
 backward pass, its backward pass; a model whose layers have no backward pass of their own is trained with Enzyme or
 Mooncake (\fn{backend}).
 
-Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, is run
-whole instead, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}. \fn{TesseractSegmenter()}
-is its layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
+Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, has its
+layout analysis run whole, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}.
+\fn{TesseractSegmenter()} is that layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
 not by a network (\nmcite{smith2009}{Smith, 2009}): each line has its baseline and the box around it. It is fast, and a
 yardstick of speed for the segmentation models more than one of accuracy: on a page of the State Council Gazette of
 \emph{Printed books in Chinese}, below, it finds 22 lines in 0.30 s, where BLLA finds 23 in 5.1 s and NDLkotenOCR-Lite's
@@ -1386,8 +1386,36 @@ or several joined by \fn{+}), downloaded the first time into the folder \fn{tess
 reads each line alone, cut out of the page as the box around it, on the lines any segmentation model finds;
 \fn{load\_model} loads a \fn{.traineddata} file so. A model of vertical text, such as \fn{"jpn\_vert"}, reads a line
 written from top to bottom in Tesseract's page segmentation mode 5, with no spaces between Chinese or Japanese
-characters. \fn{segment} and \fn{recognise} take both as they take the models Kraken runs, and give lines and texts of the
-same kinds, but neither can be fine-tuned. \fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
+characters. Seshat computes its models in Julia, as Tesseract 5.1 computes them: the line scaled and read by the
+LSTM network, read again inverted when the network is unsure of it, and decoded by Tesseract's beam search, with the
+model's lexicon or another (see \emph{Reading with a lexicon}, below); on two printed lines, Seshat reads the words
+Tesseract reads, each character's confidence within 0.001, with the model's lexicon, without one and with words added to
+it. \fn{segment} and \fn{recognise} take both as they take the models Kraken runs, and give lines and texts of the
+same kinds. The network is computed in one of two ways. By default, as Seshat's other models are: the products of the
+inputs of every step of a layer by its weights at once, through the matrix library of the session, and the rows of a
+layer a step at a time together, on Julia's threads; the sums are then not taken in Tesseract's order, and the outputs
+differ from Tesseract's in the last digits of single precision. With \texttt{exact = true}, every sum is taken in
+Tesseract's own order, that of its vector instructions on Arm, and the outputs are Tesseract's to the last bit. On the
+104 lines of three pages of the \emph{Principia} held out from training, both ways read the same text on every line,
+each character's confidence within 0.00002 and each output of the network within 0.00003; the network reads the 36
+lines of page 9 in 0.90 s, against 2.76 s, and \fn{recognise} the three pages in 3.58 s, against 4.84 s, on 4 threads
+of an Apple M4. \fn{fine\_tune} trains a model of tessdata\_best further as Tesseract's \texttt{lstmtraining
+--continue\_from} trains it, a line at a time: the network's forward pass in training, Tesseract's CTC targets, the
+backward pass of each layer and the update of the weights by Adam with the model's momentum and a learning rate for each
+layer, in single precision where Tesseract computes in single precision and in double where it computes in double.
+With \texttt{exact = true}, after 30 steps on 21 lines of the \emph{Principia}, the outputs, the deltas, the weights,
+their updates and Adam's sums are Tesseract's own, to the last bit, and \fn{save\_model} writes the model as a
+\fn{.traineddata} file of the same bytes as the one Tesseract writes, which Tesseract reads. By default, the passes are
+computed as in reading and the deltas of the weights over every step as one product: 40 steps on lines of the
+\emph{Principia} take 2.7 s, against 38.6 s; the weights, which the steps move by up to 0.006, differ from those of
+\texttt{exact = true} by at most 0.00003, but for one of 184,704 weights of the last LSTM, by 0.00025. With \texttt{resize = :union}, the characters of the
+texts the model has no label for are added as Tesseract's training tools add them: after the model's own characters,
+with their properties from Unicode, a new recoder, and an output for each, whose weights start as the mean of the old
+outputs'. With æ, è, ò and × added to Latin's model, the list of codes, the recoder and, with \texttt{exact = true},
+the network after 30 steps are again Tesseract's, byte for byte; Tesseract 5.1 writes the properties of the characters in decimal but reads them in
+hexadecimal, and Seshat writes them in hexadecimal. A model of Chinese or Korean, whose characters Tesseract codes by
+their parts, has none added.
+\fn{tesseract\_specification} reads what the file of a model holds without Tesseract: its
 version, its network when the version gives it, whether it has a lexicon, and its characters.
 
 PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
@@ -1401,7 +1429,10 @@ again by the next network when it fills the first, as NDLOCR-Lite does; a line w
 its baseline, turned with its top on the left, as NDLOCR-Lite turns it. On 1,055 lines of 40 pages of the National Diet
 Library's dataset of books of the 1870s to the 1910s, Seshat reads the same text as ONNX Runtime on 1,050, at a character error
 rate of 5.87\% against 5.90\%. PARSeq does not say where on a line it read a character, so a \fn{PARSeqRecogniser}
-spreads the characters evenly along the line; it cannot be fine-tuned.
+spreads the characters evenly along the line; it cannot be fine-tuned. Nor does it read with a lexicon: its decoder
+gives, for each place of the text, the probability of each character given the characters chosen before it, not the
+probability of each character, or of none, at each step along the line, which a beam search with a lexicon walks
+(see \emph{Reading with a lexicon}, below); a lexicon would have to run the decoder again for each text it weighs.
 
 RTMDet (\nmcite{lyu2022}{Lyu et al., 2022}) finds objects on an image as boxes: a backbone of convolutions looks at the
 image at three scales, and a head predicts, at each point of a grid at each scale, how likely an object is there and
@@ -1898,6 +1929,58 @@ Where TCP's way of writing differs from the page, the model learns TCP's, such a
 a Core ML file, the trained model is read by Kraken 7.2, with its 221 characters and the metadata of its training, and
 CATMuS-Print, run by Kraken, reads the 191 lines that BLLA finds on pages 9, 37, 141, 306 and 478 with the same
 text as when Seshat runs it, on every line.
+
+Tesseract's model of Latin (\fn{load\_tesseract("lat")}) was trained on the same lines, as Tesseract's
+\texttt{lstmtraining} trains it: one line at a time, in an order drawn once and kept in every epoch, with Adam, the
+model's learning rate of 0.001 and momentum of 0.5, stopping after 5 epochs without improvement, on 4 threads of an
+Apple M4. The four characters the model had no output for, æ, ×, ò and è, were added (\texttt{resize = :union}). The
+rates are those of Tesseract's beam search without a lexicon, each line cut out as Tesseract cuts it, against TCP's
+text in NFC:
+
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm}@{}}
+Lines & CER before & CER after & WER before & WER after \\ \midrule
+Kept back, pages 9, 306, 478 (95 lines) & 8.63\% & 2.17\% & 39.54\% & 9.26\% \\
+Diagram, page 37 (27 lines) & 12.72\% & 4.54\% & 49.68\% & 21.29\% \\
+Mathematics, page 141 (13 lines) & 12.46\% & 3.65\% & 56.19\% & 20.00\% \\
+\end{valuetable}
+
+The best epoch was the 22nd, with a character error rate of 1.57\% on the validation lines; training stopped after 27
+epochs, after 0.24 hours, each epoch taking 29 to 39 s. Trained with \texttt{exact = true}, in Tesseract's own order,
+an epoch took 385 to 474 s; after 5 epochs, both ways had a character error rate of 2.88\% on the validation lines.
+Saved by \fn{save\_model} as a \fn{.traineddata} file, the trained model is read by Tesseract 5.1, which reads the 95
+lines kept back with the words Seshat reads with it, with the model's lexicon, on every line.
+
+\nmsub{Reading with a lexicon}
+A lexicon is a list of the words a reading prefers. Each model of tessdata\_best holds one, and \fn{Lexicon(model)}
+gives it: Latin's (\fn{"lat"}) has 217,370 words. \fn{recognise} reads with a lexicon given as \texttt{lexicon}: a model
+of tessdata\_best with its own by default (\texttt{lexicon = :model}), any other model only when one is given. For a
+model trained with the CTC loss, as CATMuS-Print and PP-OCRv6 are, Seshat walks the outputs of each line in a beam
+search, step by step, keeping the likeliest texts, as Tesseract's beam search walks them: each text is cut at its spaces,
+and each piece is matched, as Tesseract matches it, as a word between punctuation, or a number; a word of the lexicon,
+written with capitals or not, and in the model's Unicode form, keeps its probability, and a word outside it has the
+logarithm of its probability multiplied by 2.25, the penalty Tesseract gives a word its lexicon does not hold. Without a
+penalty (\texttt{ratio = 1}), the search reads what the likeliest output at each step reads, on all 766 lines of the 22
+pages. The prediction of each line says how it was decoded. Each model read the lines that \fn{align\_text} gave a text
+of TCP's, 656 of the 766 lines BLLA found on the 22 pages, with and without the lexicon of lat; their error rates
+against TCP's text, line by line, in the Unicode form of each model:
+
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm} >{\raggedleft\arraybackslash}p{18mm}@{}}
+Model & CER without & CER with & WER without & WER with \\ \midrule
+CATMuS-Print (Large) & 1.38\% & 1.37\% & 9.34\% & 9.31\% \\
+PP-OCRv6 [Medium] & 2.86\% & 2.85\% & 17.05\% & 17.00\% \\
+PP-OCRv6\_medium\_rec & 5.11\% & 5.08\% & 28.17\% & 27.65\% \\
+tessdata\_best, lat & 8.97\% & 8.47\% & 44.18\% & 41.47\% \\
+\end{valuetable}
+
+The lexicon corrects real misreadings, \emph{verlus} to \emph{versus}, \emph{smmul} to \emph{simul}, \emph{T8} to
+\emph{TS}, but it changes little for a strong model, and more the weaker the model is. A model as sure of a line as
+CATMuS-Print is gives the text it reads a probability near 1, and any other text one so much smaller that the penalty
+does not reverse their order: the lexicon decides only where the model hesitates. Most of the errors that remain are
+not of words a lexicon holds: the letters labelling the points of the diagrams, the mathematics, punctuation, and words
+run together or cut in two. About one word in five of the \emph{Principia} is not in lat's lexicon as it is written,
+such as the words with q; for \emph{-que}, so that the penalty falls on right readings too, and a few lines read worse
+with it. Tesseract's model of Latin, trained on text set in modern fonts, misreads more of this type, and more of its
+misreadings are near words of its lexicon, which brings back 2.7 of its 44.2 points of word error rate.
 
 \nmsection{Printed books in Chinese}
 NDLOCR-Lite and NDLkotenOCR-Lite read Japanese, whose writing shares most of its characters with Chinese. On 9 December

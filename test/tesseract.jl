@@ -13,9 +13,39 @@
 		TextLine("l2", [(68, 186), (718, 186)], [(68, 153), (718, 153), (718, 186), (68, 186)], "")]
 	# As printed, each line read with a margin of white around it (without one, the model took the capital I of Isaaco
 	# for a one)
-	@test [p.text for p in recognise(model, image, lines)] ==
-		["Philosophiae naturalis principia mathematica", "auctore Isaaco Newtono, equite aurato"]
-	@test_throws ArgumentError load_tesseract("lat"; page_segmentation = 3)
+	read = recognise(model, image, lines)
+	@test ([p.text for p in read], unique(p.decoding for p in read)) ==
+		(["Philosophiae naturalis principia mathematica", "auctore Isaaco Newtono, equite aurato"],
+			["Tesseract's beam search, with the lexicon of lat"])
+	@test unique(p.decoding for p in recognise(model, image, lines; lexicon = nothing)) == ["Tesseract's beam search, without a lexicon"]
+end
+
+# Each line read as Tesseract 5 reads it (Tesseract_jll, its line read alone, page segmentation mode 13): the same
+# words, and each character's confidence within 0.001, with the model's lexicon, without one, and with words of the
+# user's added to it (Tesseract's user_words_file)
+@testset "Tesseract: its Latin model read as Tesseract reads it" begin
+	Seshat.require_tesseract()
+	model = load_tesseract("lat")
+	image = read_image(joinpath(DATA, "tesseract_print.png"))
+	lines = [TextLine("l1", [(68, 119), (834, 119)], [(68, 86), (834, 86), (834, 119), (68, 119)], ""),
+		TextLine("l2", [(68, 186), (718, 186)], [(68, 153), (718, 153), (718, 186), (68, 186)], "")]
+	greys = [Seshat.line_image(model, Seshat.line_cut(model, image, line)) for line in lines]
+	words_file = tempname()
+	write(words_file, "Newtono\nIsaaco\n")
+	# Without a lexicon, Tesseract is given a model of the network, its characters and its recoder alone (parts 17, 21
+	# and 22), as it cannot be told to leave out the graphs of a model's words
+	alone = mktempdir()
+	parts = Seshat.tesseract_parts(model.files[1])
+	write(joinpath(alone, "lat.traineddata"),
+		Seshat.tesseract_file(Dict(p => Seshat.tesseract_part(model.files[1], parts[p]) for p in (17, 21, 22))))
+	for (lexicon, datapath, user_words) in ((:model, dirname(model.files[1]), ""), (nothing, alone, ""),
+			(union(Lexicon(model), Lexicon(["Newtono", "Isaaco"])), dirname(model.files[1]), words_file))
+		reference = Base.invokelatest(Seshat.tesseract_reference, datapath, "lat", greys; user_words)
+		read = recognise(model, image, lines; lexicon)
+		@test [split(p.text) for p in read] == [[w[1] for w in r] for r in reference]
+		@test all(abs(c.confidence * 100 - r) < 1e-3 for (p, ref) in zip(read, reference)
+			for (c, r) in zip(filter(c -> c.text != " ", p.characters), [c[2] for w in ref for c in w[2]]))
+	end
 end
 
 @testset "Tesseract: its layout analysis on two printed lines" begin
@@ -39,4 +69,59 @@ end
 	# Read as printed, without the furigana and without spaces
 	@test [p.text for p in recognise(load_tesseract("jpn_vert"), image, lines)] ==
 		["私は東京の大学で日本語を学んだ。", "毎朝新聞を読んでから出かける。"]
+end
+
+# Fine-tuning lat as Tesseract 5's lstmtraining fine-tunes it (--continue_from), on the two lines of tesseract_print.png:
+# six training steps, the lines in turn, then the model saved as a .traineddata file. Tesseract's own steps
+# (LSTMTrainer::TrainOnLine, run on Tesseract_jll's libtesseract with ctc.cpp of its training tools) and its saving
+# (LSTMTrainer::SaveTraineddata), on the same two lines written as grey images, gave a file of SHA-256
+# a4893b7dd7ee2da7260a058118b94a812bd8cf43f4c5520e8cf715883eec9b4a: Seshat's steps change the weights as Tesseract's do,
+# to the last bit, and its file is Tesseract's, byte for byte
+@testset "Tesseract: fine-tuning its Latin model as Tesseract trains it" begin
+	model = load_tesseract("lat")
+	image = read_image(joinpath(DATA, "tesseract_print.png"))
+	lines = [TextLine("l1", [(68, 119), (834, 119)], [(68, 86), (834, 86), (834, 119), (68, 119)], ""),
+		TextLine("l2", [(68, 186), (718, 186)], [(68, 153), (718, 153), (718, 186), (68, 186)], "")]
+	texts = ["Philosophiae naturalis principia mathematica", "auctore Isaaco Newtono, equite aurato"]
+	greys = [Seshat.line_image(model, Seshat.line_cut(model, image, line)) for line in lines]
+	trainer = Seshat.TessTrainer(only(model.models))
+	statuses = [Seshat.tess_train_line!(trainer, greys[k], texts[k]).status for k in (1, 2, 1, 2, 1, 2)]
+	saved = joinpath(mktempdir(), "lat.traineddata")
+	save_model(saved, Seshat.tess_with_model(model, Seshat.tess_snapshot(trainer)))
+	@test (statuses, bytes2hex(open(Seshat.SHA.sha256, saved))) ==
+		([:perfect, :trained, :trained, :trained, :trained, :trained], "a4893b7dd7ee2da7260a058118b94a812bd8cf43f4c5520e8cf715883eec9b4a")
+
+	# fine_tune: an epoch on the two lines, and the model saved, which Tesseract reads as Seshat reads it
+	tuned, report = fine_tune(model, Seshat.TrainingLine.(greys, texts); validation = Seshat.TrainingLine.(greys, texts),
+		epochs = 1, verbose = false)
+	@test (length(report.epochs), report.best, report.training_lines, report.validation_lines, report.skipped_lines) == (1, 1, 2, 2, 0)
+	Seshat.require_tesseract()
+	saved = joinpath(mktempdir(), "lat.traineddata")
+	save_model(saved, tuned)
+	reference = Base.invokelatest(Seshat.tesseract_reference, dirname(saved), "lat", greys)
+	read = recognise(load_tesseract(saved), image, lines)
+	@test [split(p.text) for p in read] == [[w[1] for w in r] for r in reference]
+	@test all(abs(c.confidence * 100 - r) < 1e-3 for (p, ref) in zip(read, reference)
+		for (c, r) in zip(filter(c -> c.text != " ", p.characters), [c[2] for w in ref for c in w[2]]))
+	# a character lat has no label for
+	@test_throws ArgumentError fine_tune(model, [Seshat.TrainingLine(greys[1], "Philosophiae ☃")]; verbose = false)
+
+	# æ, è, ò and × added, as tesstrain adds the characters of its texts (merge_unicharsets, combine_lang_model's
+	# properties of the characters and recoder, lstmtraining --old_traineddata), then the same six steps. Tesseract's
+	# own code, with ICU for the properties, gave a network (part 17) and a recoder (part 22) of SHA-256 d41f6713… and
+	# ea6f67f4…, a blank of label 103, and the four characters after lat's own in its unicharset (part 21), with these
+	# lines; Tesseract 5.1 writes the properties in decimal, which Seshat writes in hexadecimal, as Tesseract reads them
+	added, code_map = Seshat.tess_add_characters(only(model.models), ["æ", "è", "ò", "×"])
+	trainer = Seshat.tess_remapped!(Seshat.TessTrainer(added))
+	foreach(k -> Seshat.tess_train_line!(trainer, greys[k], texts[k]), (1, 2, 1, 2, 1, 2))
+	saved = joinpath(mktempdir(), "lat.traineddata")
+	save_model(saved, Seshat.tess_with_model(model, Seshat.tess_snapshot(trainer)))
+	parts = Seshat.tesseract_part_bytes(saved)
+	@test (length(code_map), Int(added.null_char), bytes2hex(Seshat.SHA.sha256(parts[17])), bytes2hex(Seshat.SHA.sha256(parts[22])),
+		split(String(copy(parts[21])), '\n')[end - 4:end]) ==
+		(104, 103, "d41f671370a9c86e29eda622251de55e3dd179309f23d9eb6ee5bd8b36254e7a",
+			"ea6f67f496b3f76fd2065e50d054e0bc638b700e6ae0d046cceec50094dc7326",
+			["æ 3 0,255,0,255,0,0,0,0,0,0 Latin 101 0 101 æ\t# æ [e6 ]a", "è 3 0,255,0,255,0,0,0,0,0,0 Latin 102 0 102 è\t# è [e8 ]a",
+				"ò 3 0,255,0,255,0,0,0,0,0,0 Latin 103 0 103 ò\t# ò [f2 ]a", "× 0 0,255,0,255,0,0,0,0,0,0 Common 104 10 104 ×\t# × [d7 ]", ""])
+	@test [p.text for p in recognise(load_tesseract(saved), image, lines)] == texts
 end

@@ -90,7 +90,7 @@ function training_lines(model::AbstractRecogniser, paths::AbstractVector{<:Abstr
 				continue
 			end
 			scaled = try
-				line_image(model, cut_line(image, line.baseline, line.boundary))
+				line_image(model, training_cut(model, image, line))
 			catch error
 				error isa ArgumentError || rethrow()
 				nothing
@@ -105,6 +105,12 @@ function training_lines(model::AbstractRecogniser, paths::AbstractVector{<:Abstr
 	end
 	reduce(vcat, pages; init = TrainingLine[]), sum(skipped; init = 0)
 end
+
+"""
+The line `line` of `image` as `model` is trained on it: along its baseline within its outline, as Kraken cuts it for
+its training, whatever the model cuts for reading; a model of Tesseract cuts it as it reads it.
+"""
+training_cut(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine) = cut_line(image, line.baseline, line.boundary)
 
 """
 The lines of `set` for [`fine_tune`](@ref) and the number left out: those of page files (`training_lines`), or the lines
