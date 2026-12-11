@@ -9,6 +9,11 @@
 # most probable texts (Li et al., 2023). Its tokens are pieces of words of a byte-level BPE vocabulary, as RoBERTa's.
 # TRIDIS v2, a TrOCR model of medieval manuscripts (Torres Aguilar, 2024), is read as its README loads it into
 # transformers: Microsoft's trocr-large-handwritten with an output layer of TRIDIS's 8000 tokens.
+#
+# NDLkotenOCR's model of classical Japanese (github.com/ndl-lab/ndlkotenocr_cli, the National Diet Library, CC BY 4.0)
+# has a RoBERTa for its decoder (models/roberta/modeling_roberta.py), which writes a character at a time, and a layer
+# from the width of its encoder to that of its decoder (`enc_to_dec_proj`); its lines are cut and read as its
+# src/text_kotenseki_recognition/text_recognition.py reads them, changed in being written in Julia: see NOTICE.md.
 
 """
 The decoder layer of TrOCR, as BART's, normalised after each part: attention to the tokens before (`self_attention`,
@@ -34,6 +39,12 @@ last `norm`), and its decoder (the `embedding` of each token, the learned `posit
 offsets them, `embedding_norm`, the `layers`, and the output layer, `output_weight` and `output_bias`, one output for
 each token); the tokens that start (`start`) and end (`eos`) a text, and the one that pads it (`pad`); and the tensors
 read from its file (`tensors`).
+
+A decoder of RoBERTa has three more: the layer from the encoder's width to its own (`bridge`, a weight and a bias,
+`nothing` for TrOCR's), the dense layer, GELU and normalisation before its output layer (`head`, `nothing` for TrOCR's),
+and the token whose position is RoBERTa's padding one (`padding_token`, the first column of `positions`, as RoBERTa
+numbers a token of its padding index; -1 for TrOCR's). Its token type embedding is in `embedding`, added to each
+token's as RoBERTa adds it.
 """
 struct TrOCRNetwork
 	size::Int
@@ -54,6 +65,9 @@ struct TrOCRNetwork
 	eos::Int
 	pad::Int
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
+	bridge::Union{Nothing, Tuple{Matrix{Float32}, Vector{Float32}}}
+	head::Union{Nothing, Tuple{Matrix{Float32}, Vector{Float32}, LayerNorm}}
+	padding_token::Int
 end
 
 """
@@ -69,19 +83,23 @@ const TROCR_GENERATION = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_le
 
 A recognition model of a TrOCR network, which reads a line as a whole ([`TrOCRNetwork`](@ref)): its `network`, the bytes
 of each of its tokens (`tokens`, from token 0), which of them are special, as the start and end of a text (`special`),
-its beam search (`generation`, as [`TROCR_GENERATION`](@ref)) and its `metadata`. Made by [`load_trocr`](@ref); run by
-`recognise`.
+its beam search (`generation`, as [`TROCR_GENERATION`](@ref)), how a line is cut (`reading`) and its `metadata`. Made by
+[`load_trocr`](@ref) or [`load_ndlkotenocr`](@ref); run by `recognise`.
 
-A line is cut as the box around its outline and scaled to the network's square by Pillow's bilinear filter, as the
-image processor of PIL in transformers scales it. TrOCR does not say where on the line it read a character: its
-characters are spread evenly along the line. Its `network_output` is the probability of each token written (rows,
-token 0 first), with the probability of the others 0, one column for each token.
+With `reading = :trocr`, a line is cut as the box around its outline and scaled to the network's square by Pillow's
+bilinear filter, as the image processor of PIL in transformers scales it. With `reading = :ndlkotenocr`, as
+NDLkotenOCR cuts a line of classical Japanese, written from top to bottom: the box around its outline, less a tenth of
+its width on each side, turned a quarter to the left, its bands in OpenCV's order (blue, green, red), as NDLkotenOCR
+gives OpenCV's image to the image processor. TrOCR does not say where on the line it read a character: its characters
+are spread evenly along the line. Its `network_output` is the probability of each token written (rows, token 0
+first), with the probability of the others 0, one column for each token.
 """
 struct TrOCRRecogniser <: AbstractRecogniser
 	network::TrOCRNetwork
 	tokens::Vector{Vector{UInt8}}
 	special::BitVector
 	generation::NamedTuple
+	reading::Symbol
 	metadata::Dict{String, Any}
 end
 
@@ -106,13 +124,20 @@ function byte_level_bytes()
 end
 
 """
-The bytes of each token of the tokenizer `tokenizer.json` at `path` (from token 0), each read from its text by the
-byte-level alphabet, and which of them are special; its model must be byte-level BPE, as RoBERTa's.
+The bytes of each token of the tokenizer `tokenizer.json` at `path` (from token 0), and which of them are special: of
+a byte-level BPE, as RoBERTa's, each read from its text by the byte-level alphabet; of a WordPiece without a prefix of
+the pieces that continue a word, as NDLkotenOCR's, its text in UTF-8, as its decoder joins the tokens without spaces.
 """
 function trocr_tokens(path::AbstractString)
 	t = JSON.parse(read(path, String))
-	t["model"]["type"] == "BPE" || error("$(path) is not a BPE tokenizer.")
-	get(t["decoder"], "type", "") == "ByteLevel" || error("$(path) does not decode its tokens as bytes (ByteLevel).")
+	wordpiece = t["model"]["type"] == "WordPiece"
+	if wordpiece
+		get(t["decoder"], "type", "") == "WordPiece" && get(t["decoder"], "prefix", "##") == "" ||
+			error("$(path) is a WordPiece tokenizer whose decoder puts spaces between some tokens, which Seshat does not read.")
+	else
+		t["model"]["type"] == "BPE" || error("$(path) is neither a BPE nor a WordPiece tokenizer.")
+		get(t["decoder"], "type", "") == "ByteLevel" || error("$(path) does not decode its tokens as bytes (ByteLevel).")
+	end
 	vocabulary = t["model"]["vocab"]
 	count = maximum(values(vocabulary)) + 1
 	added = Dict(Int(a["id"]) => a for a in t["added_tokens"])
@@ -122,7 +147,7 @@ function trocr_tokens(path::AbstractString)
 	special = falses(count)
 	for (text, id) in vocabulary
 		haskey(added, id) && continue
-		tokens[id + 1] = [alphabet[c] for c in text]
+		tokens[id + 1] = wordpiece ? Vector{UInt8}(codeunits(String(text))) : [alphabet[c] for c in text]
 	end
 	for (id, a) in added
 		tokens[id + 1] = Vector{UInt8}(codeunits(String(a["content"])))
@@ -145,10 +170,13 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	get(e, "qkv_bias", true) && error("The encoder of $(folder) has biases of its queries, keys and values, which Seshat does not read.")
 	get(d, "scale_embedding", false) && error("The decoder of $(folder) scales its embeddings, which Seshat does not read.")
 	get(d, "use_learned_position_embeddings", true) || error("The decoder of $(folder) has sinusoidal positions, which Seshat does not read.")
-	get(e, "hidden_act", "gelu") == "gelu" && get(d, "activation_function", "gelu") == "gelu" ||
+	get(e, "hidden_act", "gelu") == "gelu" && get(d, "activation_function", get(d, "hidden_act", "gelu")) == "gelu" ||
 		error("$(folder) has an activation other than GELU, which Seshat does not read.")
-	path = joinpath(folder, "model.safetensors")
-	_, t = read_safetensors(read(path), path)
+	roberta = get(d, "model_type", "trocr") == "roberta"
+	roberta && get(d, "position_embedding_type", "absolute") != "absolute" &&
+		error("The decoder of $(folder) has positions other than absolute ones, which Seshat does not read.")
+	path = joinpath(folder, isfile(joinpath(folder, "model.safetensors")) ? "model.safetensors" : "pytorch_model.bin")
+	t = endswith(path, ".bin") ? read_pytorch(path) : last(read_safetensors(read(path), path))
 	found = NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}[]
 	function tensor(name)
 		haskey(t, name) || error("$(path) has no tensor $(name): it is not a TrOCR model as Seshat reads it.")
@@ -176,6 +204,9 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 		push!(blocks, PARSeqBlock(norm("$(b).layernorm_before", eps), attention, norm("$(b).layernorm_after", eps), matrix("$(b).intermediate.dense.weight"),
 			vector("$(b).intermediate.dense.bias"), matrix("$(b).output.dense.weight"), vector("$(b).output.dense.bias")))
 	end
+	encoder = (Int(e["image_size"]), p, patch_weight, vector("encoder.embeddings.patch_embeddings.projection.bias"),
+		copy(vector("encoder.embeddings.cls_token")), position, blocks, norm("encoder.layernorm", eps))
+	roberta && return roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; start, found)
 	decoder_heads = Int(d["decoder_attention_heads"])
 	function attention(name)
 		PARSeqAttention(matrix("$(name).q_proj.weight"), vector("$(name).q_proj.bias"), matrix("$(name).k_proj.weight"), vector("$(name).k_proj.bias"),
@@ -194,10 +225,50 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	embeddings.shape[1] >= outputs || error("$(path) embeds $(embeddings.shape[1]) tokens, fewer than its $(outputs) outputs.")
 	embedding = reshape(embeddings.values, width, :)[:, 1:outputs]
 	positions = reshape(copy(vector("decoder.model.decoder.embed_positions.weight")), width, :)
-	TrOCRNetwork(Int(e["image_size"]), p, patch_weight, vector("encoder.embeddings.patch_embeddings.projection.bias"),
-		copy(vector("encoder.embeddings.cls_token")), position, blocks, norm("encoder.layernorm", eps), embedding, positions,
-		norm("decoder.model.decoder.layernorm_embedding", 1.0f-5), layers, output_weight, vector("decoder.output_projection.bias"),
-		start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found)
+	TrOCRNetwork(encoder..., embedding, positions, norm("decoder.model.decoder.layernorm_embedding", 1.0f-5), layers, output_weight,
+		vector("decoder.output_projection.bias"), start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found,
+		nothing, nothing, -1)
+end
+
+"""
+The network of a `VisionEncoderDecoderModel` whose decoder is a RoBERTa, as NDLkotenOCR's, of the `encoder` read by
+[`trocr_network`](@ref) and the tensors of `path` (`tensor`, `vector`, `matrix` and `norm` read them): RoBERTa's layers,
+each normalised after its attention to the tokens before, its attention to the image and its feed-forward layer of
+GELU, with the epsilon of its configuration; its word embeddings with the token type 0 added, as RoBERTa adds them
+first; its positions, numbered from its padding index, a token of that index (`[UNK]` for NDLkotenOCR) at the padding
+position; its head before the output layer (`lm_head`: dense, GELU, normalisation), the output layer that of `lm_head`;
+and `enc_to_dec_proj`, from the encoder's width to the decoder's, when they differ.
+"""
+function roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; start::Int, found)
+	d = config["decoder"]
+	width = Int(d["hidden_size"])
+	heads = Int(d["num_attention_heads"])
+	eps = Float32(get(d, "layer_norm_eps", 1e-12))
+	padding = Int(get(d, "pad_token_id", 1))
+	function attention(name)
+		PARSeqAttention(matrix("$(name).self.query.weight"), vector("$(name).self.query.bias"), matrix("$(name).self.key.weight"),
+			vector("$(name).self.key.bias"), matrix("$(name).self.value.weight"), vector("$(name).self.value.bias"),
+			matrix("$(name).output.dense.weight"), vector("$(name).output.dense.bias"), heads)
+	end
+	layers = TrOCRDecoderLayer[]
+	for i in 0:Int(d["num_hidden_layers"]) - 1
+		l = "decoder.roberta.encoder.layer.$(i)"
+		push!(layers, TrOCRDecoderLayer(attention("$(l).attention"), norm("$(l).attention.output.LayerNorm", eps),
+			attention("$(l).crossattention"), norm("$(l).crossattention.output.LayerNorm", eps), matrix("$(l).intermediate.dense.weight"),
+			vector("$(l).intermediate.dense.bias"), matrix("$(l).output.dense.weight"), vector("$(l).output.dense.bias"),
+			norm("$(l).output.LayerNorm", eps)))
+	end
+	words = reshape(vector("decoder.roberta.embeddings.word_embeddings.weight"), width, :)
+	embedding = words .+ reshape(vector("decoder.roberta.embeddings.token_type_embeddings.weight"), width, :)[:, 1]
+	positions = reshape(copy(vector("decoder.roberta.embeddings.position_embeddings.weight")), width, :)
+	# RoBERTa's positions, from its padding index on, as TrOCR's from the third row, the padding position before them
+	padding == 1 || error("The decoder of $(path) numbers its positions from $(padding + 1), where Seshat reads them from 2.")
+	head = (matrix("decoder.lm_head.dense.weight"), vector("decoder.lm_head.dense.bias"), norm("decoder.lm_head.layer_norm", eps))
+	bridge = Int(config["encoder"]["hidden_size"]) == width ? nothing : (matrix("enc_to_dec_proj.weight"), vector("enc_to_dec_proj.bias"))
+	output_bias = vector("decoder.lm_head.decoder.bias")
+	TrOCRNetwork(encoder..., embedding, positions, norm("decoder.roberta.embeddings.LayerNorm", eps), layers,
+		matrix("decoder.lm_head.decoder.weight"), output_bias, start, Int(get(config, "eos_token_id", 2)),
+		Int(get(config, "pad_token_id", 1)), found, bridge, head, padding)
 end
 
 """
@@ -213,7 +284,39 @@ function load_trocr(folder::AbstractString; start::Int = 2, generation::NamedTup
 	tokens, special = trocr_tokens(joinpath(folder, "tokenizer.json"))
 	length(tokens) >= length(network.output_bias) ||
 		error("The tokenizer of $(folder) has $(length(tokens)) tokens, fewer than the $(length(network.output_bias)) outputs of its network.")
-	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, generation), Dict{String, Any}(metadata))
+	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, generation), :trocr, Dict{String, Any}(metadata))
+end
+
+"""
+	load_ndlkotenocr(folder; metadata) -> TrOCRRecogniser
+
+NDLkotenOCR's model of classical Japanese, its folder `model-ver2` as the National Diet Library publishes it
+(`model-ver2.zip`, unzipped): its network (`kotenseki-trocr-honkoku-ver2`, a `VisionEncoderDecoderModel` of a Vision
+Transformer and a RoBERTa, read from PyTorch's `pytorch_model.bin`, [`trocr_network`](@ref)), its tokens
+(`decoder-roberta-v3/tokenizer.json`, a character or a piece of a word each) and its beam search
+(`generation_config.json`: 4 beams, texts of 100 tokens at most, a length penalty of 2, no 3 tokens written twice);
+its lines cut and read as NDLkotenOCR reads them (`reading = :ndlkotenocr`, [`TrOCRRecogniser`](@ref)). Its origin
+(label, language and reference, those of its archive in `MODELS`) is in its metadata, as its folder is not the archive
+whose checksum `MODELS` holds.
+"""
+function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{String, Any}())
+	model_folder = joinpath(folder, "kotenseki-trocr-honkoku-ver2")
+	isdir(model_folder) || error("$(folder) is not NDLkotenOCR's folder model-ver2: it has no kotenseki-trocr-honkoku-ver2.")
+	g = JSON.parse(read(joinpath(model_folder, "generation_config.json"), String))
+	network = trocr_network(model_folder; start = Int(g["decoder_start_token_id"]))
+	tokens, special = trocr_tokens(joinpath(folder, "decoder-roberta-v3", "tokenizer.json"))
+	# the outputs that no token of the tokenizer has, written as nothing, as transformers decodes a token it lacks
+	outputs = length(network.output_bias)
+	if length(tokens) < outputs
+		append!(tokens, [UInt8[] for _ in length(tokens) + 1:outputs])
+		append!(special, trues(outputs - length(special)))
+	end
+	generation = (beams = Int(g["num_beams"]), length_penalty = Float64(g["length_penalty"]), no_repeat = Int(g["no_repeat_ngram_size"]),
+		max_length = Int(g["max_length"]), early_stopping = g["early_stopping"])
+	published = MODELS[:ndlkotenocr_archive]
+	origin = Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
+		"training_data" => published.training_data, "references" => copy(published.references)))
+	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)))
 end
 
 """Whether `folder` holds a TrOCR model, a `VisionEncoderDecoderModel` of transformers with its weights and tokenizer."""
@@ -222,6 +325,14 @@ function is_trocr_folder(folder::AbstractString)
 	config = JSON.parse(read(joinpath(folder, "config.json"), String))
 	get(config, "model_type", "") == "vision-encoder-decoder" && get(get(config, "decoder", Dict()), "model_type", "") == "trocr"
 end
+
+"""
+Whether `folder` is NDLkotenOCR's folder `model-ver2`, with the files [`load_ndlkotenocr`](@ref) reads: the configuration,
+beam search and weights of `kotenseki-trocr-honkoku-ver2` and the tokenizer of `decoder-roberta-v3`.
+"""
+is_ndlkotenocr_folder(folder::AbstractString) = isdir(folder) && all(f -> isfile(joinpath(folder, f)),
+	(joinpath("kotenseki-trocr-honkoku-ver2", "config.json"), joinpath("kotenseki-trocr-honkoku-ver2", "generation_config.json"),
+	joinpath("kotenseki-trocr-honkoku-ver2", "pytorch_model.bin"), joinpath("decoder-roberta-v3", "tokenizer.json")))
 
 """
 The line image `image` (bands, width, height), of numbers from 0 to 255, as transformers' image processor of PIL
@@ -418,6 +529,7 @@ end
 """The cache of a line encoded as `encoded`, with room for `tokens` tokens of each of `beams` beams at first."""
 function TrOCRCache(network::TrOCRNetwork, encoded::AbstractMatrix{Float32}, tokens::Int, beams::Int)
 	width = size(network.embedding, 1)
+	encoded = bridged(network, encoded)
 	product(weight, bias) = project!(similar(encoded, size(weight, 1), size(encoded, 2)), weight, bias, encoded)
 	memory = [(product(l.cross_attention.k_weight, l.cross_attention.k_bias), product(l.cross_attention.v_weight, l.cross_attention.v_bias))
 		for l in network.layers]
@@ -430,6 +542,7 @@ end
 line before; the keys and values of the tokens are written over as the new line's text is written.
 """
 function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatrix{Float32})
+	encoded = bridged(network, encoded)
 	for (l, layer) in enumerate(network.layers)
 		keys, values = cache.memory[l]
 		project!(keys, layer.cross_attention.k_weight, layer.cross_attention.k_bias, encoded)
@@ -437,6 +550,13 @@ function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatri
 	end
 	cache
 end
+
+"""
+The encoding `encoded` as the decoder's attention to the image takes it: through the layer from the encoder's width to
+the decoder's (`enc_to_dec_proj`) when the network has one, else as it is.
+"""
+bridged(network::TrOCRNetwork, encoded::AbstractMatrix{Float32}) = network.bridge === nothing ? encoded :
+	project!(Matrix{Float32}(undef, size(network.bridge[1], 1), size(encoded, 2)), network.bridge[1], network.bridge[2], encoded)
 
 """Room in `cache` for `tokens` tokens, the places twice as many when it has too few."""
 function make_room!(cache::TrOCRCache, tokens::Int)
@@ -510,7 +630,9 @@ function trocr_step!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, 
 	x, keys, values, q, heads, projected = (view(m, :, 1:n) for m in (buffers.x, buffers.keys, buffers.values, buffers.queries, buffers.heads, buffers.projected))
 	hidden, logits = view(buffers.hidden, :, 1:n), view(buffers.logits, :, 1:n)
 	for (j, t) in enumerate(tokens)
-		view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, position + 3)
+		# a token of RoBERTa's padding index at its padding position, as RoBERTa numbers it
+		place = t == network.padding_token ? network.padding_token + 1 : position + 3
+		view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, place)
 	end
 	layer_norm!(x, network.embedding_norm, x)
 	foreach(cache -> make_room!(cache, position + 1), caches)
@@ -541,6 +663,11 @@ function trocr_step!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, 
 		layer_norm!(x, layer.cross_norm, x .= x .+ project!(projected, c.out_weight, c.out_bias, heads))
 		trocr_gelu!(project!(hidden, layer.fc1_weight, layer.fc1_bias, x))
 		layer_norm!(x, layer.final_norm, x .= x .+ project!(projected, layer.fc2_weight, layer.fc2_bias, hidden))
+	end
+	if network.head !== nothing
+		# RoBERTa's head: dense, GELU, normalisation, before its output layer
+		weight, bias, norm = network.head
+		layer_norm!(x, norm, trocr_gelu!(project!(projected, weight, bias, x)))
 	end
 	project!(logits, network.output_weight, network.output_bias, x)
 end
@@ -712,12 +839,19 @@ line_image(model::TrOCRRecogniser, cut::Array{UInt8, 3}) = size(cut, 2) == 0 || 
 
 network_input(model::TrOCRRecogniser, image::Array{UInt8, 3}) = Float32.(image)
 
-"""The line `line` of `image` as TrOCR reads it: the pixels of the box from the least to less than the greatest x and y of its outline, cut to the page."""
+"""
+The line `line` of `image` as `model` reads it: the pixels of the box from the least to less than the greatest x and y
+of its outline, cut to the page; as NDLkotenOCR cuts it (`reading = :ndlkotenocr`), less a tenth of its width (rounded
+down) on each side, turned a quarter to the left (OpenCV's `ROTATE_90_COUNTERCLOCKWISE`), its bands blue, green, red.
+"""
 function line_cut(model::TrOCRRecogniser, image::Array{UInt8, 3}, line::TextLine)
 	xs, ys = first.(line.boundary), last.(line.boundary)
 	x0, x1 = clamp(minimum(xs), 0, size(image, 2)), clamp(maximum(xs), 0, size(image, 2))
 	y0, y1 = clamp(minimum(ys), 0, size(image, 3)), clamp(maximum(ys), 0, size(image, 3))
-	image[:, x0 + 1:x1, y0 + 1:y1]
+	model.reading == :ndlkotenocr || return image[:, x0 + 1:x1, y0 + 1:y1]
+	shift = (x1 - x0) ÷ 10
+	bands = size(image, 1) == 3 ? [3, 2, 1] : collect(1:size(image, 1))
+	reverse(permutedims(image[bands, x0 + shift + 1:x1 - shift, y0 + 1:y1], (1, 3, 2)); dims = 3)
 end
 
 """
@@ -821,11 +955,14 @@ weight_tensors(model::TrOCRRecogniser) = [(name = t.name, shape = copy(t.shape),
 """
 The architecture of the TrOCR model in `folder` (`model_specification`), read without loading its weights: the side
 of the square its encoder scales a line to, from its `config.json`, and as its `alphabet` the text of each of its
-tokens, from its `tokenizer.json`, the special ones as written (`<s>`, `</s>`).
+tokens, from its `tokenizer.json`, the special ones as written (`<s>`, `</s>`). Of NDLkotenOCR's folder `model-ver2`,
+the configuration of `kotenseki-trocr-honkoku-ver2` and the tokenizer of `decoder-roberta-v3`.
 """
 function trocr_specification(folder::AbstractString)
-	config = JSON.parse(read(joinpath(folder, "config.json"), String))
-	tokens, _ = trocr_tokens(joinpath(folder, "tokenizer.json"))
+	ndl = is_ndlkotenocr_folder(folder)
+	network_folder = ndl ? joinpath(folder, "kotenseki-trocr-honkoku-ver2") : folder
+	config = JSON.parse(read(joinpath(network_folder, "config.json"), String))
+	tokens, _ = trocr_tokens(ndl ? joinpath(folder, "decoder-roberta-v3", "tokenizer.json") : joinpath(folder, "tokenizer.json"))
 	side = Int(config["encoder"]["image_size"])
 	(task = "recognition", architecture = "TrOCR", vgsl = "", height = side, channels = 3, layers = vgsl_layer.(SubString{String}[]),
 		alphabet = token_text.(tokens), normalisation = nothing, classes = Dict{String, Vector{String}}(),
@@ -841,31 +978,46 @@ metadata_entries(model::TrOCRRecogniser) = Pair{String, Any}["normalization" => 
 """
 The parts of the network of `model`, in order, each with what it is, its weights and its output (height, channels and
 how many times narrower than the input it is), for `write_model_summary` and the checks: the patches embedded, the
-blocks of the encoder, its normalisation, the embeddings of the decoder, its layers and its output layer.
+blocks of the encoder, its normalisation, the embeddings of the decoder, its layers and its output layer; of a RoBERTa
+decoder, as NDLkotenOCR's, the projection from the encoder's width to the decoder's (`enc_to_dec_proj`) before the
+embeddings, and its head (`lm_head`: dense, GELU, normalisation and output layer) as the output layer.
 """
 function trocr_layers(model::TrOCRRecogniser)
 	n = model.network
+	roberta = n.head !== nothing
 	count(prefix) = sum(t -> t.count, (t for t in n.tensors if startswith(t.name, prefix)); init = 0)
+	encoder_width = length(n.cls)
 	width = size(n.embedding, 1)
 	down = n.size ÷ n.patch
 	output(h, c, d) = Dict("height" => h, "channels" => c, "width_divisor" => d)
 	layers = Dict{String, Any}[]
-	push!(layers, Dict{String, Any}("kind" => "convolution", "name" => "encoder.embeddings", "kernel" => [n.patch, n.patch], "filters" => width,
-		"stride" => [n.patch, n.patch], "weights" => count("encoder.embeddings."), "output" => output(down, width, n.patch)))
+	push!(layers, Dict{String, Any}("kind" => "convolution", "name" => "encoder.embeddings", "kernel" => [n.patch, n.patch], "filters" => encoder_width,
+		"stride" => [n.patch, n.patch], "weights" => count("encoder.embeddings."), "output" => output(down, encoder_width, n.patch)))
 	for (i, b) in enumerate(n.blocks)
-		push!(layers, Dict{String, Any}("kind" => "transformer", "name" => "encoder.encoder.layer.$(i - 1)", "heads" => b.attention.heads, "units" => width,
-			"mlp" => length(b.fc1_bias), "weights" => count("encoder.encoder.layer.$(i - 1)."), "output" => output(down, width, n.patch)))
+		push!(layers, Dict{String, Any}("kind" => "transformer", "name" => "encoder.encoder.layer.$(i - 1)", "heads" => b.attention.heads,
+			"units" => encoder_width, "mlp" => length(b.fc1_bias), "weights" => count("encoder.encoder.layer.$(i - 1)."),
+			"output" => output(down, encoder_width, n.patch)))
 	end
-	push!(layers, Dict{String, Any}("kind" => "layernorm", "name" => "encoder.layernorm", "weights" => count("encoder.layernorm."), "output" => output(down, width, n.patch)))
-	push!(layers, Dict{String, Any}("kind" => "embedding", "name" => "decoder.model.decoder.embed_tokens", "tokens" => size(n.embedding, 2),
-		"positions" => size(n.positions, 2) - 2, "weights" => length(n.embedding) + count("decoder.model.decoder.embed_positions.") +
-		count("decoder.model.decoder.layernorm_embedding."), "output" => output(1, width, 1)))
+	push!(layers, Dict{String, Any}("kind" => "layernorm", "name" => "encoder.layernorm", "weights" => count("encoder.layernorm."),
+		"output" => output(down, encoder_width, n.patch)))
+	n.bridge === nothing || push!(layers, Dict{String, Any}("kind" => "linear", "name" => "enc_to_dec_proj", "outputs" => width,
+		"weights" => count("enc_to_dec_proj."), "output" => output(down, width, n.patch)))
+	if roberta
+		push!(layers, Dict{String, Any}("kind" => "embedding", "name" => "decoder.roberta.embeddings", "tokens" => size(n.embedding, 2),
+			"positions" => size(n.positions, 2) - 2, "weights" => count("decoder.roberta.embeddings."), "output" => output(1, width, 1)))
+	else
+		push!(layers, Dict{String, Any}("kind" => "embedding", "name" => "decoder.model.decoder.embed_tokens", "tokens" => size(n.embedding, 2),
+			"positions" => size(n.positions, 2) - 2, "weights" => length(n.embedding) + count("decoder.model.decoder.embed_positions.") +
+			count("decoder.model.decoder.layernorm_embedding."), "output" => output(1, width, 1)))
+	end
+	stem = roberta ? "decoder.roberta.encoder.layer" : "decoder.model.decoder.layers"
 	for (i, l) in enumerate(n.layers)
-		push!(layers, Dict{String, Any}("kind" => "decoder", "name" => "decoder.model.decoder.layers.$(i - 1)", "heads" => l.self_attention.heads,
-			"units" => width, "mlp" => length(l.fc1_bias), "weights" => count("decoder.model.decoder.layers.$(i - 1)."), "output" => output(1, width, 1)))
+		push!(layers, Dict{String, Any}("kind" => "decoder", "name" => "$(stem).$(i - 1)", "heads" => l.self_attention.heads,
+			"units" => width, "mlp" => length(l.fc1_bias), "weights" => count("$(stem).$(i - 1)."), "output" => output(1, width, 1)))
 	end
-	push!(layers, Dict{String, Any}("kind" => "linear", "name" => "decoder.output_projection", "outputs" => length(n.output_bias),
-		"weights" => count("decoder.output_projection."), "output" => output(1, length(n.output_bias), 1)))
+	head = roberta ? "decoder.lm_head" : "decoder.output_projection"
+	push!(layers, Dict{String, Any}("kind" => "linear", "name" => head, "outputs" => length(n.output_bias),
+		"weights" => count("$(head)."), "output" => output(1, length(n.output_bias), 1)))
 	layers
 end
 
@@ -900,29 +1052,34 @@ end
 """
 The shape of each tensor of `network` that TrOCR's architecture implies, by its name, as PyTorch's, given its width,
 its blocks and layers, its input, its positions and `tokens`, its outputs, and the tokens its input embeddings hold:
-the feed-forward layers four times as wide as the width, as TrOCR's sizes have them.
+the feed-forward layers four times as wide as the width, as TrOCR's sizes have them. Of a RoBERTa decoder, as
+NDLkotenOCR's, `embedded` is the number of its token types, its width that of its input embeddings, its feed-forward
+layers as wide as that of its first layer, and the encoder's width that of its first token (`cls_token`), with the
+projection from the one to the other (`enc_to_dec_proj`) when they differ.
 """
 function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
+	e = length(network.cls)
 	d = size(network.embedding, 1)
 	p = network.patch
 	patches = (network.size ÷ p)^2
-	e = "encoder.embeddings"
-	shapes = Dict{String, Vector{Int}}("$(e).cls_token" => [1, 1, d], "$(e).patch_embeddings.projection.weight" => [d, 3, p, p],
-		"$(e).patch_embeddings.projection.bias" => [d], "$(e).position_embeddings" => [1, patches + 1, d],
-		"encoder.layernorm.weight" => [d], "encoder.layernorm.bias" => [d],
-		"decoder.model.decoder.embed_tokens.weight" => [embedded, d], "decoder.model.decoder.embed_positions.weight" => [size(network.positions, 2), d],
-		"decoder.model.decoder.layernorm_embedding.weight" => [d], "decoder.model.decoder.layernorm_embedding.bias" => [d],
-		"decoder.output_projection.weight" => [tokens, d], "decoder.output_projection.bias" => [tokens])
+	positions = size(network.positions, 2)
+	shapes = Dict{String, Vector{Int}}("encoder.embeddings.cls_token" => [1, 1, e], "encoder.embeddings.patch_embeddings.projection.weight" => [e, 3, p, p],
+		"encoder.embeddings.patch_embeddings.projection.bias" => [e], "encoder.embeddings.position_embeddings" => [1, patches + 1, e],
+		"encoder.layernorm.weight" => [e], "encoder.layernorm.bias" => [e])
 	for i in 0:length(network.blocks) - 1
 		b = "encoder.encoder.layer.$(i)"
 		for name in ("attention.attention.query", "attention.attention.key", "attention.attention.value")
-			shapes["$(b).$(name).weight"] = [d, d]
+			shapes["$(b).$(name).weight"] = [e, e]
 		end
-		merge!(shapes, Dict("$(b).attention.output.dense.weight" => [d, d], "$(b).attention.output.dense.bias" => [d],
-			"$(b).intermediate.dense.weight" => [4d, d], "$(b).intermediate.dense.bias" => [4d], "$(b).output.dense.weight" => [d, 4d],
-			"$(b).output.dense.bias" => [d], "$(b).layernorm_before.weight" => [d], "$(b).layernorm_before.bias" => [d],
-			"$(b).layernorm_after.weight" => [d], "$(b).layernorm_after.bias" => [d]))
+		merge!(shapes, Dict("$(b).attention.output.dense.weight" => [e, e], "$(b).attention.output.dense.bias" => [e],
+			"$(b).intermediate.dense.weight" => [4e, e], "$(b).intermediate.dense.bias" => [4e], "$(b).output.dense.weight" => [e, 4e],
+			"$(b).output.dense.bias" => [e], "$(b).layernorm_before.weight" => [e], "$(b).layernorm_before.bias" => [e],
+			"$(b).layernorm_after.weight" => [e], "$(b).layernorm_after.bias" => [e]))
 	end
+	network.head === nothing || return merge!(shapes, roberta_expected(network, tokens, embedded))
+	merge!(shapes, Dict("decoder.model.decoder.embed_tokens.weight" => [embedded, d], "decoder.model.decoder.embed_positions.weight" => [positions, d],
+		"decoder.model.decoder.layernorm_embedding.weight" => [d], "decoder.model.decoder.layernorm_embedding.bias" => [d],
+		"decoder.output_projection.weight" => [tokens, d], "decoder.output_projection.bias" => [tokens]))
 	for i in 0:length(network.layers) - 1
 		l = "decoder.model.decoder.layers.$(i)"
 		for attention in ("self_attn", "encoder_attn"), projection in ("q_proj", "k_proj", "v_proj", "out_proj")
@@ -938,19 +1095,49 @@ function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
 	shapes
 end
 
+# The shapes of the tensors of a RoBERTa decoder (`trocr_expected`), by the names of transformers' RobertaForCausalLM
+function roberta_expected(network::TrOCRNetwork, tokens::Int, types::Int)
+	e = length(network.cls)
+	d = size(network.embedding, 1)
+	m = isempty(network.layers) ? 4d : length(first(network.layers).fc1_bias)
+	r = "decoder.roberta.embeddings"
+	shapes = Dict{String, Vector{Int}}("$(r).word_embeddings.weight" => [size(network.embedding, 2), d],
+		"$(r).position_embeddings.weight" => [size(network.positions, 2), d], "$(r).token_type_embeddings.weight" => [types, d],
+		"$(r).LayerNorm.weight" => [d], "$(r).LayerNorm.bias" => [d],
+		"decoder.lm_head.dense.weight" => [d, d], "decoder.lm_head.dense.bias" => [d], "decoder.lm_head.layer_norm.weight" => [d],
+		"decoder.lm_head.layer_norm.bias" => [d], "decoder.lm_head.decoder.weight" => [tokens, d], "decoder.lm_head.decoder.bias" => [tokens])
+	e == d || merge!(shapes, Dict("enc_to_dec_proj.weight" => [d, e], "enc_to_dec_proj.bias" => [d]))
+	for i in 0:length(network.layers) - 1
+		l = "decoder.roberta.encoder.layer.$(i)"
+		for attention in ("attention", "crossattention")
+			for projection in ("self.query", "self.key", "self.value", "output.dense")
+				shapes["$(l).$(attention).$(projection).weight"] = [d, d]
+				shapes["$(l).$(attention).$(projection).bias"] = [d]
+			end
+			shapes["$(l).$(attention).output.LayerNorm.weight"] = [d]
+			shapes["$(l).$(attention).output.LayerNorm.bias"] = [d]
+		end
+		merge!(shapes, Dict("$(l).intermediate.dense.weight" => [m, d], "$(l).intermediate.dense.bias" => [m], "$(l).output.dense.weight" => [d, m],
+			"$(l).output.dense.bias" => [d], "$(l).output.LayerNorm.weight" => [d], "$(l).output.LayerNorm.bias" => [d]))
+	end
+	shapes
+end
+
 """
 	check_model(model::TrOCRRecogniser; text = nothing, source = nothing) -> NamedTuple
 
 The checks of the TrOCR model `model`, as [`check_model`](@ref) makes them of PARSeq: the tensors it reads, as its file
 holds them, against the shapes TrOCR's architecture implies (`trocr_expected`), tensor by tensor; its tokens against
-the outputs of its network, one for each; with `text`, the characters of `text` it cannot write, none, as its first
-tokens are the 256 bytes; and the entries of its metadata. `source` is the folder it was loaded from.
+the outputs of its network, one for each; with `text`, the characters of `text` it cannot write, those no token writes
+whole or byte by byte, none for a tokenizer whose first tokens are the 256 bytes, as TRIDIS v2's; and the entries of
+its metadata. `source` is the folder it was loaded from.
 """
 function check_model(model::TrOCRRecogniser; text::Union{AbstractString, Nothing} = nothing, source::Union{AbstractString, Nothing} = nothing)
 	n = model.network
 	outputs = length(n.output_bias)
 	found = Dict(t.name => t.shape for t in n.tensors)
-	embedded = first(get(found, "decoder.model.decoder.embed_tokens.weight", [outputs]))
+	embedded = n.head === nothing ? first(get(found, "decoder.model.decoder.embed_tokens.weight", [outputs])) :
+		first(get(found, "decoder.roberta.embeddings.token_type_embeddings.weight", [1]))
 	expected = trocr_expected(n, outputs, embedded)
 	rows = Any[]
 	for name in sort!(collect(union(keys(found), keys(expected))))
@@ -960,10 +1147,11 @@ function check_model(model::TrOCRRecogniser; text::Union{AbstractString, Nothing
 			matches = e !== nothing && e == f))
 	end
 	written = Set(UInt8(b) for t in model.tokens[1:outputs] if length(t) == 1 for b in t)
+	whole = Set(c for (t, s) in zip(model.tokens[1:outputs], model.special) if !s && isvalid(String(copy(t))) for c in String(copy(t)))
 	coverage = nothing
 	if text !== nothing
 		wanted = count_characters(text, nothing)
-		lacking = filter(((character, _),) -> !all(in(written), codeunits(string(character))), wanted)
+		lacking = filter(((character, _),) -> !(character in whole) && !all(in(written), codeunits(string(character))), wanted)
 		coverage = (form = nothing, characters = length(wanted), lacking = lacking,
 			share = isempty(wanted) ? 0.0 : sum(last, lacking; init = 0) / sum(last, wanted))
 	end

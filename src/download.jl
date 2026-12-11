@@ -149,6 +149,13 @@ const MODELS = Dict(
 	# trocr-large-handwritten (Li et al., 2023), its weights, its configuration and its tokenizer in one folder;
 	# load_model(:tridis_v2) loads them together (trocr.jl); its languages are those of its corpora, as Torres Aguilar
 	# (2025) names them, Spanish as its model card says, which does not say which languages of Spain, its training data the corpora its README lists
+	# NDLkotenOCR's recognition model of classical Japanese (github.com/ndl-lab/ndlkotenocr_cli, the National Diet
+	# Library, CC BY 4.0), the archive its Dockerfile downloads (model-ver2.zip, of 18 December 2023), of which
+	# model_path(:ndlkotenocr) unpacks the network and its tokenizer (trocr.jl)
+	:ndlkotenocr_archive => PublishedModel(
+		"https://lab.ndl.go.jp/dataset/ndlkotensekiocr/trocr/model-ver2.zip",
+		"model-ver2.zip", "7c6fc7bec32f64236ce38f026e36ab8fb741715761142085d4f9e277f339d489",
+		"ndlkotenocr", "Japanese", "", ["LLCCL...2023a"], "ndlkotenocr"),
 	:tridis_v2_weights => PublishedModel(
 		"https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts/resolve/a9893de9921ceb5db1845d06ac0a9c704d6f9bb2/model.safetensors",
 		"model.safetensors",
@@ -170,7 +177,8 @@ const MODELS = Dict(
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
-	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2")
+	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
+	:ndlkotenocr => "NDLkotenOCR")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -201,7 +209,9 @@ of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition`
 a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medium_det_config`, or
 `:pp_ocrv6_medium_det`, the folder of both; a file of PP-DocLayoutV4, `:pp_doclayoutv4_weights`,
 `:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three; a file of
-TRIDIS v2, `:tridis_v2_weights`, `:tridis_v2_config` or `:tridis_v2_tokenizer`, or `:tridis_v2`, the folder of the three)
+TRIDIS v2, `:tridis_v2_weights`, `:tridis_v2_config` or `:tridis_v2_tokenizer`, or `:tridis_v2`, the folder of the three;
+NDLkotenOCR's archive, `:ndlkotenocr_archive`, or `:ndlkotenocr`, the folder `model-ver2` of its network and tokenizer,
+unpacked from it by 7-Zip (`p7zip_jll`, which comes with Julia), the archive then removed)
 in its folder (`model_folder`), downloaded the first time it is asked for and
 checked against its SHA-256 checksum. A model found in the folder `models` of Seshat's scratch space itself, not in a
 folder of its own, is moved into its folder, when its checksum is the model's, rather than downloaded again.
@@ -213,6 +223,7 @@ function model_path(name::Symbol)
 	name == :pp_ocrv6_medium_det && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_det_weights, :pp_ocrv6_medium_det_config)]))
 	name == :pp_ocrv6_medium_rec && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_rec_weights, :pp_ocrv6_medium_rec_characters)]))
 	name == :tridis_v2 && return dirname(first([model_path(n) for n in (:tridis_v2_weights, :tridis_v2_config, :tridis_v2_tokenizer)]))
+	name == :ndlkotenocr && return ndlkotenocr_folder()
 	name = get(MODEL_ALIASES, name, name)
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
 	model = MODELS[name]
@@ -234,6 +245,26 @@ function model_path(name::Symbol)
 	path
 end
 
+# The files of NDLkotenOCR's archive its recognition model reads: its network and its tokenizer, not the training
+# state of its decoder's pretraining nor the preprocessor's tokenizer of Microsoft's TrOCR, which it does not use
+const NDLKOTENOCR_FILES = ["model-ver2/kotenseki-trocr-honkoku-ver2/config.json", "model-ver2/kotenseki-trocr-honkoku-ver2/generation_config.json",
+	"model-ver2/kotenseki-trocr-honkoku-ver2/pytorch_model.bin", "model-ver2/decoder-roberta-v3/tokenizer.json"]
+
+"""
+The folder `model-ver2` of NDLkotenOCR's recognition model, unpacked the first time from its archive (downloaded by
+`model_path(:ndlkotenocr_archive)`) by 7-Zip: only the files it reads (`NDLKOTENOCR_FILES`), the archive then removed.
+"""
+function ndlkotenocr_folder()
+	root = model_folder(MODELS[:ndlkotenocr_archive])
+	folder = joinpath(root, "model-ver2")
+	all(f -> isfile(joinpath(root, f)), NDLKOTENOCR_FILES) && return folder
+	archive = model_path(:ndlkotenocr_archive)
+	Base.run(pipeline(`$(p7zip_jll.p7zip()) x $(archive) -o$(root) -y $(NDLKOTENOCR_FILES)`; stdout = devnull))
+	all(f -> isfile(joinpath(root, f)), NDLKOTENOCR_FILES) || error("7-Zip did not unpack NDLkotenOCR's model from $(archive).")
+	rm(archive; force = true)
+	folder
+end
+
 """
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser}
 
@@ -242,7 +273,8 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
-manuscripts, a [`TrOCRRecogniser`](@ref)), downloaded the first time.
+manuscripts, a [`TrOCRRecogniser`](@ref)) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
+`TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)), downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 

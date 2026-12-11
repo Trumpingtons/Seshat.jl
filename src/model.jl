@@ -188,6 +188,8 @@ function load_model(path::AbstractString)
 	# saved it to, which holds its characters itself
 	# A TrOCR model, as transformers saves a VisionEncoderDecoderModel, as TRIDIS v2's
 	is_trocr_folder(path) && return load_trocr(path)
+	# NDLkotenOCR's folder model-ver2, as its archive holds it
+	is_ndlkotenocr_folder(path) && return load_ndlkotenocr(path)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
 	# A folder of PARSeq networks, as NDLOCR-Lite's
 	isdir(path) && return load_parseq_folder(path)

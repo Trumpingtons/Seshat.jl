@@ -79,12 +79,12 @@ A folder of PaddlePaddle's PP-OCRv6, or its `model.safetensors`, holds a recogni
 model of the architecture `"PP-OCRv6_medium_det"`, its input a page of any height (0) whose sides are rounded to a
 `multiple` of 32, with the one kind of object `text` in the group `"boxes"`; or PP-DocLayoutV4, a segmentation model
 of the architecture `"PP-DocLayoutV4"`, whose `height` is the `side` of the square of 800 pixels it scales a page to,
-with its 25 kinds of region in the group `"regions"`. A folder of a TrOCR model, as TRIDIS v2's, has the architecture
-`"TrOCR"`, its `height` the side of the square it scales a line to, and as its `alphabet` the text of each of its tokens.
+with its 25 kinds of region in the group `"regions"`. A folder of a TrOCR model, as TRIDIS v2's, or NDLkotenOCR's folder
+`model-ver2`, has the architecture `"TrOCR"`, its `height` the side of the square it scales a line to, and as its `alphabet` the text of each of its tokens.
 """
 function model_specification(path::AbstractString)
 	endswith(lowercase(path), ".traineddata") && return tesseract_file_specification(path)
-	is_trocr_folder(path) && return trocr_specification(path)
+	(is_trocr_folder(path) || is_ndlkotenocr_folder(path)) && return trocr_specification(path)
 	isdir(path) && is_doclayout_folder(path) && return doclayout_specification(path)
 	basename(path) == "model.safetensors" && is_doclayout_folder(dirname(abspath(path))) && return doclayout_specification(dirname(abspath(path)))
 	isdir(path) && is_paddledet_folder(path) && return paddledet_specification(path)

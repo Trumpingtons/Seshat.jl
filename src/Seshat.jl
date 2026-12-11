@@ -37,6 +37,7 @@ import SpecialFunctions
 import SHA
 import TOML
 import UUIDs
+import p7zip_jll
 
 export AbstractRecogniser, AbstractSegmenter, LineRecogniser, BaselineSegmenter
 export Character, load_model, probabilities, decode, transcription, cut_line, prepare_line
@@ -55,7 +56,7 @@ export show_layers, written_vgsl, show_rules, show_tensors, show_record
 export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
-export TrOCRRecogniser, load_trocr
+export TrOCRRecogniser, load_trocr, load_ndlkotenocr
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
@@ -79,6 +80,7 @@ include("onnx.jl")
 include("network.jl")
 include("model.jl")
 include("safetensors.jl")
+include("pytorch.jl")
 include("download.jl")
 include("examples.jl")
 include("pillow.jl")

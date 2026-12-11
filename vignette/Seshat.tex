@@ -1519,6 +1519,15 @@ pixels a side by Pillow's bilinear filter. On four lines of folio 228r of Leipzi
 Seshat writes the same tokens as Transformers, its decoder's outputs within 0.00006, in 6 to 10 s a line on an Apple
 M4. Like PARSeq, it does not say where on a line it read a character, and it cannot be fine-tuned.
 
+\textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
+of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
+version, downloaded the first time (472 MB) and unpacked by 7-Zip. Its decoder is a RoBERTa, 256 wide, that writes a
+character at a time from 4,800, after a projection of the encoder's output from 768 to 256. Seshat reads its weights
+from PyTorch's file, and cuts each line as NDLkotenOCR does: a tenth of its width taken off each side, turned a quarter
+to the left, then scaled to 384 pixels a side; four texts kept, no three tokens repeated, a length penalty of 2. On
+the 17 lines that NDLkotenOCR-Lite's RTMDet finds on its example page of the \emph{Taketori monogatari}, Seshat writes
+the same texts as Transformers, its decoder's outputs within 0.01, in 12 s for the page on an Apple M4.
+
 \textbf{What Seshat reads of ONNX.} An ONNX file holds a network as a graph: its nodes, each an operator of ONNX
 applied to tensors, as \texttt{MatMul}, a product of matrices; its weights; and its constants. ONNX Runtime runs such a
 graph node by node, and can run any graph whose operators it has. Seshat has no part of ONNX Runtime: it reads the

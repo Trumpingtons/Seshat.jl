@@ -9,7 +9,7 @@
 # PP-OCRv6 from Zenodo and BLLA from Kraken's repository. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
-# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 in trocr.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
+# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
 # the example in workflow.jl. The kernels' types and allocations are tested in performance/runtests.jl, in an environment
 # of its own.
 using Seshat, Test, JSON, Random
@@ -661,6 +661,6 @@ end
 	include("finetuning_steps.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
 	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
-	# TRIDIS v2, a download of 2.3 GB
+	# TRIDIS v2 and NDLkotenOCR, downloads of 2.3 GB and 472 MB
 	get(ENV, "SESHAT_TEST_TROCR", "false") == "true" && include("trocr.jl")
 end

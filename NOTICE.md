@@ -118,7 +118,7 @@ changed in being written in another language.
 ## Files ported from transformers
 
 `src/trocr.jl` is a port to Julia of Hugging Face's [transformers](https://github.com/huggingface/transformers) 5.8.1:
-the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/trocr/modeling_trocr.py`,
+the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/trocr/modeling_trocr.py`, `models/roberta/modeling_roberta.py`,
 `models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search (`generation/utils.py`) and its
 ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
 (`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
@@ -129,6 +129,12 @@ under the MIT licence. The test line `test/data/trocr_line.png` is cut from foli
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0
 International licence ([creativecommons.org/licenses/by/4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+`src/trocr.jl` also ports to Julia how [NDLkotenOCR](https://github.com/ndl-lab/ndlkotenocr_cli) at commit 939cbfa
+cuts and turns a line before reading it (`src/text_kotenseki_recognition/text_recognition.py`), Copyright the National
+Diet Library, under the Creative Commons Attribution 4.0 International licence, changed in being written in another
+language. NDLkotenOCR's model (`model-ver2.zip`), which `load_model(:ndlkotenocr)` downloads and unpacks, is the
+National Diet Library's, under the same licence.
 
 ## Unicode data
 
