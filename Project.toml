@@ -1,12 +1,11 @@
 name = "Seshat"
 uuid = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
-version = "0.1.46"
+version = "0.1.47"
 authors = ["Antonio Saragga Seabra"]
 
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 AppleAccelerate = "13e28ba4-7ad8-5781-acae-3021b1ed3924"
-Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
 ColorTypes = "3da002f7-5984-5a60-b8a6-cbb66c0b333f"
 Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
@@ -43,7 +42,6 @@ SeshatTesseractExt = "Tesseract_jll"
 [compat]
 ADTypes = "1"
 AppleAccelerate = "0.8"
-Base64 = "1"
 ColorTypes = "0.11, 0.12"
 Dates = "1"
 DifferentiationInterface = "0.7"

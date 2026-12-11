@@ -508,7 +508,7 @@ function decode(model::PARSeqRecogniser, output::AbstractMatrix{Float32})
 	[read[k] for k in eachindex(read) if !(read[k].text == " " && (stop(k - 1) || stop(k + 1)))]
 end
 
-# What a PARSeq model is, for the Transcription panel's Steps 3.1 to 3.6: its specification, its rules, its weights,
+# What a PARSeq model is, for the Transcribe a Document panel's Steps 3.1 to 3.6: its specification, its rules, its weights,
 # their checks and its row of the table of models, as for the models Kraken runs
 
 labels(model::PARSeqRecogniser) = ["", model.characters...]
@@ -652,7 +652,7 @@ end
 	write_graph_summary(path, model; name = "") -> path
 
 Writes to `path`, as JSON, the ONNX graphs of the model at `model`, a folder of PARSeq networks or the file of an RTMDet
-network, as `show_graph` reads them, for Pollis's Transcription panel: `name`, `architecture`, `networks`, `operators`
+network, as `show_graph` reads them, for Pollis's Transcribe a Document panel: `name`, `architecture`, `networks`, `operators`
 and `unknown`.
 """
 function write_graph_summary(path::AbstractString, model::AbstractString; name::AbstractString = "")

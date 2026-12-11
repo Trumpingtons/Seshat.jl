@@ -1,4 +1,4 @@
-# The workflow of automatic transcription, from a REPL, as Pollis's Transcription panel runs it: a document (its pages,
+# The workflow of automatic transcription, from a REPL, as Pollis's Transcribe a Document panel runs it: a document (its pages,
 # its transcription benchmark, the characters it holds), the regions of its pages and their reading order (optional),
 # its lines found, its lines read, and the text read compared with the benchmark. Each step prints what it finds, writes the files the panel writes, and ends
 # with its time, the memory it allocated, the matrix library and the number of Julia's threads.
@@ -29,7 +29,7 @@ function Base.show(io::IO, doc::Document)
 		doc.text_direction, doc.truth === nothing ? ", no benchmark" : ", a benchmark of $(length(doc.truth)) pages")
 end
 
-# The directions of writing, as Step 1 of the Transcription panel names them: the direction of the lines and the order
+# The directions of writing, as Step 1 of the Transcribe a Document panel names them: the direction of the lines and the order
 # of the lines on the page (Kraken's text direction), and the direction of the characters within a line
 const DIRECTIONS = Dict(
 	:auto => ("horizontal-lr", nothing),

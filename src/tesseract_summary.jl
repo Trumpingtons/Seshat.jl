@@ -1,4 +1,4 @@
-# What a model of Tesseract is, for the Transcription panel's Steps 4.1 to 4.6, as for the other models Seshat runs: its
+# What a model of Tesseract is, for the Transcribe a Document panel's Steps 4.1 to 4.6, as for the other models Seshat runs: its
 # specification read from its .traineddata file, its VGSL specification with its layers apart, the layers and tensors of
 # its network, the character or mark each output stands for, its row of the table of models, and the checks of its weights.
 

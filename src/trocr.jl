@@ -471,7 +471,7 @@ function decode(model::TrOCRRecogniser, output::AbstractMatrix{Float32})
 	characters
 end
 
-# What a TrOCR model is, for the Transcription panel's Steps 3.1 to 3.6: its specification, its rules, its weights,
+# What a TrOCR model is, for the Transcribe a Document panel's Steps 3.1 to 3.6: its specification, its rules, its weights,
 # their checks and its row of the table of models, as for PARSeq
 
 """The text of a token of `bytes`: its bytes as UTF-8, or, for a part of a character, each byte as <0xAB>."""

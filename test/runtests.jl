@@ -650,6 +650,8 @@ end
 				[Dict("text" => "ab", "colour" => "black"), Dict("text" => " ", "colour" => ""), Dict("text" => "cd", "colour" => "red"),
 					Dict("text" => " ", "colour" => ""), Dict("text" => "ef", "colour" => "struck")])
 	end
+	include("analysis.jl")
+	include("benchmarks.jl")
 	include("tesseract.jl")
 	include("lexicon.jl")
 	include("parseq.jl")

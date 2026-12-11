@@ -117,14 +117,14 @@ ships it, CATMuS Medieval and CATMuS-Print [Large], under the Creative Commons A
 and PP-OCRv6 [Medium], under the Apache 2.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum (a fingerprint of
 the file), and each model keeps its licence.
 
-\textbf{The steps in Pollis.} The Transcription panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
-\menupath{Transcribe a Document...}) runs Seshat in six steps, drawn below from left to right. Not every step is
-needed. The Layout Phase (step 2) is optional and left out at first: with it, PP-DocLayoutV4 finds the regions of each
+\textbf{The steps in Pollis.} The Transcribe a Document panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
+\menupath{Transcribe a Document...}) runs Seshat in five steps, drawn below from left to right. Not every step is
+needed. The Layout Phase (step 2) runs only when a layout model is chosen: PP-DocLayoutV4 then finds the regions of each
 page and their reading order, and the Segmentation Phase puts its lines in that order or finds them region by region.
-Validation Against Transcription Benchmark (step 5) and Comparison among ATR Systems (step 6) each need a transcription
-made by hand, which most documents do not have: they are on the page only when the choice at the top of step 1 says the
-pages have one. Comparison among ATR Systems is optional as well. The lines of the benchmark or a lines file of your
-own, taken in step 4.7, make the Segmentation Phase (step 3) unneeded.
+Validation Against Transcription Benchmark (step 5) needs a transcription made by hand, which most documents do not
+have: it is on the page only when the choice at the top of step 1 says the pages have one. The lines of the benchmark
+or a lines file of your own, taken in step 4.7, make the Segmentation Phase (step 3) unneeded. Pollis's Compare ATR
+Systems sets the readings of other systems beside Seshat's.
 \begin{center}
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}[font=\footnotesize, x=1cm, y=1cm,
@@ -137,28 +137,26 @@ own, taken in step 4.7, make the Segmentation Phase (step 3) unneeded.
   around/.style={arrow, rounded corners=4pt},
   part/.style={font=\scriptsize\bfseries, text=soft}]
   \foreach \i/\t/\o in {1/Document/0, 2/Layout\\Phase/1, 3/Segmentation\\Phase/0, 4/Recognition\\Phase/0,
-      5/Validation\\Against\\Transcription\\Benchmark/0, 6/Comparison\\among ATR\\Systems/1} {
+      5/Validation\\Against\\Transcription\\Benchmark/0} {
     \pgfmathsetmacro{\x}{(\i-1)*3.05}
     \ifnum\o=1 \node[optbox] (b\i) at (\x,0) {}; \node[optnum] at (\x-0.98,0) {\i};
     \else \node[box] (b\i) at (\x,0) {}; \node[num] at (\x-0.98,0) {\i}; \fi
     \node[title] at (\x-0.68,0) {\t};
   }
-  \node[draw=soft, rounded corners=6pt, minimum width=1cm, minimum height=0.55cm, font=\scriptsize, text=soft] (end) at (17.15,0) {End};
-  \foreach \i/\j in {1/2, 2/3, 3/4, 4/5, 5/6} {\draw[arrow] (b\i.east) -- (b\j.west);}
-  \draw[arrow] (b6.east) -- (end.west);
+  \node[draw=soft, rounded corners=6pt, minimum width=1cm, minimum height=0.55cm, font=\scriptsize, text=soft] (end) at (14.1,0) {End};
+  \foreach \i/\j in {1/2, 2/3, 3/4, 4/5} {\draw[arrow] (b\i.east) -- (b\j.west);}
+  \draw[arrow] (b5.east) -- (end.west);
   % the parts
-  \foreach \a/\b/\n in {1/1/DATASETS, 2/4/TRANSCRIPTION, 5/6/VALIDATION} {
+  \foreach \a/\b/\n in {1/1/DATASETS, 2/4/TRANSCRIPTION, 5/5/VALIDATION} {
     \draw[soft!60, line width=0.4pt] ($(b\a.north west)+(0,0.9)$) -- ($(b\b.north east)+(0,0.9)$);
     \node[part, anchor=south] at ($(b\a.north west)!0.5!(b\b.north east)+(0,0.95)$) {\n};
   }
-  % the ways around the optional steps, the Layout Phase's drawn under it, and around step 3, named over it
-  \draw[around] (b5.north) -- ++(0,0.45) -| (end.north);
-  \draw[around] (b1.south) -- ++(0,-0.45) -| (b3.south);
+  % the way around step 3, named over it
   \draw[around] (b2.north) -- ++(0,0.45) -| (b4.north);
   \node[font=\scriptsize\itshape, text=soft, anchor=south, inner sep=1pt] at ($(b3.north)+(0,0.47)$) {Loading the Lines of the Benchmark};
 \end{tikzpicture}}
 
-{\scriptsize\color{soft} Dashed: an optional step. A line over steps goes around them.}
+{\scriptsize\color{soft} A line over steps goes around them.}
 \end{center}
 
 \nmsection{From a page image to its text}
@@ -674,7 +672,7 @@ left. Seshat, as Kraken, needs the direction twice, and takes it in two settings
   \texttt{:L} (left to right), \texttt{:R} (right to left) or \texttt{nothing}, each line by its first strong
   character.
 \end{itemize}
-Pollis's Transcription panel sets both with one choice of its Text Directionality step:
+Pollis's Transcribe a Document panel sets both with one choice of its Text Directionality step:
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}p{46mm}p{30mm}p{17mm}>{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -807,7 +805,7 @@ write_alto("folio_12r.alto.xml", s)
 predictions = recognise(model, read_page("folio_12r.alto.xml"); base_direction = :L)
 \end{verbatim}
 }
-\noindent Pollis's Transcription panel does this for every page of a document with the choice \emph{Mirror Writing}
+\noindent Pollis's Transcribe a Document panel does this for every page of a document with the choice \emph{Mirror Writing}
 of its Text Directionality step, turning a page again only when it is new or has changed since it was last turned. Turning the page makes the letters face the right way, but the
 hand is still the writer's own: a model trained on other manuscripts, such as CATMuS Medieval, may read a personal hand
 poorly, and training it further on a few transcribed pages of the same notebooks usually helps. Drawings and notes in
@@ -900,7 +898,7 @@ character, and so in the size of the alphabet.
 Font Initiative (MUFI; \nmcite{haugen2015}{Haugen, 2015}). The notes are numbered N1, N2 and so on in the order of the
 codes, and characters with the same note share its number. In NFC, a single character for a letter with its accent, such
 as ã, is a \emph{letter with mark}, and a mark left apart has a note saying why, all such marks sharing it.
-\fn{write\_alphabet} saves the characters, in one or both forms, to the JSON file that Pollis's Transcription panel shows
+\fn{write\_alphabet} saves the characters, in one or both forms, to the JSON file that Pollis's Transcribe a Document panel shows
 as tables side by side.
 {\small\begin{verbatim}
 text = transcription_text("ground_truth")
@@ -922,7 +920,7 @@ test pages below scores. \fn{write\_comparison} writes, for the pages of a docum
 authoritative transcription, cut into stretches that match the other text or not. The two are lined up letter by letter with the fewest
 changes, a line break and a space counting as the same, and the rates of each page and of all the pages are added,
 with the letters and words of the authoritative transcription and how many of each were read wrongly. This
-is the file Pollis's Transcription panel shows side by side.
+is the file Pollis's Transcribe a Document panel shows side by side.
 {\small\begin{verbatim}
 text_read = [p.text for p in recognise(model, page)]
 truth = [line.text for line in read_page("folio_12r.gt.xml").lines]
@@ -931,136 +929,51 @@ write_comparison("comparison.json", [("folio_12r.jpg", text_read, truth)])
 \end{verbatim}
 }
 
-\nmsection{Vision-language models}
-A vision-language model reads a line of writing from its image and a written instruction, without having been trained
-on the document's script. \fn{write\_line\_images} draws a sample of the lines of an authoritative transcription at random, cuts each
-out of its page as an image (the rectangle around its outline), and writes beside them \fn{lines.json} (the page and
-line of each, without its text), \fn{instructions.txt}, the one text every model receives with each image, and
-\fn{TASK.md}, the same for a coding agent. \fn{vision\_read} sends each image with the instructions, and nothing else,
-to a model behind an OpenAI-compatible API, such as a llama-server that runs a model on this computer; a coding agent
-reads the images itself and writes \fn{readings.json}. \fn{line\_readings} reads either back, line by line, to measure
-with \fn{error\_rates}.
+\nmsection{What the text read holds}
+Three functions look into a text once read, with or without an authoritative transcription. \fn{word\_frequencies} counts
+each word of all the pages, the most frequent first; a word is a run of letters, marks and digits, after Unicode's form NFC,
+so that a letter and its accent written apart or together count as one, and in lower case unless \texttt{fold\_case = false}.
+\fn{concordance} gives each place a word comes, with the text before and after it, its page and its line: as many places
+as \fn{word\_frequencies} counts for it. \fn{uncertain\_lines} scores each line by the mean confidence of the characters
+read on it, spaces left out, and gives the lowest first, with the baseline and outline of each, to look at them on the page.
 {\small\begin{verbatim}
-lines = write_line_images("vision", pages; count = 40, instructions = "Transcribe this line ...")
-local_model = vision_read("http://127.0.0.1:8080/v1", "vision")   # a model on this computer
-agent = line_readings("vision")                                   # readings.json, by a coding agent
+frequencies = word_frequencies(predictions)      # word => count, the most frequent first
+show_word_frequencies(frequencies; top = 30)
+show_concordance(concordance(pages, predictions, "dominus"; width = 40))
+show_uncertain_lines(uncertain_lines(pages, predictions; top = 20))
 \end{verbatim}
 }
-On the example of Pollis's Transcription panel, Leipzig, Universitätsbibliothek, Ms 758, 40 lines were drawn (seed 1)
-from the 223 lines of folios 228r to 230v, and read on 3 December 2026 by three Claude models through Claude Code
-2.1.332, each in its own folder, allowed only to read and write files, at the effort of the Claude Code settings (high
-for Opus 5.5, medium for the others), with the instructions \emph{``This image is one
-line of writing from a medieval Latin manuscript. Transcribe it diplomatically: write the letters as they stand, keep
-each abbreviation with its sign as written, and neither expand nor correct anything. Answer with the text of the line
-only, in plain text, without LaTeX or other markup.''} CATMuS Medieval read the same lines from the outlines of the
-authoritative transcription. The model ids and tokens, time and cost are those Claude Code reported.
 
-\begin{center}\small\setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\linewidth}{@{}Xllrrrrrr@{}}
-\toprule
-\textbf{Reading} & \textbf{Claude Code} & \textbf{Effort} & \textbf{CER} & \textbf{WER} & \textbf{Tokens in$^{\dagger}$} &
-  \textbf{Tokens out} & \textbf{Time (s)} & \textbf{Cost (USD)}\\
-\midrule
-CATMuS Medieval 1.6.2$^{*}$ & -- & -- & 1.8\% & 10.2\% & -- & -- & -- & --\\
-Fable 5.2 (\texttt{claude-fable-5-2}) & 2.1.332 & medium & 5.5\% & 24.4\% & 436,057 & 10,990 & 116.9 & 1.549\\
-Sonnet 5.5 (\texttt{claude-sonnet-5-5}) & 2.1.332 & medium & 7.6\% & 38.0\% & 473,199 & 12,731 & 104.6 & 0.421\\
-Opus 5.5 (\texttt{claude-opus-5-5}) & 2.1.332 & high & 9.8\% & 40.1\% & 1,020,575 & 18,561 & 203.8 & 1.131\\
-\bottomrule
-\end{tabularx}
-\end{center}
-{\footnotesize $^{\dagger}$New input, cache written and cache read together: Fable 5.2 20, 64,696 and 371,341; Sonnet
-5.5 22, 63,199 and 409,978; Opus 5.5 46, 71,237 and 949,292.}
-
-\begin{pbox}{CATMuS Medieval's rates are most likely not a fair comparison}
-$^{*}$The pages come from CREMMA Medieval LAT, and \textbf{CREMMA Medieval LAT is part of the training data of CATMuS
-Medieval}. The model has most likely seen these very lines, with their transcriptions, while it was trained: its
-character error rate of 1.8\% and word error rate of 10.2\% measure how well it remembers its training data, not how
-well it reads an unseen manuscript, and \textbf{cannot be set beside the rates of the vision-language models}. On the
-unseen test pages of the ICDAR 2026 competition on medieval handwriting, CATMuS Medieval 1.6 had character error rates
-of 9.30\%, 7.92\% and 25.92\% on its three tasks.
-\end{pbox}
-
-Much of the vision-language models' error rates comes from the characters they choose, not from what they read: the
-authoritative transcription follows the CATMuS guidelines, with a tilde for the general sign of abbreviation (\early{scẽ}), where the
-models wrote a macron (\early{scē}), and a round s where Opus 5.5 kept the long s (\early{ſancta}). The rectangle around
-a line may also hold parts of the lines above and below. Opus 5.5 ran at a higher effort than the other two, so the
-three differ in more than the model.
-
-Besides Claude Code's own system prompt, each agent was given the command that started it, in its own folder,
-\lstinline[basicstyle=\ttfamily\small]{claude -p "<first message>" --model <model id> --allowedTools "Read,Write"},
-its first message, \emph{``Read the skill \textless the skill's file\textgreater\ and follow its instructions in this
-folder, \textless the folder\textgreater.''}, and the skill Transcribe Lines of the Pollis Agents plugin, below, word
-for word, which sends it to the folder's \fn{TASK.md}: the instructions above and the list of the line images.
-{\lstset{basicstyle=\ttfamily\scriptsize, columns=fullflexible, keepspaces=true, breaklines=true, upquote=true,
-  frame=leftline, xleftmargin=6pt, framexleftmargin=6pt, aboveskip=6pt, belowskip=6pt}
-\begin{lstlisting}
----
-name: transcribe-lines
-description: "Transcribe the line images of a folder on your own, as one of the systems a Pollis comparison of automatic text recognition measures: read each image yourself, follow the instructions of TASK.md exactly, and write readings.json with the text of every line, with no questions to anyone. Triggers include 'transcribe the line images of TASK.md', 'transcribe these lines', 'Comparison among ATR Systems', 'Frontier Vision-Language Models'."
-metadata:
-  updated: "2026-12-03"
----
-
-# Transcribe Lines
-
-You are one of the systems compared by the Transcription panel of Pollis (**Explore > Transcription > Transcribe a Document...**, Step 6, Comparison among ATR Systems). Pollis cut lines of writing out of the pages of a document into images, and the same images, with the same instructions, go to the other systems: models trained for text recognition and vision-language models run on this computer. Pollis then measures every system's text against a transcription made by hand, which you do not have, by its character and word error rates.
-
-Nobody will answer questions while you work: decide for yourself.
-
-## What you are given
-
-Your folder, the one you start in, holds:
-
-- **`TASK.md`**: the instructions for the transcription, word for word as the person who started you wrote them in Pollis, and the list of the line images.
-- **`line-01.png`, `line-02.png`, ...**: one line of writing each, cut out of its page.
-- **`lines.json`**: which page and which line of it each image is. It holds no text.
-- **`instructions.txt`**: the instructions of `TASK.md` alone, as the other systems receive them.
-
-## Rules
-
-- **Read each image yourself**, by looking at it. Run no program that reads text from images: no OCR, no other model, no script. The comparison measures how well you read.
-- **Follow the instructions of `TASK.md`**, and nothing else, for what to write: whether abbreviations are kept or expanded, how special signs are written, what to do with letters you cannot read. Add no conventions of your own.
-- **Stay in your folder.** Read nothing outside it, and do not look for a transcription of the document, on this computer or on the web: the text made by hand is what you are measured against.
-- **One line of text for each image**: what is written on that line, without a line break, quotation marks, the file's name or a comment. Where a line cannot be read at all, write `""`.
-- **Never skip an image.** Every file listed in `TASK.md` gets an entry, in the order listed.
-
-## What you write
-
-One file, in your folder: **`readings.json`**, with the text of every line, in this form:
-
-```json
-{
-  "readings": [
-    { "file": "line-01.png", "text": "the text of the first line" },
-    { "file": "line-02.png", "text": "the text of the second line" }
-  ]
-}
-```
-
-Write it as valid JSON in UTF-8, with the characters as they should appear (no `\u` escapes needed). Write it once all the lines are read, or as you go, rewriting the whole file each time.
-
-## Steps
-
-1. Read `TASK.md`.
-2. Look at each line image in turn, and write down its text as the instructions ask.
-3. Write `readings.json` with an entry for every image, in the order of `TASK.md`. Read it back with your own tools, with no command or script, and check that it is valid JSON, with as many entries as there are images, each under the right file.
-4. Stop, with one sentence: the number of lines transcribed, and how many could not be read.
-\end{lstlisting}
-}
-
-\nmsection{Several systems side by side}
-A reading is a name with the lines read on each page, under the name of the page's image without its extension
-(\fn{page\_stem}): \fn{page\_readings} gives one from pages or their ALTO or PAGE files, and \fn{model\_readings} from
-a recognition model reading the lines of the pages given, those of an authoritative transcription, say. \fn{system\_rates} measures each
-reading against the authoritative transcription, over the pages it shares with it, \fn{show\_rates} prints the rows, and
-\fn{write\_systems} writes them for Pollis's Transcription panel. \fn{by\_line} gives a reading line by line, as the
-vision-language models' are, and \fn{system\_rates} measures those over a sample of lines. \fn{kraken\_pages} runs Kraken 7.2 itself, in Python (\nmcite{kiessling2019}{Kiessling, 2019}): BLLA finds the lines of
-each page and CATMuS Medieval 1.6.2 reads them, from the same files Seshat.jl reads, writing ALTO or PAGE files; and
-\fn{kraken\_readings} has CATMuS Medieval 1.6.2, run by Kraken, read the lines of an authoritative transcription. CondaPkg installs
-Python 3.12, Kraken 7.2 and PyTorch the first time, about 1 to 2~GB.
+\nmsection{Measures of ATR benchmarks}
+Four more measures score a transcription as the benchmarks of the field score it, each computed as the benchmark's own
+code computes it. \fn{baseline\_scores} gives the baseline precision, recall and F-value of cBAD, by the evaluation
+scheme of READ-BAD (\nmcite{gruning2018}{Grüning et al., 2018}), as Transkribus's TranskribusBaseLineEvaluationScheme
+computes them: each baseline of the authoritative transcription has a tolerance, a quarter of the distance to the next
+line; a point within it counts fully, and less and less up to three times it. \fn{text\_edit\_distance} and
+\fn{reading\_order\_distance} give the Text Edit and the Reading Order Edit of OmniDocBench (\nmcite{ouyang2025}{Ouyang et
+al., 2025}): the edits that turn the text read into the authoritative one, on its letters and digits alone, divided by the
+length of the longer, and the same on the order of the lines, matched by their outlines. A page of a manuscript, without
+blocks, is scored as one block. \fn{error\_rate\_mean} is the mean of the word and character error rates, by which READ
+2016 ranks (\nmcite{sanchez2016}{Sánchez et al., 2016}).
 {\small\begin{verbatim}
-readings = ["Ported CATMuS Medieval 1.6.2 run by Seshat.jl" => model_readings(model, truth_pages),
-    "BLLA and CATMuS Medieval 1.6.2, run by Kraken 7.2" => page_readings(kraken_pages(images, "kraken"))]
+show_baseline_scores(baseline_scores(segmentations, truth_pages))
+text_edit_distance(compare_pages(pages, predictions, truth)[1]).distance
+reading_order_distance(segmentations, truth_pages).distance
+error_rate_mean(text_read, truth)
+\end{verbatim}
+}
+
+\nmsection{Several readings side by side}
+A reading is a name with the lines read on each page, under the name of the page's image without its extension
+(\fn{page\_stem}): \fn{page\_readings} gives one from pages or their ALTO or PAGE files, written by any system, and
+\fn{model\_readings} from a recognition model reading the lines of the pages given, those of an authoritative
+transcription, say. \fn{system\_rates} measures each reading against the authoritative transcription, over the pages it
+shares with it, \fn{show\_rates} prints the rows, and \fn{write\_systems} writes them. \fn{by\_line} gives a reading line
+by line, and \fn{system\_rates} measures readings given so over a sample of lines. Pollis's Compare ATR Systems sets
+Seshat's readings beside those of other systems.
+{\small\begin{verbatim}
+readings = ["CATMuS Medieval 1.6.2" => model_readings(catmus, truth_pages),
+    "PP-OCRv6 [Medium]" => model_readings(ppocr, truth_pages)]
 show_rates(system_rates(readings, transcribed_pages("truth")))
 \end{verbatim}
 }
@@ -1877,7 +1790,7 @@ with BLLA and CATMuS Medieval 1.6.2, the same files in both.
 \begin{valuetable}{@{}P{25mm} L@{}}
  & How the times were taken \\ \midrule
 Threads & Julia and PyTorch each on one thread: Julia started with one thread, Kraken with its own default of one thread for PyTorch; the products of matrices by Apple's Accelerate in both, in its default mode, which uses several threads \\
-Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 3 and 4 of Seshat's workflow, as Steps 3.7 and 4.8 of Pollis's Transcription panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
+Julia & Julia 1.13.4 on an Apple M4, finding the lines with \fn{segment} and reading them with \fn{recognise}, Steps 3 and 4 of Seshat's workflow, as Steps 3.7 and 4.8 of Pollis's Transcribe a Document panel do, in a new Julia session, with Seshat precompiled, so that the times hold what is still compiled at the first page \\
 Kraken & Kraken 7.2 on PyTorch 2.14.0, in one call of \texttt{kraken segment -bl \ldots\ ocr} for the seven pages; its time reading the lines is the sum of the times of its progress bars \\
 \end{valuetable}
 
@@ -1896,8 +1809,7 @@ and a word error rate of 19.8\%. How Seshat came to these times, from 4~min~37~s
 
 \nmsub{PP-OCRv6 [Medium], run by Seshat and by Kraken}
 PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
-Kraken 7.3, is run by Kraken 7.2 through \fn{kraken\_pages} and \fn{kraken\_readings} with
-\texttt{model = :ppocr\_medium}, and by Seshat with \texttt{recognition = :ppocr\_medium}. On the same seven pages, Julia and PyTorch each on one
+Kraken 7.3, is run by Kraken 7.2 with \texttt{-m} naming its file, and by Seshat with \texttt{recognition = :ppocr\_medium}. On the same seven pages, Julia and PyTorch each on one
 thread and Accelerate in its default mode, as above, Kraken on 6 December and Seshat on 7 December 2026, each read the lines BLLA finds and the lines of the
 benchmark:
 \begin{valuetable}{@{}P{22mm} L P{12mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm}@{}}
@@ -1913,7 +1825,7 @@ The benchmark's & PP-OCRv6 [Medium] & Kraken & 5 min 19 s & 5 min 5 s & 4.5\% & 
 \end{valuetable}
 On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 3 (55 s) and 4 (43 s) of its workflow
 (1 min 1 s and 3 min 8 s with PP-OCRv6 [Medium]),
-Steps 3.7 and 4.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition
+Steps 3.7 and 4.8 of Pollis's Transcribe a Document panel; on the benchmark's lines nothing is segmented, so it is recognition
 only, Step 4 for Seshat, with the error rates computed, Step 5.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of
 the times of its progress bars.
 The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error
@@ -1930,7 +1842,7 @@ abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more
 \begin{figure}[h]
 \centering
 \includegraphics[width=\linewidth]{resources/transcription_flowchart_0119.png}
-\caption{\small The Transcription panel's flowchart after a run of all its steps on the seven pages of the example with Seshat 0.1.19, OpenBLAS and one thread, the models run a second time in the session: 4~min~37~s to find the lines (Step~2.7), 3~min~34~s to read them (Step~3.8) and 3~min~2~s to read the benchmark's own lines (Step~4.3).}
+\caption{\small The Transcribe a Document panel's flowchart after a run of all its steps on the seven pages of the example with Seshat 0.1.19, OpenBLAS and one thread, the models run a second time in the session: 4~min~37~s to find the lines (Step~2.7), 3~min~34~s to read them (Step~3.8) and 3~min~2~s to read the benchmark's own lines (Step~4.3).}
 \end{figure}
 Both engines were profiled on one page of the example, folio 228r, on one thread, the same day: BLLA finding its lines,
 and CATMuS Medieval 1.6.2 reading the 31 lines of the page's ALTO file, the same lines in both. Seshat was profiled with
@@ -2306,6 +2218,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{gacek2009}{Gacek, A. (2009). \emph{Arabic manuscripts: a vademecum for readers}. Handbook of Oriental Studies, Section 1, 98. Leiden: Brill. \nmdoi{10.1163/ej.9789004170360.i-350}}
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
+\nmref{gruning2018}{Grüning, T., Labahn, R., Diem, M., Kleber, F. and Fiel, S. (2018). READ-BAD: a new dataset and evaluation scheme for baseline detection in archival documents. \emph{2018 13th IAPR International Workshop on Document Analysis Systems (DAS)}, 351--356. \nmdoi{10.1109/DAS.2018.38}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
 \nmref{hu2020}{Hu, W., Cai, X., Hou, J., Yi, S. and Lin, Z. (2020). GTC: guided training of CTC towards efficient and accurate scene text recognition. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11005--11012. \nmdoi{10.1609/aaai.v34i07.6735}}
@@ -2320,8 +2233,10 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{lyu2022}{Lyu, C., Zhang, W., Huang, H., Zhou, Y., Wang, Y., Liu, Y., Zhang, S. and Chen, K. (2022). RTMDet: an empirical study of designing real-time object detectors. arXiv:2212.07784. \href{https://doi.org/10.48550/arXiv.2212.07784}{\color{pblue}doi:10.48550/arXiv.2212.07784}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
 \nmref{newton1687}{Newton, I. (1687). \emph{Philosophiae naturalis principia mathematica}. Londini: Jussu Societatis Regiae ac typis Josephi Streater. The Boston Public Library's copy on the Internet Archive, \href{https://archive.org/details/philosophiaenatu00newt_0}{\color{pblue}archive.org/details/philosophiaenatu00newt\_0}; its keyboarded text, EEBO-TCP A52251, Text Creation Partnership (2003), CC0 1.0, \href{https://github.com/textcreationpartnership/A52251}{\color{pblue}github.com/textcreationpartnership/A52251}}
+\nmref{ouyang2025}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao, X., Shi, J., Wu, F., Chu, P., Liu, M., Li, Z., Xu, C., Zhang, B., Shi, B., Tu, Z. and He, C. (2025). OmniDocBench: benchmarking diverse PDF document parsing with comprehensive annotations. \emph{2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 24838--24848. \nmdoi{10.1109/cvpr52734.2025.02313}}
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
+\nmref{sanchez2016}{Sánchez, J. A., Romero, V., Toselli, A. H. and Vidal, E. (2016). ICFHR2016 competition on handwritten text recognition on the READ dataset. \emph{2016 15th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 630--635. \nmdoi{10.1109/ICFHR.2016.0120}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}

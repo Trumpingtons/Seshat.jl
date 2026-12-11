@@ -14,7 +14,6 @@ processors under Linux and Windows, or with the environment variable `SESHAT_BLA
 module Seshat
 
 import ADTypes
-import Base64
 import ColorTypes
 import Dates
 import DifferentiationInterface
@@ -47,13 +46,12 @@ export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
 export ctc_loss, ctc_gradient, fine_tune, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
-export write_line_images, line_instructions, vision_read, line_readings
-export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems, kraken_pages, kraken_readings, kraken_command
+export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems
 export compared_readings, ground_truth_pages, add_reading!, compare_systems, show_error_rates, show_left_out
 export pages_folder, document_path, layout_files, mirror_pages, write_description, transcription_format, segment_pages, write_lines
 export licence_name, writing_direction, transcription_kind
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
-export show_layers, written_vgsl, show_rules, show_tensors, show_record, show_line_images, show_line_readings, line_image_count
+export show_layers, written_vgsl, show_rules, show_tensors, show_record
 export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
@@ -63,11 +61,13 @@ export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_co
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
+export transcription_words, word_frequencies, show_word_frequencies, concordance, show_concordance, uncertain_lines, show_uncertain_lines
+export baseline_scores, show_baseline_scores, text_edit_distance, reading_order_distance, error_rate_mean
 # the gradient of fine_tune and ctc_gradient (`backend`), from ADTypes: Seshat's own backward pass or an
 # automatic differentiation
 using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
-# the workflow of Steps 1 to 5 of Pollis's Transcription panel, from a REPL
+# the workflow of Steps 1 to 5 of Pollis's Transcribe a Document panel, from a REPL
 export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
 # the steps of the Fine-Tune panels: the pages and the base model, a training in a process of its own, the test, the best model saved
 export layout_pages, load_base_segmenter, show_kinds, save_best_model, TrainingRun, start_training, show_training, stop_training,
@@ -109,8 +109,9 @@ include("document.jl")
 include("tex.jl")
 include("hocr.jl")
 include("alphabet.jl")
+include("analysis.jl")
+include("benchmarks.jl")
 include("checks.jl")
-include("vision.jl")
 include("leptonica.jl")
 include("tesseract_lstm.jl")
 include("tesseract_beam.jl")

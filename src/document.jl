@@ -72,7 +72,7 @@ const LICENCES = Dict("ccby" => "CC BY 4.0", "ccbysa" => "CC BY-SA 4.0", "ccbync
 """
 	licence_name(choice; other = "") -> String
 
-The name of the licence `choice`, as the Transcription panel's Licence of the Images and Licence of the Transcription give it: `"ccby"` (CC BY 4.0),
+The name of the licence `choice`, as the Transcribe a Document panel's Licence of the Images and Licence of the Transcription give it: `"ccby"` (CC BY 4.0),
 `"ccbysa"`, `"ccbync"`, `"ccbyncsa"`, `"ccbynd"`, `"ccbyncnd"` (the Creative Commons licences, 4.0), `"cc0"` (CC0 1.0),
 `"pdm"` (Public Domain Mark), `"copyright"` (In Copyright) or `"unknown"` (Not Known); `"other"` gives `other`, a
 licence written out.
@@ -96,7 +96,7 @@ const WRITING_DIRECTIONS = Dict{String, Tuple{String, Union{Symbol, Nothing}}}("
 """
 	writing_direction(choice) -> (text_direction, base_direction)
 
-Which way the writing of a document runs, as the Transcription panel's Text Directionality gives it: `text_direction`,
+Which way the writing of a document runs, as the Transcribe a Document panel's Text Directionality gives it: `text_direction`,
 the order of the lines on a page, which [`segment_pages`](@ref) takes, and `base_direction`, that of the characters of
 a line, which `recognise` takes (`nothing` for the direction of each line's first strong character):
 
@@ -128,7 +128,7 @@ const TRANSCRIPTION_KINDS = Dict("graphematic" => "graphematic: the letters and 
 """
 	transcription_kind(choice) -> String
 
-The kind of transcription of a benchmark, as the Transcription panel's Kind of Transcription gives it, with what it
+The kind of transcription of a benchmark, as the Transcribe a Document panel's Kind of Transcription gives it, with what it
 keeps of the text: `"graphematic"` (the letters and signs as written, abbreviations not expanded), `"semidiplomatic"`
 (abbreviations expanded, spelling kept), `"normalised"` (abbreviations expanded, spelling and punctuation modernised)
 or `"unknown"`.

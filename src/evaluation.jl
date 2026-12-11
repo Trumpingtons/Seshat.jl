@@ -1,5 +1,5 @@
 # The text read on a page measured against an authoritative transcription: the character and word error rates, and the two texts side
-# by side with what differs marked, for Pollis's Transcription panel.
+# by side with what differs marked, for Pollis's Transcribe a Document panel.
 
 """The lines `lines` as one text in Unicode's normalisation form `form`, each line's runs of whitespace made one space."""
 function page_text(lines, form::Symbol)
@@ -140,7 +140,7 @@ end
 """
 	write_comparison(path, pages; form = :NFD, left_out = [])
 
-Writes to the JSON file at `path` the text read on each page beside its authoritative transcription, for Pollis's Transcription panel:
+Writes to the JSON file at `path` the text read on each page beside its authoritative transcription, for Pollis's Transcribe a Document panel:
 `pages`, a vector of `(name, read, truth)`, the page's name and its two texts, each a vector of lines. For each page,
 its `name`, `cer`, `wer`, the `characters` and `words` of its authoritative transcription and the `character_errors` and
 `word_errors` of the text read (the edits that make it the authoritative transcription), and the `read` and `truth` texts cut into
