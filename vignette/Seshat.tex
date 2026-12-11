@@ -1974,8 +1974,8 @@ checked to find the same lines and read the same text:
   at once, not point by point.
 \item \textbf{The matrix library.} OpenBLAS ran on the M4 with its kernel for Arm's Neoverse N1 server cores, at 16
   billion operations a second; PyTorch is built with Accelerate, which uses the chip's matrix unit, at 170. Seshat
-  loads AppleAccelerate.jl, so that on a Mac Accelerate is its matrix library too; on a processor of Intel,
-  \texttt{using MKL} makes Intel's oneMKL the matrix library in the same way.
+  loads AppleAccelerate.jl, so that on a Mac Accelerate is its matrix library too; on Intel and AMD processors under
+  Linux and Windows, it loads MKL.jl, which makes Intel's oneMKL the matrix library in the same way.
 \item \textbf{The LSTM layers.} BLLA's take the 300 or 450 rows, or columns, of the map a step at a time together,
   and CATMuS Medieval's the lines of a page, each with its own length, each step one product for all of them, as
   PyTorch takes a batch: BLLA's four layers take 0.5 s a page, against 2.1 s one row at a time and Kraken's 3.4 s.

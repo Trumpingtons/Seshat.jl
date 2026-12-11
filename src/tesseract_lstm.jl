@@ -499,7 +499,7 @@ end
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The fast forward pass (exact = false): the same layers, their sums not in Tesseract's order but as Seshat's other
-# models take them, through the matrix library of the session (Accelerate on macOS, oneMKL with `using MKL`, else
+# models take them, through the matrix library of the session (Accelerate on macOS, oneMKL on Intel and AMD processors, else
 # OpenBLAS): the products of the inputs of every step one product, the rows of an LSTM (sequences of their own) a step
 # at a time together, those of each of Julia's threads, so that the outputs differ from Tesseract's in the last digits
 # of single precision

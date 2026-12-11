@@ -5,16 +5,15 @@ Automated text recognition of historical documents in Julia: recognition and seg
 such as CATMuS Medieval and BLLA, read from the files Kraken saves (Core ML or safetensors) and computed as Kraken
 computes them, behind an interface (`AbstractRecogniser`, `AbstractSegmenter`) that other kinds of model can implement.
 
-On macOS, loading Seshat makes Apple's Accelerate the matrix library of the Julia session, as it is PyTorch's in
-Kraken: AppleAccelerate.jl forwards Julia's BLAS and LAPACK to it through libblastrampoline, for every package of the
-session. Elsewhere, OpenBLAS stays; on Intel and AMD processors, `using MKL` before Seshat's models run makes oneMKL
-the matrix library instead.
+Loading Seshat makes the matrix library of the system that of the Julia session, for every package of it: on macOS,
+Apple's Accelerate, as it is PyTorch's in Kraken, through AppleAccelerate.jl; on Intel and AMD processors under Linux
+and Windows, the systems Intel publishes it for, Intel's oneMKL, through MKL.jl. Each package forwards Julia's BLAS and
+LAPACK to its library through libblastrampoline, and each is loaded on its systems alone. Elsewhere, as on ARM
+processors under Linux and Windows, or with the environment variable `SESHAT_BLAS` set to `OpenBLAS`, OpenBLAS stays.
 """
 module Seshat
 
 import ADTypes
-# loaded for its effect: on macOS 13.4 or later, Accelerate becomes the matrix library of the session; nothing elsewhere
-import AppleAccelerate
 import Base64
 import ColorTypes
 import Dates
@@ -149,5 +148,41 @@ const default_normalization = default_normalisation
 export recognize, AbstractRecognizer, LineRecognizer, TesseractRecognizer
 
 include("precompile.jl")
+
+"""AppleAccelerate.jl and MKL.jl, each of which makes its library the matrix library of the Julia session when it is loaded."""
+const ACCELERATE_PACKAGE = Base.PkgId(Base.UUID("13e28ba4-7ad8-5781-acae-3021b1ed3924"), "AppleAccelerate")
+const MKL_PACKAGE = Base.PkgId(Base.UUID("33e6dc65-8f57-5167-99aa-e5a354878fb2"), "MKL")
+
+"""
+The package that makes the matrix library of this system that of the session: AppleAccelerate.jl on macOS (Accelerate,
+from macOS 13.4), MKL.jl on Intel and AMD processors under Linux and Windows (oneMKL, which Intel publishes for those
+systems alone); `nothing` elsewhere, where OpenBLAS stays.
+"""
+function matrix_package()
+	Sys.isapple() && return ACCELERATE_PACKAGE
+	Sys.ARCH === :x86_64 && (Sys.islinux() || Sys.iswindows()) && return MKL_PACKAGE
+	nothing
+end
+
+"""
+Loads the package of [`matrix_package`](@ref), unless the environment variable `SESHAT_BLAS` is `OpenBLAS`: its library
+then becomes the matrix library of the session, for every package of it. When it cannot be loaded, as oneMKL offline
+before its first download, OpenBLAS stays, with a warning.
+"""
+function load_matrix_library()
+	package = matrix_package()
+	package === nothing && return nothing
+	lowercase(strip(get(ENV, "SESHAT_BLAS", ""))) == "openblas" && return nothing
+	# not while a package is precompiled: the session that loads it chooses its matrix library
+	ccall(:jl_generating_output, Cint, ()) == 1 && return nothing
+	try
+		Base.require(package)
+	catch err
+		@warn "$(package.name) could not be loaded: the matrix library of the session stays OpenBLAS." exception = (err, catch_backtrace())
+	end
+	nothing
+end
+
+__init__() = load_matrix_library()
 
 end

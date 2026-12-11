@@ -1,6 +1,6 @@
 # The workflow of Steps 1 to 5, without the Layout Phase, on the example, folios 228r to 231r of Leipzig,
 # Universitätsbibliothek, Ms 758: on its page 228r with SESHAT_WORKFLOW=true, as on GitHub, on each system and matrix library
-# (SESHAT_BLAS=MKL loads oneMKL), and on its seven pages with SESHAT_WORKFLOW=all, on the Mac before a release.
+# (oneMKL, which Seshat loads on Intel and AMD processors, or OpenBLAS with SESHAT_BLAS=OpenBLAS), and on its seven pages with SESHAT_WORKFLOW=all, on the Mac before a release.
 #
 # Each step is run once, Step 4 with each model, and its time, the part of it Julia spent compiling, the time without it,
 # its garbage collection, memory and allocations are printed. The lines found and the text read on each page are checked
@@ -13,9 +13,6 @@
 # allocates again in a loop fails. On the first run, its allocations count Julia's compiling too, so are not checked.
 
 using LinearAlgebra
-if get(ENV, "SESHAT_BLAS", "") == "MKL"
-	@eval using MKL
-end
 
 @testset "the workflow of Steps 1 to 5 on the example" begin
 	reference = JSON.parsefile(joinpath(DATA, "workflow.json"))

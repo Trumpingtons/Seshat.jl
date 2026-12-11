@@ -498,7 +498,7 @@ by the others, keeping the better words of each, as Tesseract does. Each charact
 and `last` the columns of the line image it spans; a space parts the words but two characters of Chinese or Japanese.
 `reorder`, `base_direction`, `colours` and `red_share` are those of `recognise`. A line the models cannot read gives an
 empty prediction. The lines are read on Julia's threads. The network's sums are taken as Seshat's other models take
-them, through the matrix library of the session (Accelerate on macOS, oneMKL with `using MKL`, else OpenBLAS), each
+them, through the matrix library of the session (Accelerate on macOS, oneMKL on Intel and AMD processors, else OpenBLAS), each
 layer's rows on Julia's threads, so that its outputs differ from Tesseract's in the last digits of single precision;
 `exact = true` takes every sum in Tesseract's own order, so that they are Tesseract's to the bit, and slower.
 """

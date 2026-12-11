@@ -1094,7 +1094,7 @@ characters of tessdata_best) and cleaned as Tesseract cleans it.
   metrics of each character that `combine_lang_model` takes from Tesseract's langdata, which only Tesseract's older
   engine uses, are not set. Its lexicon is kept: none of its words has the new characters.
 - `exact = false`: each step's sums taken as Seshat's other models take them, through the matrix library of the
-  session (Accelerate on macOS, oneMKL with `using MKL`, else OpenBLAS), the rows of a layer on Julia's threads, so that
+  session (Accelerate on macOS, oneMKL on Intel and AMD processors, else OpenBLAS), the rows of a layer on Julia's threads, so that
   the weights differ from Tesseract's in the last digits of single precision; `exact = true` sums them in Tesseract's
   own order, in its arithmetic, so that each step gives Tesseract's weights to the bit, and slower.
 - `on_epoch` and `verbose` are those of [`fine_tune`](@ref).

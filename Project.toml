@@ -1,6 +1,6 @@
 name = "Seshat"
 uuid = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
-version = "0.1.45"
+version = "0.1.46"
 authors = ["Antonio Saragga Seabra"]
 
 [deps]
@@ -19,6 +19,7 @@ ImageIO = "82e4d734-157c-48bb-816b-45c225c6df19"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
 LibGEOS = "a90b1aa1-3769-5649-ba7e-abc5a9d163eb"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+MKL = "33e6dc65-8f57-5167-99aa-e5a354878fb2"
 NNlib = "872c559c-99b0-510c-b3b7-b6c96a88d5cd"
 Optimisers = "3bd65402-5787-11e9-1adc-39752487f4e2"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
@@ -75,11 +76,10 @@ julia = "1.10"
 [extras]
 GEOS_jll = "d604d12d-fa86-5845-992e-78dc15976526"
 JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
-MKL = "33e6dc65-8f57-5167-99aa-e5a354878fb2"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Tesseract_jll = "efd95c89-babc-5260-8753-618084eaf9d7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["GEOS_jll", "JSON", "MKL", "Mooncake", "Random", "Tesseract_jll", "Test"]
+test = ["GEOS_jll", "JSON", "Mooncake", "Random", "Tesseract_jll", "Test"]
