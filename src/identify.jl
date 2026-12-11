@@ -52,17 +52,17 @@ end
 
 """
 The names of the models of the scripts of tessdata_best that `identify_script` reads with, as `"script/Latin"`, from
-Seshat's Artifacts.toml: all but those of Cherokee and Canadian Aboriginal Syllabics.
+Seshat's Artifacts.toml: all but those of Cherokee and Canadian Aboriginal Syllabics, and Vietnamese, a language.
 """
 tesseract_scripts() = sort!([replace(chopprefix(name, "tesseract-"), "-" => "/")
 	for name in keys(Pkg.Artifacts.load_artifacts_toml(ARTIFACTS_TOML))
-	if startswith(name, "tesseract-script-") && name ∉ ("tesseract-script-Cherokee", "tesseract-script-Canadian_Aboriginal")])
+	if startswith(name, "tesseract-script-") &&
+		name ∉ ("tesseract-script-Cherokee", "tesseract-script-Canadian_Aboriginal", "tesseract-script-Vietnamese")])
 
 """
 The name of the writing system of the model of a script of tessdata_best: `"Latin"` for `"script/Latin"`, and for
-`"script/Fraktur"` (a typeface of the Latin script) and `"script/Vietnamese"` (a language written in it), which
-tessdata_best keeps among its scripts; `"Han and Kana"` for `"script/Japanese"`; `"Han (Traditional), vertical"`
-for `"script/HanT_vert"`.
+`"script/Fraktur"`, a typeface of the Latin script which tessdata_best keeps among its scripts; `"Han and Kana"` for
+`"script/Japanese"`; `"Han (Traditional), vertical"` for `"script/HanT_vert"`.
 """
 function script_name(model::AbstractString)
 	name = chopprefix(model, "script/")
@@ -78,23 +78,23 @@ The scripts of Unicode (`unicode_script`) the model of a script of tessdata_best
 """
 function script_scripts(model::AbstractString)
 	name = chopsuffix(chopprefix(model, "script/"), "_vert")
-	name in ("Fraktur", "Vietnamese") ? ["Latin"] : name in ("HanS", "HanT") ? ["Han"] :
+	name == "Fraktur" ? ["Latin"] : name in ("HanS", "HanT") ? ["Han"] :
 		name == "Japanese" ? ["Han", "Hiragana", "Katakana"] : [String(name)]
 end
 
-const SCRIPT_MODEL_NAMES = Dict("Fraktur" => "Latin", "Vietnamese" => "Latin",
+const SCRIPT_MODEL_NAMES = Dict("Fraktur" => "Latin",
 	"HanS" => "Han (Simplified)", "HanT" => "Han (Traditional)", "Japanese" => "Han and Kana")
 
 # The code of ISO 15924 (Codes for the representation of names of scripts, its registry kept by the Unicode Consortium,
 # https://www.unicode.org/iso15924/) of the script of each model of a script of tessdata_best, its vertical model's alike:
-# Latf, Latin's Fraktur variant, for Fraktur, and Latn for Vietnamese, a language written in Latin; Jpan, Han with
+# Latf, Latin's Fraktur variant, for Fraktur; Jpan, Han with
 # Hiragana and Katakana, for Japanese
 const SCRIPT_CODES = Dict("Arabic" => "Arab", "Armenian" => "Armn", "Bengali" => "Beng",
 	"Cyrillic" => "Cyrl", "Devanagari" => "Deva", "Ethiopic" => "Ethi", "Fraktur" => "Latf",
 	"Georgian" => "Geor", "Greek" => "Grek", "Gujarati" => "Gujr", "Gurmukhi" => "Guru", "HanS" => "Hans", "HanT" => "Hant",
 	"Hangul" => "Hang", "Hebrew" => "Hebr", "Japanese" => "Jpan", "Kannada" => "Knda", "Khmer" => "Khmr", "Lao" => "Laoo",
 	"Latin" => "Latn", "Malayalam" => "Mlym", "Myanmar" => "Mymr", "Oriya" => "Orya", "Sinhala" => "Sinh", "Syriac" => "Syrc",
-	"Tamil" => "Taml", "Telugu" => "Telu", "Thaana" => "Thaa", "Thai" => "Thai", "Tibetan" => "Tibt", "Vietnamese" => "Latn")
+	"Tamil" => "Taml", "Telugu" => "Telu", "Thaana" => "Thaa", "Thai" => "Thai", "Tibetan" => "Tibt")
 
 """The code of ISO 15924 of the script of the model of a script of tessdata_best: `"Latn"` for `"script/Latin"`."""
 script_code(model::AbstractString) = SCRIPT_CODES[chopsuffix(chopprefix(model, "script/"), "_vert")]
