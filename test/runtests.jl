@@ -70,10 +70,11 @@ end
 Functions reading PP-OCRv6's weights in `layers` by PyTorch's name at PyTorch's indices (from 0): each tensor is laid
 out as PyTorch's with its dimensions reversed, the linear layers' weights as PyTorch's.
 """
-function ppocr_order(layers)
+function ppocr_order(layers; like = layers)
 	out = Dict{String, Function}()
-	for p in Seshat.ppocr_parameters(layers[1])
-		p.trainable || continue
+	# which weights train is read from the model, `like`: the fields of a gradient hold derivatives, as its batch normalisations' eps
+	for (p, q) in zip(Seshat.ppocr_parameters(layers[1]), Seshat.ppocr_parameters(like[1]))
+		q.trainable || continue
 		a, shape = p.array, p.shape
 		out[p.name] = p.transposed ? i -> a[i[1] + 1, i[2] + 1] :
 			i -> a[1 + sum(i[k] * prod(shape[k + 1:end]; init = 1) for k in eachindex(i); init = 0)]
@@ -300,7 +301,7 @@ end
 		# the losses agree to some hundred thousandths
 		@test isapprox(loss, sum(case["losses"]); rtol = 1e-4)
 		# each gradient's sampled values against PyTorch's, relative to its largest: rounding, at most some ten thousandths
-		at = ppocr_order(Tuple(gradients))
+		at = ppocr_order(Tuple(gradients); like = Tuple(Seshat.network_layers(model)))
 		@test Set(keys(at)) == Set(p["name"] for p in case["parameters"])
 		difference(p) = maximum(abs(at[p["name"]](Int.(i)) - v) for (i, v) in zip(p["indices"], p["values"])) / maximum(abs, p["values"])
 		@test maximum(difference, case["parameters"]) < 5e-4
@@ -313,7 +314,7 @@ end
 			target = Seshat.encode(model, text)
 			_, gradient = Seshat.batch_gradient(layers, Seshat.padded_lines([line]), [Seshat.input_width(line)], [target], [nothing];
 				scales = [1.0f0 / length(target)])
-			gradients = [g for (g, _) in Seshat.weights(gradient)]
+			gradients = [g for (g, _) in Seshat.weights(gradient; like = layers)]
 			norm = Seshat.clip!(gradients, weights, 1.0)
 			Seshat.step!(optimizer, weights, gradients)
 			norm
@@ -656,8 +657,8 @@ end
 	include("paddleocr.jl")
 	include("doclayout.jl")
 	include("finetuning_steps.jl")
-		# Steps 1 to 4 on the example's seven pages, which take some minutes, run on GitHub on each system
-	get(ENV, "SESHAT_WORKFLOW", "false") == "true" && include("workflow.jl")
+	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
+	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
 	# TRIDIS v2, a download of 2.3 GB
 	get(ENV, "SESHAT_TEST_TROCR", "false") == "true" && include("trocr.jl")
 end

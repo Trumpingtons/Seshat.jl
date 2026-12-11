@@ -179,13 +179,14 @@ const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :d
 	model_folder(model::PublishedModel) -> String
 
 The folder Seshat downloads the published `model` into: a folder of its own, named after it, in the one the environment
-variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its Pollis Cabinet, made when it is not there; else
-Seshat's scratch space.
+variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its Pollis Cabinet, else in the folder `models` of
+Seshat's scratch space; made when it is not there.
 """
 function model_folder(model::PublishedModel)
 	folder = strip(get(ENV, "SESHAT_MODELS", ""))
-	isempty(folder) && return Scratch.@get_scratch!("models")
-	mkpath(joinpath(String(folder), model.folder))
+	# a folder of its own in either: models of several files have files of the same name (model.safetensors, NDLmoji.yaml)
+	root = isempty(folder) ? Scratch.@get_scratch!("models") : String(folder)
+	mkpath(joinpath(root, model.folder))
 end
 
 """
@@ -202,8 +203,8 @@ a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medi
 `:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three; a file of
 TRIDIS v2, `:tridis_v2_weights`, `:tridis_v2_config` or `:tridis_v2_tokenizer`, or `:tridis_v2`, the folder of the three)
 in its folder (`model_folder`), downloaded the first time it is asked for and
-checked against its SHA-256 checksum. A model downloaded before into Seshat's scratch space, when `SESHAT_MODELS` names
-another folder, is moved there rather than downloaded again.
+checked against its SHA-256 checksum. A model found in the folder `models` of Seshat's scratch space itself, not in a
+folder of its own, is moved into its folder, when its checksum is the model's, rather than downloaded again.
 """
 function model_path(name::Symbol)
 	name == :ndlocr_lite && return ndlocr_lite_folder()

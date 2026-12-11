@@ -1,10 +1,10 @@
 {
  "allocation_limits": {
   "Step 1: Document": 460000,
-  "Step 2: Segmentation": 1150000,
-  "Step 3: Recognition": 750000,
-  "Step 3: Recognition, PP-OCRv6 [Medium]": 800000,
-  "Step 4: Comparison with the benchmark": 720000
+  "Step 3: Segmentation": 1150000,
+  "Step 4: Recognition": 750000,
+  "Step 4: Recognition, PP-OCRv6 [Medium]": 800000,
+  "Step 5: Comparison with the benchmark": 720000
  },
  "lines_found": {
   "UBL_Ms758_228r": 31,

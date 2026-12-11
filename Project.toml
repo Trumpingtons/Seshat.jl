@@ -1,6 +1,6 @@
 name = "Seshat"
 uuid = "c4158f39-fa67-4ebc-83e4-d9175d156aae"
-version = "0.1.44"
+version = "0.1.45"
 authors = ["Antonio Saragga Seabra"]
 
 [deps]

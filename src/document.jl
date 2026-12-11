@@ -169,7 +169,7 @@ function segment_pages(segmenter, files, images = files; text_direction::Abstrac
 		throw(ArgumentError("regions has $(length(regions)) pages of regions for $(length(files)) pages."))
 	map(eachindex(files), files, images) do k, file, image
 		started = time()
-		page, path = read_image(image), relpath(image, dirname(file))
+		page, path = read_image(image), image_reference(image, dirname(file))
 		segmentation = regions === nothing ? segment(segmenter, page; path, text_direction) :
 			by_region ? segment_regions(segmenter, page, regions[k]; path, text_direction) :
 			order_lines(segment(segmenter, page; path, text_direction), regions[k])

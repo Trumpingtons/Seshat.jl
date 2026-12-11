@@ -154,7 +154,7 @@ function write_regions(files, regions, images = files; folder::AbstractString = 
 		mkpath(place)
 		regions_file = joinpath(place, splitext(basename(file))[1] * ".$(format).xml")
 		_, width, height = size(read_image(image))
-		s = layout_segmentation(relpath(abspath(image), abspath(place)), width, height, TextLine[], String[], Int[], found)
+		s = layout_segmentation(image_reference(image, place), width, height, TextLine[], String[], Int[], found)
 		format == :alto ? write_alto(regions_file, s) : write_page_xml(regions_file, s)
 		println("Written: ", regions_file, ", ", length(found), length(found) == 1 ? " region" : " regions")
 		regions_file

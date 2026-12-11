@@ -253,7 +253,12 @@ function stop_training(folder::AbstractString; wait::Real = 60)
 		return false
 	end
 	kill(training.process, Base.SIGINT)
-	timedwait(() -> !process_running(training.process), Float64(wait)) === :ok || kill(training.process)
+	if timedwait(() -> !process_running(training.process), Float64(wait)) !== :ok
+		# it did not stop on the interrupt: terminated, then killed, and waited for, so that it has ended on return
+		kill(training.process)
+		timedwait(() -> !process_running(training.process), 10.0) === :ok || kill(training.process, Base.SIGKILL)
+		Base.wait(training.process)
+	end
 	println("Stopped; the model of the best epoch so far is ", joinpath(training.folder, "best.safetensors"))
 	true
 end

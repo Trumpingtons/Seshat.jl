@@ -2,6 +2,23 @@
 # (jpn_vert), downloaded the first time, and Tesseract's layout analysis. tesseract_print.png: two lines of the title page of Newton's Principia set in
 # Latin Modern by XeLaTeX and drawn in grey at 200 dots per inch by pdftocairo; each line given as the box of its ink.
 
+# Seshat computes Tesseract's dot products in the order of Tesseract's NEON kernel, which Tesseract runs on ARM processors:
+# there each value is Tesseract's to the last bit. On Intel and AMD processors, Tesseract's own kernels add in another
+# order, so there the confidences agree within a tolerance, and a network trained is not Tesseract's to the last bit.
+const TESSERACT_EXACT = Sys.ARCH === :aarch64
+const TESSERACT_TOLERANCE = TESSERACT_EXACT ? 1e-3 : 0.05
+
+"""
+The largest difference, in percent, between the confidence of each character of the lines `read` and Tesseract's in
+`reference`, printed on a processor where they are not Tesseract's to the last bit.
+"""
+function confidence_difference(read, reference)
+	largest = maximum((abs(c.confidence * 100 - r) for (p, ref) in zip(read, reference)
+		for (c, r) in zip(filter(c -> c.text != " ", p.characters), [c[2] for w in ref for c in w[2]])); init = 0.0)
+	TESSERACT_EXACT || println("Tesseract's confidences on this processor: the largest difference is ", largest, " %")
+	largest
+end
+
 @testset "Tesseract: its Latin model on two printed lines" begin
 	model = load_tesseract("lat")
 	specification = only(tesseract_specification(model))
@@ -67,8 +84,7 @@ end
 		reference = Base.invokelatest(Seshat.tesseract_reference, datapath, "lat", greys; user_words)
 		read = recognise(model, image, lines; lexicon)
 		@test [split(p.text) for p in read] == [[w[1] for w in r] for r in reference]
-		@test all(abs(c.confidence * 100 - r) < 1e-3 for (p, ref) in zip(read, reference)
-			for (c, r) in zip(filter(c -> c.text != " ", p.characters), [c[2] for w in ref for c in w[2]]))
+		@test confidence_difference(read, reference) < TESSERACT_TOLERANCE
 	end
 end
 
@@ -112,8 +128,9 @@ end
 	statuses = [Seshat.tess_train_line!(trainer, greys[k], texts[k]).status for k in (1, 2, 1, 2, 1, 2)]
 	saved = joinpath(mktempdir(), "lat.traineddata")
 	save_model(saved, Seshat.tess_with_model(model, Seshat.tess_snapshot(trainer)))
-	@test (statuses, bytes2hex(open(Seshat.SHA.sha256, saved))) ==
-		([:perfect, :trained, :trained, :trained, :trained, :trained], "a4893b7dd7ee2da7260a058118b94a812bd8cf43f4c5520e8cf715883eec9b4a")
+	@test statuses == [:perfect, :trained, :trained, :trained, :trained, :trained]
+	# the file, Tesseract's byte for byte where its network is computed in Tesseract's order
+	TESSERACT_EXACT && @test bytes2hex(open(Seshat.SHA.sha256, saved)) == "a4893b7dd7ee2da7260a058118b94a812bd8cf43f4c5520e8cf715883eec9b4a"
 
 	# fine_tune: an epoch on the two lines, and the model saved, which Tesseract reads as Seshat reads it
 	tuned, report = fine_tune(model, Seshat.TrainingLine.(greys, texts); validation = Seshat.TrainingLine.(greys, texts),
@@ -125,8 +142,7 @@ end
 	reference = Base.invokelatest(Seshat.tesseract_reference, dirname(saved), "lat", greys)
 	read = recognise(load_tesseract(saved), image, lines)
 	@test [split(p.text) for p in read] == [[w[1] for w in r] for r in reference]
-	@test all(abs(c.confidence * 100 - r) < 1e-3 for (p, ref) in zip(read, reference)
-		for (c, r) in zip(filter(c -> c.text != " ", p.characters), [c[2] for w in ref for c in w[2]]))
+	@test confidence_difference(read, reference) < TESSERACT_TOLERANCE
 	# a character lat has no label for
 	@test_throws ArgumentError fine_tune(model, [Seshat.TrainingLine(greys[1], "Philosophiae ☃")]; verbose = false)
 
@@ -141,9 +157,10 @@ end
 	saved = joinpath(mktempdir(), "lat.traineddata")
 	save_model(saved, Seshat.tess_with_model(model, Seshat.tess_snapshot(trainer)))
 	parts = Seshat.tesseract_part_bytes(saved)
-	@test (length(code_map), Int(added.null_char), bytes2hex(Seshat.SHA.sha256(parts[17])), bytes2hex(Seshat.SHA.sha256(parts[22])),
-		split(String(copy(parts[21])), '\n')[end - 4:end]) ==
-		(104, 103, "d41f671370a9c86e29eda622251de55e3dd179309f23d9eb6ee5bd8b36254e7a",
+	# the network trained (part 17) is Tesseract's to the last bit where it is computed in Tesseract's order
+	@test (length(code_map), Int(added.null_char), TESSERACT_EXACT ? bytes2hex(Seshat.SHA.sha256(parts[17])) : nothing,
+		bytes2hex(Seshat.SHA.sha256(parts[22])), split(String(copy(parts[21])), '\n')[end - 4:end]) ==
+		(104, 103, TESSERACT_EXACT ? "d41f671370a9c86e29eda622251de55e3dd179309f23d9eb6ee5bd8b36254e7a" : nothing,
 			"ea6f67f496b3f76fd2065e50d054e0bc638b700e6ae0d046cceec50094dc7326",
 			["æ 3 0,255,0,255,0,0,0,0,0,0 Latin 101 0 101 æ\t# æ [e6 ]a", "è 3 0,255,0,255,0,0,0,0,0,0 Latin 102 0 102 è\t# è [e8 ]a",
 				"ò 3 0,255,0,255,0,0,0,0,0,0 Latin 103 0 103 ò\t# ò [f2 ]a", "× 0 0,255,0,255,0,0,0,0,0,0 Common 104 10 104 ×\t# × [d7 ]", ""])
