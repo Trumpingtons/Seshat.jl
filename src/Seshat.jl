@@ -61,6 +61,7 @@ export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_co
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch
+export identify_script, ScriptIdentification, ScriptReading
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 export transcription_words, word_frequencies, show_word_frequencies, concordance, show_concordance, uncertain_lines, show_uncertain_lines
 export baseline_scores, show_baseline_scores, text_edit_distance, reading_order_distance, error_rate_mean
@@ -138,6 +139,7 @@ include("doclayoutpost.jl")
 include("formulasplit.jl")
 include("doclayoutcrops.jl")
 include("layoutlines.jl")
+include("identify.jl")
 include("workflow.jl")
 include("finetuning_steps.jl")
 
