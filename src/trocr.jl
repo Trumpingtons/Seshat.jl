@@ -238,81 +238,324 @@ function trocr_input(network::TrOCRNetwork, image::AbstractArray{<:Real, 3})
 	x
 end
 
-"""The image `x` (width, height, 3), as `trocr_input` prepares it, encoded by the Vision Transformer of `network` (width, the `cls` token then the patches)."""
-function trocr_encode(network::TrOCRNetwork, x::Array{Float32, 3})
-	p = network.patch
-	across = down = network.size ÷ p
-	patches = Matrix{Float32}(undef, p * p * 3, across * down)
-	# the patches row by row, as the convolution's output is flattened
-	for row in 0:down - 1, column in 0:across - 1
-		patches[:, row * across + column + 1] = vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
+"""
+The exponential of `x`, as Cephes' `expf` computes it, within 2 ulp: `2^k exp(r)`, `k` the nearest integer to
+`x / log 2` and `exp(r)` a polynomial of degree 7; without the table of Julia's `exp`, so that the compiler computes it
+for several numbers at once. `x` is taken between -87 and 88: below, a result of about 1e-38 in place of a smaller one.
+"""
+@inline function trocr_exp(x::Float32)
+	x = clamp(x, -87.0f0, 88.0f0)
+	k = round(x * 1.442695f0)
+	r = muladd(k, 2.1219444f-4, muladd(k, -0.6933594f0, x))
+	p = muladd(muladd(muladd(muladd(muladd(muladd(1.9875691f-4, r, 1.3981999f-3), r, 8.333452f-3), r, 4.1665796f-2), r,
+		0.16666666f0), r, 0.5f0), r * r, r + 1.0f0)
+	reinterpret(Float32, reinterpret(Int32, p) + (unsafe_trunc(Int32, k) << 23))
+end
+
+"""The softmax of each column of `s`, in place, its exponentials by `trocr_exp`."""
+function trocr_softmax!(s::AbstractMatrix{Float32})
+	@inbounds for j in axes(s, 2)
+		column = view(s, :, j)
+		m = maximum(column)
+		total = 0.0f0
+		@simd for i in eachindex(column)
+			e = trocr_exp(column[i] - m)
+			column[i] = e
+			total += e
+		end
+		scale = 1.0f0 / total
+		@simd for i in eachindex(column)
+			column[i] *= scale
+		end
 	end
-	h = hcat(network.cls, network.patch_weight * patches .+ network.patch_bias) .+ network.position
-	for b in network.blocks
-		normed = b.norm1(h)
-		a = b.attention
-		h = h .+ attend(a, a.q_weight * normed, a.k_weight * normed, a.v_weight * normed, nothing)
-		h = h .+ project(b.fc2_weight, b.fc2_bias, gelu.(project(b.fc1_weight, b.fc1_bias, b.norm2(h))))
-	end
-	network.norm(h)
+	s
 end
 
 """
-The keys and values the decoder's layers have computed of the tokens written so far, for each beam: `keys[l]` and
-`values[l]` (width, tokens, beams) of layer `l`; and the keys and values of the image (`memory`), for each layer.
+The error function of `x`, by formula 7.1.26 of Abramowitz and Stegun, within 1.5e-7 of it: arithmetic and an
+exponential, which the compiler computes for several numbers at once, where `SpecialFunctions.erf` takes one at a time.
+"""
+@inline function trocr_erf(x::Float32)
+	a = abs(x)
+	t = 1.0f0 / muladd(0.3275911f0, a, 1.0f0)
+	p = ((((1.061405429f0 * t - 1.453152027f0) * t + 1.421413741f0) * t - 0.284496736f0) * t + 0.254829592f0) * t
+	copysign(1.0f0 - p * trocr_exp(-a * a), x)
+end
+
+"""
+The GELU of TrOCR, `x / 2 (1 + erf(x / √2))`, of each element of `y`, in place, its erf by `trocr_erf`, within 5e-7 of
+PyTorch's exact GELU.
+"""
+function trocr_gelu!(y::AbstractArray{Float32})
+	@inbounds @simd for i in eachindex(y)
+		v = y[i]
+		y[i] = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
+	end
+	y
+end
+
+"""
+The heads of the attention `attention` of the queries `q` to the keys `k` and values `v`, each projected (width,
+places), written into `out` (width, queries), before the output projection, the scores of head `h` in `scores[:, :, h]`
+(keys, queries).
+"""
+function trocr_heads!(out::AbstractMatrix{Float32}, attention::PARSeqAttention, q::AbstractMatrix{Float32},
+		k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32};
+		scores::AbstractArray{Float32, 3} = Array{Float32}(undef, size(k, 2), size(q, 2), attention.heads))
+	size_head = size(q, 1) ÷ attention.heads
+	scale = Float32(size_head^-0.5)
+	for h in 1:attention.heads
+		r = (h - 1) * size_head + 1:h * size_head
+		s = view(scores, :, :, h)
+		LinearAlgebra.mul!(s, transpose(view(k, r, :)), view(q, r, :), scale, false)
+		trocr_softmax!(s)
+		LinearAlgebra.mul!(view(out, r, :), view(v, r, :), s)
+	end
+	out
+end
+
+"""
+The arrays of `trocr_encode` for up to `lines` lines: made once for the lines of a page, of which each group of lines
+takes the first columns.
+"""
+struct TrOCREncoderBuffers
+	patches::Matrix{Float32}
+	embedded::Matrix{Float32}
+	h::Matrix{Float32}
+	normed::Matrix{Float32}
+	q::Matrix{Float32}
+	k::Matrix{Float32}
+	v::Matrix{Float32}
+	heads::Matrix{Float32}
+	projected::Matrix{Float32}
+	hidden::Matrix{Float32}
+	scores::Array{Float32, 3}
+end
+
+function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
+	p = network.patch
+	patches = (network.size ÷ p)^2
+	places = patches + 1
+	width = size(network.patch_weight, 1)
+	wide() = Matrix{Float32}(undef, width, places * lines)
+	TrOCREncoderBuffers(Matrix{Float32}(undef, p * p * 3, patches * lines), Matrix{Float32}(undef, width, patches * lines),
+		wide(), wide(), wide(), wide(), wide(), wide(), wide(),
+		Matrix{Float32}(undef, size(first(network.blocks).fc1_weight, 1), places * lines),
+		Array{Float32}(undef, places, places, first(network.blocks).attention.heads))
+end
+
+"""
+The images `xs`, each (width, height, 3) as `trocr_input` prepares it, encoded by the Vision Transformer of `network`
+together: each line's places (the `cls` token then the patches) side by side in one matrix, so that each product of the
+encoder's weights is one for all the lines, and attention within each line. Returns each line's encoding (width, places),
+columns of `buffers.normed`, which the next encoding with the same `buffers` writes over.
+"""
+function trocr_encode(network::TrOCRNetwork, xs::AbstractVector{Array{Float32, 3}};
+		buffers::TrOCREncoderBuffers = TrOCREncoderBuffers(network, length(xs)))
+	p = network.patch
+	across = down = network.size ÷ p
+	places = across * down + 1
+	lines = length(xs)
+	first_columns(m, n) = view(m, :, 1:n)
+	patches, embedded = first_columns(buffers.patches, across * down * lines), first_columns(buffers.embedded, across * down * lines)
+	h, normed, q, k, v, heads, projected, hidden = (first_columns(m, places * lines) for m in (buffers.h, buffers.normed,
+		buffers.q, buffers.k, buffers.v, buffers.heads, buffers.projected, buffers.hidden))
+	for (l, x) in enumerate(xs)
+		# the patches row by row, as the convolution's output is flattened
+		for row in 0:down - 1, column in 0:across - 1
+			patches[:, (l - 1) * across * down + row * across + column + 1] =
+				vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
+		end
+	end
+	project!(embedded, network.patch_weight, network.patch_bias, patches)
+	for l in 1:lines
+		r = (l - 1) * places + 1:l * places
+		h[:, first(r)] = network.cls
+		h[:, first(r) + 1:last(r)] = view(embedded, :, (l - 1) * (places - 1) + 1:l * (places - 1))
+		view(h, :, r) .+= network.position
+	end
+	for b in network.blocks
+		a = b.attention
+		layer_norm!(normed, b.norm1, h)
+		LinearAlgebra.mul!(q, a.q_weight, normed)
+		LinearAlgebra.mul!(k, a.k_weight, normed)
+		LinearAlgebra.mul!(v, a.v_weight, normed)
+		for l in 1:lines
+			r = (l - 1) * places + 1:l * places
+			trocr_heads!(view(heads, :, r), a, view(q, :, r), view(k, :, r), view(v, :, r); buffers.scores)
+		end
+		h .+= project!(projected, a.out_weight, a.out_bias, heads)
+		layer_norm!(normed, b.norm2, h)
+		trocr_gelu!(project!(hidden, b.fc1_weight, b.fc1_bias, normed))
+		h .+= project!(projected, b.fc2_weight, b.fc2_bias, hidden)
+	end
+	layer_norm!(normed, network.norm, h)
+	[view(normed, :, (l - 1) * places + 1:l * places) for l in 1:lines]
+end
+
+"""The image `x` (width, height, 3), as `trocr_input` prepares it, encoded by the Vision Transformer of `network` (width, places)."""
+trocr_encode(network::TrOCRNetwork, x::Array{Float32, 3}) = copy(only(trocr_encode(network, [x])))
+
+"""`weight * x .+ bias`, written into `y`."""
+function project!(y::AbstractMatrix{Float32}, weight::Matrix{Float32}, bias::Vector{Float32}, x::AbstractMatrix{Float32})
+	LinearAlgebra.mul!(y, weight, x)
+	y .+= bias
+end
+
+"""
+The keys and values the decoder's layers have computed of the tokens written so far, for each beam of one line:
+`keys[l]` and `values[l]` (width, places, beams) of layer `l`, made longer as the text grows; and the keys and values of
+the line's image (`memory`), for each layer; and one array of their size (`spare[1]`), into which `reorder!` copies
+them.
 """
 struct TrOCRCache
 	keys::Vector{Array{Float32, 3}}
 	values::Vector{Array{Float32, 3}}
 	memory::Vector{NTuple{2, Matrix{Float32}}}
+	spare::Vector{Array{Float32, 3}}
 end
 
-function TrOCRCache(network::TrOCRNetwork, encoded::Matrix{Float32}, tokens::Int, beams::Int)
+"""The cache of a line encoded as `encoded`, with room for `tokens` tokens of each of `beams` beams at first."""
+function TrOCRCache(network::TrOCRNetwork, encoded::AbstractMatrix{Float32}, tokens::Int, beams::Int)
 	width = size(network.embedding, 1)
-	memory = [(project(l.cross_attention.k_weight, l.cross_attention.k_bias, encoded), project(l.cross_attention.v_weight, l.cross_attention.v_bias, encoded))
+	product(weight, bias) = project!(similar(encoded, size(weight, 1), size(encoded, 2)), weight, bias, encoded)
+	memory = [(product(l.cross_attention.k_weight, l.cross_attention.k_bias), product(l.cross_attention.v_weight, l.cross_attention.v_bias))
 		for l in network.layers]
-	TrOCRCache([zeros(Float32, width, tokens, beams) for _ in network.layers], [zeros(Float32, width, tokens, beams) for _ in network.layers], memory)
+	TrOCRCache([zeros(Float32, width, tokens, beams) for _ in network.layers], [zeros(Float32, width, tokens, beams) for _ in network.layers], memory,
+		[zeros(Float32, width, tokens, beams)])
 end
 
-"""The cache of each beam taken from the beam `from[b]`, as transformers reorders its cache after each step."""
-function reorder!(cache::TrOCRCache, from::AbstractVector{Int})
+"""
+`cache` made the cache of another line, encoded as `encoded`: the keys and values of its image written over those of the
+line before; the keys and values of the tokens are written over as the new line's text is written.
+"""
+function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatrix{Float32})
+	for (l, layer) in enumerate(network.layers)
+		keys, values = cache.memory[l]
+		project!(keys, layer.cross_attention.k_weight, layer.cross_attention.k_bias, encoded)
+		project!(values, layer.cross_attention.v_weight, layer.cross_attention.v_bias, encoded)
+	end
+	cache
+end
+
+"""Room in `cache` for `tokens` tokens, the places twice as many when it has too few."""
+function make_room!(cache::TrOCRCache, tokens::Int)
 	for l in eachindex(cache.keys)
-		cache.keys[l] = cache.keys[l][:, :, from]
-		cache.values[l] = cache.values[l][:, :, from]
+		width, room, beams = size(cache.keys[l])
+		room >= tokens && continue
+		longer = max(tokens, 2room)
+		for arrays in (cache.keys, cache.values)
+			grown = zeros(Float32, width, longer, beams)
+			grown[:, 1:room, :] = arrays[l]
+			arrays[l] = grown
+		end
+	end
+	size(cache.spare[1], 2) < size(cache.keys[1], 2) && (cache.spare[1] = zeros(Float32, size(cache.keys[1])))
+	cache
+end
+
+"""
+The cache of each beam taken from the beam `from[b]`, as transformers reorders its cache after each step: the first
+`tokens` places, those written, copied into the spare array, which then takes the place of the array copied, which
+becomes the spare; nothing copied when each beam continues itself.
+"""
+function reorder!(cache::TrOCRCache, from::AbstractVector{Int}, tokens::Int = size(cache.keys[1], 2))
+	from == eachindex(from) && return cache
+	for arrays in (cache.keys, cache.values), l in eachindex(arrays)
+		array, spare = arrays[l], cache.spare[1]
+		width, room = size(array, 1), size(array, 2)
+		for (b, f) in enumerate(from)
+			copyto!(spare, (b - 1) * width * room + 1, array, (f - 1) * width * room + 1, width * tokens)
+		end
+		arrays[l], cache.spare[1] = spare, array
 	end
 	cache
 end
 
 """
-The outputs of the decoder of `network` (tokens, beams) for the token `tokens[b]` of each beam `b` at `position`
-(from 0, the starting token's), given the tokens before it in `cache`, to which its keys and values are added.
+The arrays of `trocr_step!` for up to `columns` beams, of lines `beams` beams each, encoded in `places` places, and texts of
+up to `tokens` tokens: made once for the steps of a group of lines, of which each step takes the first columns.
 """
-function trocr_step!(cache::TrOCRCache, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int)
-	x = network.embedding_norm(network.embedding[:, tokens .+ 1] .+ view(network.positions, :, position + 3))
-	for (l, layer) in enumerate(network.layers)
-		a = layer.self_attention
-		normed = x
-		cache.keys[l][:, position + 1, :] = project(a.k_weight, a.k_bias, normed)
-		cache.values[l][:, position + 1, :] = project(a.v_weight, a.v_bias, normed)
-		q = project(a.q_weight, a.q_bias, normed)
-		out = similar(x)
-		for b in axes(x, 2)
-			out[:, b] = attend(a, q[:, b:b], view(cache.keys[l], :, 1:position + 1, b), view(cache.values[l], :, 1:position + 1, b), nothing)
-		end
-		x = layer.self_norm(x .+ out)
-		c = layer.cross_attention
-		keys, values = cache.memory[l]
-		x = layer.cross_norm(x .+ attend(c, project(c.q_weight, c.q_bias, x), keys, values, nothing))
-		x = layer.final_norm(x .+ project(layer.fc2_weight, layer.fc2_bias, gelu.(project(layer.fc1_weight, layer.fc1_bias, x))))
-	end
-	project(network.output_weight, network.output_bias, x)
+struct TrOCRBuffers
+	x::Matrix{Float32}
+	keys::Matrix{Float32}
+	values::Matrix{Float32}
+	queries::Matrix{Float32}
+	heads::Matrix{Float32}
+	projected::Matrix{Float32}
+	hidden::Matrix{Float32}
+	logits::Matrix{Float32}
+	self_scores::Vector{Float32}
+	cross_scores::Array{Float32, 3}
 end
 
-"""PyTorch's `log_softmax` of the column `x`: x less its greatest value, less the logarithm of the sum of the exponentials."""
-function log_softmax(x::AbstractVector{Float32})
-	m = maximum(x)
-	shifted = x .- m
-	shifted .- log(sum(exp, shifted))
+function TrOCRBuffers(network::TrOCRNetwork, columns::Int, beams::Int, places::Int, tokens::Int)
+	width = size(network.embedding, 1)
+	heads = first(network.layers).self_attention.heads
+	matrix(rows) = Matrix{Float32}(undef, rows, columns)
+	TrOCRBuffers(matrix(width), matrix(width), matrix(width), matrix(width), matrix(width), matrix(width),
+		matrix(size(first(network.layers).fc1_weight, 1)), matrix(length(network.output_bias)),
+		Vector{Float32}(undef, tokens * heads), Array{Float32}(undef, places, beams, heads))
+end
+
+"""
+The outputs of the decoder of `network` (tokens, columns) for the tokens `tokens`, one for each beam of each line, the
+`beams` beams of line `i` together in its columns, at `position` (from 0, the starting token's), given the tokens before
+them in `caches[i]`, to which their keys and values are added. Each product of the decoder's weights is one for all the
+columns, so that the weights are read once for all the lines; each line attends to its own tokens and image. The arrays are the first columns of those of `buffers`, the outputs too.
+"""
+function trocr_step!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int, beams::Int;
+		buffers::TrOCRBuffers = TrOCRBuffers(network, length(tokens), beams, size(first(caches[1].memory)[1], 2), position + 1))
+	n = length(tokens)
+	x, keys, values, q, heads, projected = (view(m, :, 1:n) for m in (buffers.x, buffers.keys, buffers.values, buffers.queries, buffers.heads, buffers.projected))
+	hidden, logits = view(buffers.hidden, :, 1:n), view(buffers.logits, :, 1:n)
+	for (j, t) in enumerate(tokens)
+		view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, position + 3)
+	end
+	layer_norm!(x, network.embedding_norm, x)
+	foreach(cache -> make_room!(cache, position + 1), caches)
+	columns(i) = (i - 1) * beams + 1:i * beams
+	heads_count = first(network.layers).self_attention.heads
+	self_scores = reshape(view(buffers.self_scores, 1:(position + 1) * heads_count), position + 1, 1, heads_count)
+	for (l, layer) in enumerate(network.layers)
+		a = layer.self_attention
+		project!(keys, a.k_weight, a.k_bias, x)
+		project!(values, a.v_weight, a.v_bias, x)
+		project!(q, a.q_weight, a.q_bias, x)
+		for i in eachindex(caches)
+			cache = caches[i]
+			cache.keys[l][:, position + 1, :] = view(keys, :, columns(i))
+			cache.values[l][:, position + 1, :] = view(values, :, columns(i))
+			for (b, column) in enumerate(columns(i))
+				trocr_heads!(view(heads, :, column:column), a, view(q, :, column:column), view(cache.keys[l], :, 1:position + 1, b),
+					view(cache.values[l], :, 1:position + 1, b); scores = self_scores)
+			end
+		end
+		layer_norm!(x, layer.self_norm, x .= x .+ project!(projected, a.out_weight, a.out_bias, heads))
+		c = layer.cross_attention
+		project!(q, c.q_weight, c.q_bias, x)
+		for i in eachindex(caches)
+			memory_keys, memory_values = caches[i].memory[l]
+			trocr_heads!(view(heads, :, columns(i)), c, view(q, :, columns(i)), memory_keys, memory_values; scores = buffers.cross_scores)
+		end
+		layer_norm!(x, layer.cross_norm, x .= x .+ project!(projected, c.out_weight, c.out_bias, heads))
+		trocr_gelu!(project!(hidden, layer.fc1_weight, layer.fc1_bias, x))
+		layer_norm!(x, layer.final_norm, x .= x .+ project!(projected, layer.fc2_weight, layer.fc2_bias, hidden))
+	end
+	project!(logits, network.output_weight, network.output_bias, x)
+end
+
+"""`trocr_step!` of one line, its beams the columns of `tokens`."""
+trocr_step!(cache::TrOCRCache, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int) =
+	trocr_step!([cache], network, tokens, position, length(tokens))
+
+"""
+PyTorch's `log_softmax` of the column `x`, written into `y`: x less its greatest value, less the logarithm of the sum of
+the exponentials.
+"""
+function log_softmax!(y::AbstractVector{Float32}, x::AbstractVector{Float32})
+	y .= x .- maximum(x)
+	y .= y .- log(sum(exp, y))
 end
 
 """
@@ -327,78 +570,143 @@ function banned_tokens(tokens::AbstractVector{Int}, n::Int)
 end
 
 """
-The tokens of the text `network` writes for the image it encoded as `encoded` (width, places), by the beam search
-`generation`, as transformers 5.8.1's `_beam_search` runs it, for one image: at each step, the log-probabilities of
-each beam's next token, those of banned n-grams -Inf, added to the beam's score; the `2 beams` best continuations, of
-which those that end the text (or reach `max_length`) among the first `beams` are scored and kept among the finished
-texts, the `beams` best of the others going on; the search stopping once no running text can beat the finished ones,
-`beams` texts are finished, or every continuation ends. Returns the tokens of the best finished text after the
-starting one, its end included, and the log-probability of each when it was written.
+The beam search of one line, as transformers 5.8.1's `_beam_search` runs it for one image: the texts running, each
+beam's tokens (`running`, places, beams), the log-probability of each token when it was written and the beam's score;
+the texts finished, with theirs; whether a running text may still beat the finished ones (`unsatisfied`); the place of
+the last token written (`current`); whether the search is over (`done`); and the arrays of `advance!` (tokens, beams).
 """
-function trocr_generate(network::TrOCRNetwork, encoded::Matrix{Float32}, generation::NamedTuple)
+mutable struct TrOCRSearch
+	running::Matrix{Int}
+	running_logp::Matrix{Float32}
+	running_scores::Vector{Float32}
+	sequences::Matrix{Int}
+	sequences_logp::Matrix{Float32}
+	scores::Vector{Float32}
+	finished::BitVector
+	unsatisfied::Bool
+	current::Int
+	done::Bool
+	raw::Matrix{Float32}
+	processed::Matrix{Float32}
+end
+
+function TrOCRSearch(network::TrOCRNetwork, generation::NamedTuple)
+	B, max_length = generation.beams, generation.max_length
+	running = fill(network.pad, max_length, B)
+	running[1, :] .= network.start
+	running_logp = zeros(Float32, max_length, B)
+	TrOCRSearch(running, running_logp, Float32[0; fill(-1.0f9, B - 1)], copy(running), copy(running_logp), fill(-1.0f9, B),
+		falses(B), true, 1, false, Matrix{Float32}(undef, length(network.output_bias), B), Matrix{Float32}(undef, length(network.output_bias), B))
+end
+
+"""
+One step of the beam search `s`, by `generation`, given `logits` (tokens, beams), the outputs of the decoder for the
+last token of each beam: the log-probabilities of each beam's next token, those of banned n-grams -Inf, added to the
+beam's score; the `2 beams` best continuations, of which those that end the text (or reach `max_length`) among the
+first `beams` are scored and kept among the finished texts, the `beams` best of the others going on; the search over
+once no running text can beat the finished ones, `beams` texts are finished, or every continuation ends. Returns the
+beam each running text continues, by which its cache is reordered.
+"""
+function advance!(s::TrOCRSearch, logits::AbstractMatrix{Float32}, network::TrOCRNetwork, generation::NamedTuple)
 	B, max_length = generation.beams, generation.max_length
 	lp, early = generation.length_penalty, generation.early_stopping
 	K = 2B
 	V = length(network.output_bias)
-	running = fill(network.pad, max_length, B)
-	running[1, :] .= network.start
-	running_logp = zeros(Float32, max_length, B)
-	running_scores = Float32[0; fill(-1.0f9, B - 1)]
-	sequences, sequences_logp = copy(running), copy(running_logp)
-	scores = fill(-1.0f9, B)
-	finished = falses(B)
-	unsatisfied = true
-	cache = TrOCRCache(network, encoded, max_length, B)
-	current = 1
-	while true
-		logits = trocr_step!(cache, network, view(running, current, :), current - 1)
-		raw = similar(logits)
-		for b in 1:B
-			raw[:, b] = log_softmax(view(logits, :, b))
-		end
-		processed = copy(raw)
-		for b in 1:B
-			processed[banned_tokens(view(running, 1:current, b), generation.no_repeat) .+ 1, b] .= -Inf32
-		end
-		accumulated = vec(processed .+ transpose(running_scores))
-		top = partialsortperm(accumulated, 1:K; rev = true)
-		top_logp = accumulated[top]
-		from = (top .- 1) .÷ V .+ 1
-		token = (top .- 1) .% V
-		top_sequences = running[:, from]
-		top_sequences[current + 1, :] = token
-		top_token_logp = running_logp[:, from]
-		top_token_logp[current + 1, :] = [raw[token[k] + 1, from[k]] for k in 1:K]
-		hits = (token .== network.eos) .| (current + 1 >= max_length)
-		# the best continuations that do not end, which go on
-		going = top_logp .+ Float32.(hits) .* -1.0f9
-		next = partialsortperm(going, 1:B; rev = true)
-		running = top_sequences[:, next]
-		running_logp = top_token_logp[:, next]
-		running_scores = going[next]
-		# the continuations that end among the first B, scored by their length, kept among the finished
-		ended = hits .& (1:K .<= B)
-		normalised = top_logp .* (1.0f0 / Float32(Float64(current)^lp))
-		normalised .+= Float32(all(finished) && early) * -1.0f9
-		normalised .+= Float32(!unsatisfied) * -1.0f9
-		normalised .+= Float32.(.!ended) .* -1.0f9
-		merged = [scores; normalised]
-		best = partialsortperm(merged, 1:B; rev = true)
-		merged_sequences = hcat(sequences, top_sequences)
-		merged_logp = hcat(sequences_logp, top_token_logp)
-		merged_finished = [finished; ended]
-		sequences, sequences_logp, scores, finished = merged_sequences[:, best], merged_logp[:, best], merged[best], merged_finished[best]
-		reorder!(cache, from[next])
-		current += 1
-		length_best = generation.early_stopping == "never" && lp > 0 ? max_length - 1 : current - 1
-		best_running = running_scores[1] * (1.0f0 / Float32(Float64(length_best)^lp))
-		worst = [finished[b] ? minimum(scores) : -1.0f9 for b in 1:B]
-		unsatisfied = unsatisfied && any(best_running .> worst)
-		(unsatisfied && !(all(finished) && early) && !all(hits)) || break
+	current = s.current
+	raw, processed = s.raw, s.processed
+	for b in 1:B
+		log_softmax!(view(raw, :, b), view(logits, :, b))
 	end
-	stop = something(findnext(==(network.eos), view(sequences, :, 1), 2), max_length)
-	sequences[2:stop, 1], sequences_logp[2:stop, 1]
+	copyto!(processed, raw)
+	for b in 1:B
+		processed[banned_tokens(view(s.running, 1:current, b), generation.no_repeat) .+ 1, b] .= -Inf32
+	end
+	accumulated = vec(processed .= processed .+ transpose(s.running_scores))
+	top = partialsortperm(accumulated, 1:K; rev = true)
+	top_logp = accumulated[top]
+	from = (top .- 1) .÷ V .+ 1
+	token = (top .- 1) .% V
+	top_sequences = s.running[:, from]
+	top_sequences[current + 1, :] = token
+	top_token_logp = s.running_logp[:, from]
+	top_token_logp[current + 1, :] = [raw[token[k] + 1, from[k]] for k in 1:K]
+	hits = (token .== network.eos) .| (current + 1 >= max_length)
+	# the best continuations that do not end, which go on
+	going = top_logp .+ Float32.(hits) .* -1.0f9
+	next = partialsortperm(going, 1:B; rev = true)
+	s.running = top_sequences[:, next]
+	s.running_logp = top_token_logp[:, next]
+	s.running_scores = going[next]
+	# the continuations that end among the first B, scored by their length, kept among the finished
+	ended = hits .& (1:K .<= B)
+	normalised = top_logp .* (1.0f0 / Float32(Float64(current)^lp))
+	normalised .+= Float32(all(s.finished) && early) * -1.0f9
+	normalised .+= Float32(!s.unsatisfied) * -1.0f9
+	normalised .+= Float32.(.!ended) .* -1.0f9
+	merged = [s.scores; normalised]
+	best = partialsortperm(merged, 1:B; rev = true)
+	merged_sequences = hcat(s.sequences, top_sequences)
+	merged_logp = hcat(s.sequences_logp, top_token_logp)
+	merged_finished = [s.finished; ended]
+	s.sequences, s.sequences_logp, s.scores, s.finished = merged_sequences[:, best], merged_logp[:, best], merged[best], merged_finished[best]
+	s.current = current + 1
+	length_best = generation.early_stopping == "never" && lp > 0 ? max_length - 1 : s.current - 1
+	best_running = s.running_scores[1] * (1.0f0 / Float32(Float64(length_best)^lp))
+	worst = [s.finished[b] ? minimum(s.scores) : -1.0f9 for b in 1:B]
+	s.unsatisfied = s.unsatisfied && any(best_running .> worst)
+	s.done = !(s.unsatisfied && !(all(s.finished) && early) && !all(hits))
+	from[next]
 end
+
+"""The tokens of the best finished text of the search `s` after the starting one, its end included, and the log-probability of each when it was written."""
+function best_text(s::TrOCRSearch, network::TrOCRNetwork, generation::NamedTuple)
+	stop = something(findnext(==(network.eos), view(s.sequences, :, 1), 2), generation.max_length)
+	s.sequences[2:stop, 1], s.sequences_logp[2:stop, 1]
+end
+
+"""
+The tokens of the text `network` writes for each of the line images it encoded as `encodings` (width, places), by the
+beam search `generation` of each line ([`advance!`](@ref)), the lines decoded together, a step at a time, until the
+search of each is over: at each step, one `trocr_step!` for the beams of every line still searching. Returns, for each
+line, the tokens of its best text after the starting one, its end included, and the log-probability of each.
+"""
+function trocr_generate_lines(network::TrOCRNetwork, encodings::AbstractVector{<:AbstractMatrix{Float32}}, generation::NamedTuple)
+	B = generation.beams
+	# room for 32 tokens at first, more as a text grows
+	caches = [TrOCRCache(network, encoded, min(32, generation.max_length), B) for encoded in encodings]
+	buffers = TrOCRBuffers(network, length(encodings) * B, B, size(first(encodings), 2), generation.max_length)
+	trocr_generate_lines!(caches, network, generation, buffers)
+end
+
+"""
+`trocr_generate_lines` of the lines whose images are in `caches`, a cache for each, the arrays of the steps those of
+`buffers`.
+"""
+function trocr_generate_lines!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, generation::NamedTuple, buffers::TrOCRBuffers)
+	B = generation.beams
+	searches = [TrOCRSearch(network, generation) for _ in caches]
+	while true
+		searching = findall(s -> !s.done, searches)
+		isempty(searching) && break
+		# the lines start together, so that the token of each is at the same place
+		current = searches[first(searching)].current
+		tokens = reduce(vcat, [searches[i].running[current, :] for i in searching])
+		logits = trocr_step!(view(caches, searching), network, tokens, current - 1, B; buffers)
+		for (k, i) in enumerate(searching)
+			from = advance!(searches[i], view(logits, :, (k - 1) * B + 1:k * B), network, generation)
+			reorder!(caches[i], from, current)
+		end
+	end
+	[best_text(s, network, generation) for s in searches]
+end
+
+"""
+The tokens of the text `network` writes for the image it encoded as `encoded` (width, places), by the beam search
+`generation` ([`trocr_generate_lines`](@ref) of one line): the tokens of the best text after the starting one, its end
+included, and the log-probability of each when it was written.
+"""
+trocr_generate(network::TrOCRNetwork, encoded::Matrix{Float32}, generation::NamedTuple) =
+	only(trocr_generate_lines(network, [encoded], generation))
 
 line_image(model::TrOCRRecogniser, cut::Array{UInt8, 3}) = size(cut, 2) == 0 || size(cut, 3) == 0 ? nothing : cut
 
@@ -416,14 +724,41 @@ end
 The tokens `model` writes for the line image `input` (bands, width, height), as a matrix (tokens, places): for each
 token written, its probability in its row, the other rows 0, the end of the text included.
 """
-function network_output(model::TrOCRRecogniser, input::Array{Float32, 3})
-	network = model.network
-	tokens, logp = trocr_generate(network, trocr_encode(network, trocr_input(network, input)), model.generation)
-	output = zeros(Float32, length(network.output_bias), length(tokens))
-	for (i, (t, l)) in enumerate(zip(tokens, logp))
-		output[t + 1, i] = max(exp(l), nextfloat(0.0f0))
+network_output(model::TrOCRRecogniser, input::Array{Float32, 3}) = only(network_outputs(model, [input]))
+
+"""The lines read together by `network_outputs` of a TrOCR model: their decoders' caches of the image take 57 MB a line."""
+const TROCR_LINES_TOGETHER = 8
+
+"""
+`network_output` of `model` on each of `inputs`, the lines of a page, on one thread, `TROCR_LINES_TOGETHER` lines at a
+time: encoded together ([`trocr_encode`](@ref)), then decoded together ([`trocr_generate_lines`](@ref)), so that each
+product of the weights is one for all the lines. The arrays of the encoder and of the decoder, its caches of the images
+among them, are made once for the page.
+"""
+function network_outputs(model::TrOCRRecogniser, inputs::AbstractVector)
+	network, generation = model.network, model.generation
+	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
+	isempty(inputs) && return outputs
+	lines = min(TROCR_LINES_TOGETHER, length(inputs))
+	encoder = TrOCREncoderBuffers(network, lines)
+	decoder = TrOCRBuffers(network, lines * generation.beams, generation.beams, size(encoder.scores, 1), generation.max_length)
+	caches = TrOCRCache[]
+	for group in Iterators.partition(eachindex(inputs), TROCR_LINES_TOGETHER)
+		encodings = trocr_encode(network, [trocr_input(network, inputs[i]) for i in group]; buffers = encoder)
+		for (k, encoded) in enumerate(encodings)
+			# room for 32 tokens at first, more as a text grows
+			k > length(caches) ? push!(caches, TrOCRCache(network, encoded, min(32, generation.max_length), generation.beams)) :
+				renew!(caches[k], network, encoded)
+		end
+		for (i, (tokens, logp)) in zip(group, trocr_generate_lines!(view(caches, 1:length(group)), network, generation, decoder))
+			output = zeros(Float32, length(network.output_bias), length(tokens))
+			for (k, (t, l)) in enumerate(zip(tokens, logp))
+				output[t + 1, k] = max(exp(l), nextfloat(0.0f0))
+			end
+			outputs[i] = output
+		end
 	end
-	output
+	outputs
 end
 
 # transformers' `clean_up_tokenization`, each a text whose spaces are dropped, in its order
