@@ -111,11 +111,7 @@ characters of 44 languages in 10 scripts, from manuscripts and print. It is trai
 other reading models are.
 
 Seshat reads BLLA and CATMuS Medieval from the files in which Kraken saves them, Core ML or safetensors, and PP-OCRv6
-from its safetensors file, and does with them exactly what Kraken 7.2 does. None of the models is bundled with the
-package. BLLA, published with Kraken under the Apache 2.0 licence, is downloaded from Kraken's repository as Kraken 7.2
-ships it, CATMuS Medieval and CATMuS-Print [Large], under the Creative Commons Attribution 4.0 licence, from Zenodo,
-and PP-OCRv6 [Medium], under the Apache 2.0 licence, from Zenodo. Each download is checked against its SHA-256 checksum (a fingerprint of
-the file), and each model keeps its licence.
+from its safetensors file, and does with them exactly what Kraken 7.2 does.
 
 \textbf{The steps in Pollis.} The Transcribe a Document panel of Pollis (\menupath{Explore}\gt\menupath{Transcription}\gt
 \menupath{Transcribe a Document...}) runs Seshat in five steps, drawn below from left to right. Not every step is
@@ -159,12 +155,50 @@ Systems sets the readings of other systems beside Seshat's.
 {\scriptsize\color{soft} A line over steps goes around them.}
 \end{center}
 
+\nmsub{Where the models are kept}
+Each model Seshat runs by name is a Julia \emph{artifact}: a folder of files that a package names in its
+\texttt{Artifacts.toml}, by a fingerprint of the folder's content (its git tree hash), and that Julia's package manager
+installs once in the Julia depot, in \texttt{\textasciitilde/.julia/artifacts}, under that fingerprint. The folder holds
+the model's files as their authors published them, unchanged, with a \texttt{NOTICE.md} that says where each file comes
+from, and a \texttt{LICENSE.txt} with the model's licence. The archives of the folders are on Seshat's repository on
+GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fingerprint of the file) in
+\texttt{Artifacts.toml}.
+\begin{itemize}
+\item \textbf{Installed with Seshat}: BLLA, under the Apache 2.0 licence, as Kraken 7.2 ships it; CATMuS Medieval and
+  CATMuS-Print [Large], under the Creative Commons Attribution 4.0 licence; PP-OCRv6 [Medium], PP-OCRv6\_medium\_det,
+  PP-OCRv6\_medium\_rec and PP-DocLayoutV4, under the Apache 2.0 licence; NDLOCR-Lite and NDLkotenOCR-Lite, with its
+  layout network, under the Creative Commons Attribution 4.0 licence; and Tesseract's models of Latin and English, from
+  tessdata\_best, under the Apache 2.0 licence. Together about 710 MB.
+\item \textbf{Installed the first time they are used}: TRIDIS v2 (2.3 GB), under the MIT licence; NDLkotenOCR (397 MB),
+  under the Creative Commons Attribution 4.0 licence; and the other models of tessdata\_best, one for each language
+  or script. TRIDIS v2's archive is larger than GitHub takes in one file, so it is published in two parts, which Seshat
+  joins and checks before it unpacks them.
+\end{itemize}
+An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
+\fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
+lose its connection, and \fn{download\_models(tesseract = ["grc", "script/Greek"])} also the Tesseract models
+named. \fn{install\_model} installs a model from its archive, or its parts, copied from another computer, on one that
+cannot reach GitHub at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
+or folder that \fn{load\_model} and \fn{load\_segmenter} read. Where the depot is, and so where the models are, is the
+same on macOS, Linux and Windows (\texttt{.julia} in the home folder) unless \texttt{JULIA\_DEPOT\_PATH} says otherwise.
+Julia's \texttt{Pkg.gc()} removes an artifact only once no environment on the computer has had, for a week, a version of Seshat
+that names it.
+
+A model that an earlier version of Seshat downloaded, to the folder named by \texttt{SESHAT\_MODELS} or to Seshat's
+scratch space in the depot, is not downloaded again: Seshat checks it against its checksum and installs it as the
+artifact, and the earlier copy can then be deleted.
+
+\textbf{Models of your own.} A model fine-tuned by Seshat, or downloaded from Zenodo, is not an artifact: it stays in the
+folder it was saved to, which \fn{save\_model} takes, and \fn{load\_model} and \fn{load\_segmenter} read it from its
+path. Pollis keeps them in the folder \texttt{models/atr} of its Cabinet.
+
+\newpage
 \nmsection{From a page image to its text}
 \begin{valuetable}{@{}P{25mm} P{40mm} L@{}}
 Step & Function & What it does \\ \midrule
 Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
-Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once \\
-Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}) from Kraken's repository (5 MB), CATMuS Medieval (\fn{:catmus\_medieval}) from Zenodo (16 MB), PP-OCRv6 [Medium] (\fn{:ppocr\_medium}) from Zenodo (64 MB), and CATMuS-Print [Large] (\fn{:catmus\_print\_large}) from Zenodo (23 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
+Design & \fn{model\_specification}, \fn{model\_path} & What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, in its artifact \\
+Models & \fn{load\_segmenter}, \fn{load\_model} & The published models, installed with Seshat (see Where the models are kept): BLLA, the line-finding model Kraken runs by default (\fn{:default\_segmentation}, 5 MB), CATMuS Medieval (\fn{:catmus\_medieval}, 16 MB), PP-OCRv6 [Medium] (\fn{:ppocr\_medium}, 64 MB), and CATMuS-Print [Large] (\fn{:catmus\_print\_large}, 23 MB). \fn{load\_model} with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file \\
 Lines & \fn{segment}, \fn{write\_alto}, \fn{write\_page\_xml} & The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it \\
 Page file & \fn{read\_page}, \fn{read\_image}, \fn{page\_files} & The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers \\
 Line image & \fn{cut\_line}, \fn{prepare\_line} & Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model's height and padded, ready for the network \\
@@ -284,9 +318,9 @@ geometry library and the general libraries that read images and files.
 \item \textbf{The model.} A trained neural network. Its file, \texttt{blla.mlmodel} (5 MB), holds the network's weights
   and the description of its layers in Kraken's VGSL code, in Apple's Core ML format. It is data, not a program, and is
   written in no programming language. It was trained with Kraken, on PyTorch, in Python, and Kraken publishes it under
-  the Apache 2.0 licence in its repository on GitHub. \fn{load\_segmenter(:default\_segmentation)} downloads the file
-  of Kraken's release 7.2 the first time, checks it against its SHA-256 checksum and keeps it in the package's own
-  storage folder in the Julia depot. Seshat reads the Core ML file with its own reader of the underlying format
+  the Apache 2.0 licence in its repository on GitHub. Seshat installs the file of Kraken's release 7.2
+  with itself, as an artifact (see Where the models are kept), and \fn{load\_segmenter(:default\_segmentation)} reads
+  it. Seshat reads the Core ML file with its own reader of the underlying format
   (protobuf); it can also read a line-finding model saved as safetensors.
 \item \textbf{Running the network.} Every step from the page image to the four maps is calculated in Julia. The page is
   scaled to 1,800 pixels high with the same resizing filter as the Python library Pillow (its Lanczos filter),
@@ -465,7 +499,7 @@ models can be set side by side in a table: a label, the languages and lines it w
 fine-tuned from, the keys of the articles that describe it, how it writes letters with accents, its best accuracy and
 word accuracy in training, the loss last measured, and each setting of its training, every entry present even when it
 is empty. The model files Kraken saves carry no languages, training lines or articles. Seshat knows them for the two models it
-downloads, which it recognises by the SHA-256 checksum of the file given as \texttt{source}: labelled
+installs, which it recognises by the SHA-256 checksum of the file given as \texttt{source}: labelled
 \texttt{catmus-medieval-1.6.2} and \texttt{default-segmentation}, they cite \nmcite{clerice2024}{Clérice et al.\ (2024)} and
 \nmcite{kiessling2020}{Kiessling (2020)}. For a model trained by \fn{fine\_tune}, they come from its metadata (see below); for any other model, its label
 is the name of its file, and the rest is empty.
@@ -498,7 +532,7 @@ PP-OCRv6 [Medium] is saved in one safetensors file, \texttt{medium.safetensors} 
 the 1,622 characters it writes, and its size, medium, of the three Kraken builds. Seshat builds its network from that
 file, as Kraken's \texttt{kraken/lib/ppocr} builds it, and reads it with the same functions as the other reading models:
 {\small\begin{verbatim}
-model = load_model(:ppocr_medium)          # downloaded the first time (64 MB), then kept
+model = load_model(:ppocr_medium)          # installed with Seshat (64 MB)
 predictions = recognise(model, page)       # a page read from its ALTO or PAGE file
 result = transcribe(:leipzig_ms758; recognition = :ppocr_medium)
 \end{verbatim}
@@ -1426,7 +1460,7 @@ yardstick of speed for the segmentation models more than one of accuracy: on a p
 \emph{Printed books in Chinese}, below, it finds 22 lines in 0.30 s, where BLLA finds 23 in 5.1 s and NDLkotenOCR-Lite's
 RTMDet takes 2.2 s, on 4 threads of an Apple M4. \fn{load\_tesseract}
 gives a \fn{TesseractRecogniser}, a model of tessdata\_best for a language or a script (\fn{"lat"}, \fn{"script/Latin"},
-or several joined by \fn{+}), downloaded the first time into the folder \fn{tesseract} of \fn{SESHAT\_MODELS}, which
+or several joined by \fn{+}), those of Latin and English installed with Seshat and the others downloaded the first time, which
 reads each line alone, cut out of the page as the box around it, on the lines any segmentation model finds;
 \fn{load\_model} loads a \fn{.traineddata} file so. A model of vertical text, such as \fn{"jpn\_vert"}, reads a line
 written from top to bottom in Tesseract's page segmentation mode 5, with no spaces between Chinese or Japanese
@@ -1472,7 +1506,7 @@ PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a who
 a Vision Transformer encodes the line image, scaled to a fixed size, and a decoder writes its characters one after the
 other, then reads them all again, each given the others before and after it. \fn{load\_model(:ndlocr\_lite)} gives a
 \fn{PARSeqRecogniser} of the three networks of NDLOCR-Lite, the National Diet Library's OCR of Japanese, of 30, 50 and
-100 characters at most, downloaded the first time with its list of 7,141 characters; \fn{load\_parseq} loads other
+100 characters at most, installed with Seshat with its list of 7,141 characters; \fn{load\_parseq} loads other
 networks of PARSeq saved as ONNX files, their characters given apart. Seshat reads the weights from the ONNX files and
 computes the networks itself. A line is first read by the network whose size fits its length over its height, and read
 again by the next network when it fills the first, as NDLOCR-Lite does; a line written from top to bottom is cut along
@@ -1488,7 +1522,7 @@ RTMDet (\nmcite{lyu2022}{Lyu et al., 2022}) finds objects on an image as boxes: 
 image at three scales, and a head predicts, at each point of a grid at each scale, how likely an object is there and
 how far its box reaches on each side. \fn{load\_segmenter(:ndlkotenocr\_lite\_layout)} gives an \fn{RTMDetSegmenter}
 of the RTMDet network of NDLkotenOCR-Lite, the National Diet Library's OCR of classical Japanese, which finds the lines
-of a page as boxes of one class, downloaded the first time; \fn{load\_rtmdet} loads other networks of RTMDet saved as
+of a page as boxes of one class, installed with Seshat; \fn{load\_rtmdet} loads other networks of RTMDet saved as
 ONNX files by MMDeploy with their selection of boxes. Seshat reads the weights from the ONNX file and computes the
 network, the boxes and their selection itself, as the graph does: the page padded to a square and scaled to 1,024
 pixels a side by Pillow's bicubic filter, as NDLkotenOCR-Lite scales it; the 3,000 boxes of the highest scores; then,
@@ -1510,7 +1544,7 @@ characters.
 whole: a Vision Transformer encodes the line image, scaled to a square, and a Transformer decoder writes its text a token
 at a time, each token a piece of a word. \fn{load\_model(:tridis\_v2)} gives the \fn{TrOCRRecogniser} of TRIDIS v2
 (\nmcite{torresaguilar2024}{Torres Aguilar, 2024}), a TrOCR model of medieval documentary manuscripts in Latin, Old
-French, Middle High German and Spanish, downloaded the first time from Hugging Face (2.3 GB); \fn{load\_trocr}
+French, Middle High German and Spanish, downloaded the first time it is used (2.3 GB); \fn{load\_trocr}
 loads other TrOCR models saved by Hugging Face's Transformers library. It writes the abbreviations out, as the
 transcriptions it was trained on do (\emph{dñi} as \emph{domini}), so its text is not a diplomatic transcription.
 Seshat reads the weights from the safetensors file and computes the network and the beam search of Transformers 5.8.1
@@ -1521,7 +1555,7 @@ M4. Like PARSeq, it does not say where on a line it read a character, and it can
 
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
-version, downloaded the first time (472 MB) and unpacked by 7-Zip. Its decoder is a RoBERTa, 256 wide, that writes a
+version, downloaded the first time it is used (397 MB). Its decoder is a RoBERTa, 256 wide, that writes a
 character at a time from 4,800, after a projection of the encoder's output from 768 to 256. Seshat reads its weights
 from PyTorch's file, and cuts each line as NDLkotenOCR does: a tenth of its width taken off each side, turned a quarter
 to the left, then scaled to 384 pixels a side; four texts kept, no three tokens repeated, a length penalty of 2. On
@@ -1605,7 +1639,7 @@ Transformers, it gives Seshat's probabilities to within 0.0002 and the same char
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
 order they are read in, and the page's geometry. \fn{load\_segmenter(:pp\_doclayoutv4)} gives a
-\fn{DocLayoutSegmenter} of it, downloaded the first time (138 MB, 34.4 million weights). It is an RT-DETR
+\fn{DocLayoutSegmenter} of it, installed with Seshat (138 MB, 34.4 million weights). It is an RT-DETR
 (\nmcite{zhao2024}{Zhao et al., 2024}): the page, scaled to 800 by 800 pixels by OpenCV's bicubic \texttt{resize}, goes
 through an HGNetV2 backbone and a hybrid encoder, and 300 queries go through a decoder of six layers whose deformable
 attention (\nmcite{zhu2021}{Zhu et al., 2021}) samples the page at points around each query's quadrilateral. Two heads
@@ -1970,7 +2004,7 @@ CATMuS-Print has a character error rate of 0.54\% (word error rate 4.00\%), McCA
 On 7 December 2026, Seshat 0.1.27 read with CATMuS-Print all 766 lines that BLLA, run by Kraken 7.2, found on 22
 pages, the six included, with the same text on every line as Kraken, in 41 s on 4 threads. Its second convolution has a
 kernel of even size, 4 by 2, whose output is one place shorter each way than its input: Seshat computes it with NNlib,
-its own faster convolution being for outputs the size of their input. Seshat downloads it as \fn{:catmus\_print\_large}.
+its own faster convolution being for outputs the size of their input. Seshat installs it as \fn{:catmus\_print\_large}.
 None writes the long s: CATMuS-Print writes its texts in a Unicode form (NFKD) that turns ſ into s. On the page of
 mathematics, the line-finding model cuts fractions and powers, which are stacked above one another, into pieces, and
 every model is near 30\%.

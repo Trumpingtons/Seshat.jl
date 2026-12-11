@@ -5,8 +5,8 @@
 # gradient and two steps of AdamW, a model saved as it was read and saved changed, the network of BLLA on that page, and the
 # lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
 # lines of the drawn page read by PP-OCRv6 [Medium], its gradient on them and two steps of Kraken's AdamW+Muon, and a small
-# segmentation network trained one epoch on the drawn page's lines and regions as Kraken's segtrain trains it. The models are downloaded the first time, CATMuS Medieval and
-# PP-OCRv6 from Zenodo and BLLA from Kraken's repository. The gradient is
+# segmentation network trained one epoch on the drawn page's lines and regions as Kraken's segtrain trains it. The models are installed with Seshat (Artifacts.toml), each from the archive of its
+# published files. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
 # Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
@@ -661,6 +661,6 @@ end
 	include("finetuning_steps.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
 	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
-	# TRIDIS v2 and NDLkotenOCR, downloads of 2.3 GB and 472 MB
+	# TRIDIS v2 and NDLkotenOCR, downloads of 2.3 GB and 397 MB
 	get(ENV, "SESHAT_TEST_TROCR", "false") == "true" && include("trocr.jl")
 end

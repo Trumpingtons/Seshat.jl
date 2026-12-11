@@ -2,6 +2,27 @@
 
 Seshat.jl is under the MIT licence ([LICENSE](LICENSE)), except for the files below.
 
+## Published models
+
+Seshat redistributes the published models it reads, their files unchanged, each as an archive on the release
+[models-1](https://github.com/Trumpingtons/Seshat.jl/releases/tag/models-1) of its repository, which Julia installs as
+an artifact ([Artifacts.toml](Artifacts.toml)). Each archive holds a `NOTICE.md` that names where its files were
+published, where their authors are named, and their licence, with the licence's text when it asks for it to go with
+them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.txt](LICENSES/TRIDIS-MIT.txt)).
+
+| Model | Licence | Published at |
+|---|---|---|
+| CATMuS Medieval 1.6.2 | CC BY 4.0 | [Zenodo](https://doi.org/10.5281/zenodo.21488839) |
+| Kraken's default segmentation model (`blla.mlmodel`) | Apache 2.0 | [Kraken 7.2](https://github.com/mittagessen/kraken/tree/7.2) |
+| PP-OCRv6 [Medium] | Apache 2.0 | [Zenodo](https://doi.org/10.5281/zenodo.21788410) |
+| CATMuS-Print [Large] | CC BY 4.0 | [Zenodo](https://doi.org/10.5281/zenodo.10592716) |
+| NDLOCR-Lite 2 | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlocr-lite) |
+| NDLkotenOCR-Lite (RTMDet and PARSeq) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr-lite) |
+| PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4 | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
+| TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
+| NDLkotenOCR (four files of `model-ver2.zip`) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr_cli) |
+| tessdata_best, each language and script | Apache 2.0 | [Tesseract](https://github.com/tesseract-ocr/tessdata_best/tree/e12c65a915945e4c28e237a9b52bc4a8f39a0cec) |
+
 ## Files ported from Kraken 7.2
 
 These files are ports to Julia of the code of [Kraken](https://github.com/mittagessen/kraken) 7.2, changed in being
@@ -45,7 +66,7 @@ NDLOCR-Lite takes it from its layout model. `src/parseq.jl` also ports the readi
 line cut as its box, turned when taller than wide, scaled and read by its one network), by the National Diet Library,
 under the same Creative Commons licence.
 
-NDLOCR-Lite's networks and its list of characters, which `load_model(:ndlocr_lite)` downloads, are the National Diet
+NDLOCR-Lite's networks and its list of characters, which `load_model(:ndlocr_lite)` installs, are the National Diet
 Library's, under the same Creative Commons licence. The test lines `test/data/parseq_30.png`, `parseq_50.png` and
 `parseq_100.png` are cut from pages of the National Diet Library's OCR dataset of books of the 1870s to the 1940s
 ([github.com/ndl-lab/pdmocrdataset-part1](https://github.com/ndl-lab/pdmocrdataset-part1)), in the public domain.
@@ -81,7 +102,7 @@ lexicons and their graphs (`src/dict`), its characters and recoder (`unicharset.
 choice of words between models (`linerec.cpp`, `control.cpp`, `stopper.cpp`), its training (`lstmtrainer.cpp`, `ctc.cpp`, and the
 backward pass and update of each layer) and its files (`tessdatamanager.cpp`), Copyright Google Inc. and the
 Tesseract contributors, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in
-being written in another language. The models of tessdata_best, which `load_tesseract` downloads, are Google's, under
+being written in another language. The models of tessdata_best, which `load_tesseract` installs, are Google's, under
 the same licence.
 
 `src/leptonica.jl` is a port to Julia of the parts of [Leptonica](http://www.leptonica.org) 1.82.0 that Tesseract calls
@@ -108,7 +129,7 @@ PaddlePaddle Authors, and of the steps of PaddleOCR 3.8's layout detection as Pa
 order of `layout_analysis/utils.py`, `nms` and `check_containment` of `object_detection/processors.py`, and
 `build_page_homography` and `plan_page_correction` of `pipelines/components/common/page_rectify.py`), Copyright
 PaddlePaddle Authors, all under the Apache License 2.0, changed in being written in another language. The model
-PP-DocLayoutV4, which `load_segmenter(:pp_doclayoutv4)` downloads, is PaddlePaddle's, under the same licence.
+PP-DocLayoutV4, which `load_segmenter(:pp_doclayoutv4)` installs, is PaddlePaddle's, under the same licence.
 `src/formulasplit.jl` is a port to Julia of PaddleX 3.8's splitting of displayed formulas
 (`layout_analysis/formula_split.py`, and `_split_formula_boxes_with_overlap_guard` of `layout_analysis/processors.py`),
 and `src/doclayoutcrops.jl` of its crops of the regions (`CropByBoxes`, `rectify_shape_crop` and `_rot90_matrix` of
@@ -123,7 +144,7 @@ the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/t
 ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
 (`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
 Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written
-in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` downloads, is Sergio Torres Aguilar's
+in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` installs, is Sergio Torres Aguilar's
 ([huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts)),
 under the MIT licence. The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
@@ -133,7 +154,7 @@ International licence ([creativecommons.org/licenses/by/4.0](https://creativecom
 `src/trocr.jl` also ports to Julia how [NDLkotenOCR](https://github.com/ndl-lab/ndlkotenocr_cli) at commit 939cbfa
 cuts and turns a line before reading it (`src/text_kotenseki_recognition/text_recognition.py`), Copyright the National
 Diet Library, under the Creative Commons Attribution 4.0 International licence, changed in being written in another
-language. NDLkotenOCR's model (`model-ver2.zip`), which `load_model(:ndlkotenocr)` downloads and unpacks, is the
+language. Four of the files of NDLkotenOCR's model (`model-ver2.zip`), which `load_model(:ndlkotenocr)` installs, are the
 National Diet Library's, under the same licence.
 
 ## Unicode data

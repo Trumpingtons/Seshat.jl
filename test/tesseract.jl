@@ -1,5 +1,5 @@
 # Tesseract through Seshat: the Latin model of tessdata_best (lat, 9.7 MB) and its vertical model of Japanese
-# (jpn_vert), downloaded the first time, and Tesseract's layout analysis. tesseract_print.png: two lines of the title page of Newton's Principia set in
+# (jpn_vert), the first installed with Seshat and the second downloaded the first time it is used, and Tesseract's layout analysis. tesseract_print.png: two lines of the title page of Newton's Principia set in
 # Latin Modern by XeLaTeX and drawn in grey at 200 dots per inch by pdftocairo; each line given as the box of its ink.
 
 # Seshat computes Tesseract's dot products in the order of Tesseract's NEON kernel, which Tesseract runs on ARM processors:

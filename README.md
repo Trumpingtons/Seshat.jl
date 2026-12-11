@@ -14,7 +14,7 @@ Reading historical manuscripts and printed books in Julia, without Python:
 - **Evaluation:** it measures the text read against an authoritative transcription by character and word error rates.
 - **Fine-tuning:** it trains a recognition or layout model further on transcribed pages.
 
-It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and gives the lines and text the models give when Kraken runs them.
+It reads and writes [Kraken](https://kraken.re) 7.2's model files, giving Kraken's lines and text.
 
 ## Installation
 
@@ -22,6 +22,8 @@ It reads and writes the model files of [Kraken](https://kraken.re) 7.2, and give
 using Pkg
 Pkg.add(url="https://github.com/Trumpingtons/Seshat.jl")
 ```
+
+Most models come installed; TRIDIS v2 and NDLkotenOCR download on first use.
 
 ## Quick start
 
@@ -51,4 +53,4 @@ The [vignette](vignette/Seshat.tex) describes each function and its checks again
 
 ## Licence
 
-MIT, except code ported from or following other projects: see [NOTICE.md](NOTICE.md). The models are downloaded, not bundled.
+MIT, except code ported from or following other projects, and the models: see [NOTICE.md](NOTICE.md).

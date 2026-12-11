@@ -1,4 +1,4 @@
-# NDLkotenOCR-Lite through Seshat, its RTMDet and its PARSeq networks downloaded the first time (40 MB and 42 MB, and
+# NDLkotenOCR-Lite through Seshat, its RTMDet and its PARSeq networks installed with Seshat (40 MB and 42 MB, and
 # its characters): against ONNX Runtime 1.32 and NDLkotenOCR-Lite's own code (ndlkotenocr_onnxruntime.toml) on
 # ndlkotenocr_page.jpg, a page of the Taketori monogatari in the National Diet Library's Digital Collections, one of the
 # examples of NDLkotenOCR-Lite (resource/1287221_0002.jpg, CC BY 4.0).

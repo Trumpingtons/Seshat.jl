@@ -237,18 +237,6 @@ load_parseq(path::AbstractString; kwargs...) = load_parseq([path]; kwargs...)
 # NDLOCR-Lite's networks, by their published names, of 30, 50 and 100 characters at most, and its characters
 const NDLOCR_LITE = (:ndlocr_lite_30, :ndlocr_lite_50, :ndlocr_lite_100)
 
-"""The folder of NDLOCR-Lite's three networks and its characters, each downloaded the first time it is not there."""
-function ndlocr_lite_folder()
-	paths = [model_path(name) for name in (NDLOCR_LITE..., :ndlocr_lite_characters)]
-	dirname(first(paths))
-end
-
-"""The folder of NDLkotenOCR-Lite's network and its characters, each downloaded the first time it is not there."""
-function ndlkotenocr_lite_folder()
-	paths = [model_path(name) for name in (:ndlkotenocr_lite_recognition, :ndlkotenocr_lite_characters)]
-	dirname(first(paths))
-end
-
 """The ONNX files of the PARSeq networks in `folder`, and its list of characters, NDLOCR-Lite's `NDLmoji.yaml`."""
 function parseq_files(folder::AbstractString)
 	onnx = sort!([joinpath(folder, f) for f in readdir(folder) if endswith(lowercase(f), ".onnx")])

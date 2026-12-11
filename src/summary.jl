@@ -275,7 +275,7 @@ entry it lacks `nothing`:
   label of the model it was fine-tuned from; `languages` and `training_data`, the languages and the transcribed lines it
   was trained on; and `references`, the keys of the works that describe it, in the Pollis library of references,
   separated by `; `; for a model of several files in a folder, as NDLOCR-Lite's, the folder and the checksum of the
-  checksums of its files (`folder_sha256`). A published model Seshat downloads (`model_path`) is known by its checksum; a model saved after
+  checksums of its files (`folder_sha256`). A published model Seshat installs (`model_path`) is known by its checksum; a model saved after
   [`fine_tune`](@ref) by the entry `seshat` of its metadata; another file says none of these;
 - its network: `vgsl`, its VGSL specification, the layers it is built of, and `architecture`, `VGSL`; or, for a
   network of another kind, its name, as PP-OCRv6 [Medium], and no `vgsl`;

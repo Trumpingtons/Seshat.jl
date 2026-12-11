@@ -1,4 +1,4 @@
-# PaddlePaddle's PP-DocLayoutV4 through Seshat, downloaded the first time (138 MB): its regions, kinds, reading order
+# PaddlePaddle's PP-DocLayoutV4 through Seshat, installed with Seshat (138 MB): its regions, kinds, reading order
 # and geometry against PaddleOCR 3.8.0 and PaddleX 3.8.0 (doclayout_reference.toml) on paddleocr_page.jpg and
 # doclayout_page.jpg, page 3 of Seshat's vignette, with LayoutDetection's defaults, PaddleOCR-VL-1.8's settings and nine
 # others; PaddleX's formula splitting and crops of the regions (formula_reference.toml) on formula_bent.jpg and

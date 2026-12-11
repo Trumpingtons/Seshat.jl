@@ -1,11 +1,17 @@
-# The published models Seshat reads by name, downloaded once into a folder of their own (model_folder) and checked
-# against their SHA-256 checksums.
+# The published models Seshat reads by name. Each is an artifact of Seshat's Artifacts.toml, Julia's way of giving a
+# package files it does not hold itself: an archive, on the release models-1 of Seshat's GitHub repository, of the
+# model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
+# that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
+# (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
+# that they are read without the internet; TRIDIS v2, NDLkotenOCR and the models of tessdata_best but Latin and English
+# the first time they are used, or by download_models. An archive larger than a release of GitHub takes, TRIDIS v2's,
+# is in parts (ModelParts.toml), which Seshat joins.
 
 """
-A published model: where it is downloaded from, its file name and its SHA-256 checksum; and where it comes from, which
+A published model: where it was published, its file name and its SHA-256 checksum; and where it comes from, which
 its file does not say: its label, the languages and the collection of transcribed lines it was trained on, and the keys
-of the works that describe it, in the Pollis library of references; and the folder of its own it is downloaded into,
-named after it, in the folder `SESHAT_MODELS` names.
+of the works that describe it, in the Pollis library of references; and the artifact it is in, of Seshat's
+`Artifacts.toml`, with the other files of the same model.
 """
 struct PublishedModel
 	url::String
@@ -150,8 +156,8 @@ const MODELS = Dict(
 	# load_model(:tridis_v2) loads them together (trocr.jl); its languages are those of its corpora, as Torres Aguilar
 	# (2025) names them, Spanish as its model card says, which does not say which languages of Spain, its training data the corpora its README lists
 	# NDLkotenOCR's recognition model of classical Japanese (github.com/ndl-lab/ndlkotenocr_cli, the National Diet
-	# Library, CC BY 4.0), the archive its Dockerfile downloads (model-ver2.zip, of 18 December 2023), of which
-	# model_path(:ndlkotenocr) unpacks the network and its tokenizer (trocr.jl)
+	# Library, CC BY 4.0), the archive its Dockerfile downloads (model-ver2.zip, of 18 December 2023), of which its
+	# artifact holds the network and its tokenizer (NDLKOTENOCR_FILES), which load_model(:ndlkotenocr) reads (trocr.jl)
 	:ndlkotenocr_archive => PublishedModel(
 		"https://lab.ndl.go.jp/dataset/ndlkotensekiocr/trocr/model-ver2.zip",
 		"model-ver2.zip", "7c6fc7bec32f64236ce38f026e36ab8fb741715761142085d4f9e277f339d489",
@@ -183,86 +189,291 @@ const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_med
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
 
-"""
-	model_folder(model::PublishedModel) -> String
+# The files of NDLkotenOCR's archive its recognition model reads, which its artifact holds: its network and its
+# tokenizer, not the training state of its decoder's pretraining nor the preprocessor's tokenizer of Microsoft's TrOCR,
+# which it does not use
+const NDLKOTENOCR_FILES = ["model-ver2/kotenseki-trocr-honkoku-ver2/config.json", "model-ver2/kotenseki-trocr-honkoku-ver2/generation_config.json",
+	"model-ver2/kotenseki-trocr-honkoku-ver2/pytorch_model.bin", "model-ver2/decoder-roberta-v3/tokenizer.json"]
 
-The folder Seshat downloads the published `model` into: a folder of its own, named after it, in the one the environment
-variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its Pollis Cabinet, else in the folder `models` of
-Seshat's scratch space; made when it is not there.
+# Seshat's artifacts, the archives of its models, and the parts of those too large for a release of GitHub
+const ARTIFACTS_TOML = joinpath(dirname(@__DIR__), "Artifacts.toml")
+const MODEL_PARTS_TOML = joinpath(dirname(@__DIR__), "ModelParts.toml")
+# Where the archives are: the release models-1 of Seshat's GitHub repository
+const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1"
+
+# The published models of several files, by the names Seshat loads them by, and their artifacts
+const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
+	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
+	:ndlkotenocr => "ndlkotenocr")
+
+# The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
+# for their text to go with the files (Apache 2.0, MIT); CC BY 4.0 asks for a link to it
+const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/licenses/by/4.0/", nothing),
+	"Apache 2.0" => ("https://www.apache.org/licenses/LICENSE-2.0", "Apache-2.0.txt"),
+	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
+
+# What each artifact holds, for its NOTICE.md, and its licence, as the comments of MODELS name them
+const MODEL_ARTIFACTS = Dict(
+	"catmus-medieval-1.6.2" => ("CATMuS Medieval 1.6.2", "CC BY 4.0"),
+	"kiessling-2020" => ("Kraken's default segmentation model, blla.mlmodel, as Kraken 7.2 ships it", "Apache 2.0"),
+	"pp-ocrv6-medium" => ("PP-OCRv6 [Medium]", "Apache 2.0"),
+	"catmus-print-large" => ("CATMuS-Print [Large]", "CC BY 4.0"),
+	"ndlocr-lite" => ("NDLOCR-Lite 2, by the National Diet Library: its three PARSeq networks and its characters", "CC BY 4.0"),
+	"ndlkotenocr-lite-layout" => ("NDLkotenOCR-Lite's RTMDet network, by the National Diet Library", "CC BY 4.0"),
+	"ndlkotenocr-lite" => ("NDLkotenOCR-Lite's PARSeq network and its characters, by the National Diet Library", "CC BY 4.0"),
+	"pp-ocrv6-medium-rec" => ("PaddlePaddle's PP-OCRv6_medium_rec", "Apache 2.0"),
+	"pp-ocrv6-medium-det" => ("PaddlePaddle's PP-OCRv6_medium_det", "Apache 2.0"),
+	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
+	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
+	"ndlkotenocr" => ("NDLkotenOCR's recognition model, by the National Diet Library: four of the files of its archive model-ver2.zip", "CC BY 4.0"))
+
 """
-function model_folder(model::PublishedModel)
-	folder = strip(get(ENV, "SESHAT_MODELS", ""))
-	# a folder of its own in either: models of several files have files of the same name (model.safetensors, NDLmoji.yaml)
-	root = isempty(folder) ? Scratch.@get_scratch!("models") : String(folder)
-	mkpath(joinpath(root, model.folder))
+The files of the artifact `name` and where each was published: its path in the artifact, the address it was
+downloaded from and its SHA-256 checksum, when Seshat knows it (`MODELS`); for NDLkotenOCR's, the files of its archive
+it reads, from the archive's address; for a model of tessdata_best (`tesseract-lat`, `tesseract-script-Latin`), its
+file at the commit Seshat reads.
+"""
+function artifact_files(name::AbstractString)
+	if name == "ndlkotenocr"
+		return [(path = f, url = MODELS[:ndlkotenocr_archive].url, sha256 = nothing) for f in NDLKOTENOCR_FILES]
+	elseif startswith(name, "tesseract-")
+		file = tesseract_file(name)
+		return [(path = file, url = "$(TESSDATA_BEST)/$(file)", sha256 = nothing)]
+	end
+	files = sort!([(path = m.file, url = m.url, sha256 = m.sha256) for m in values(MODELS) if m.folder == name]; by = f -> f.path)
+	isempty(files) && throw(ArgumentError("Seshat has no model whose artifact is $(repr(name))."))
+	files
+end
+
+# The name and the licence of the artifact `name`
+artifact_description(name::AbstractString) = startswith(name, "tesseract-") ?
+	("The model $(chopsuffix(tesseract_file(name), ".traineddata")) of tessdata_best, Tesseract's most accurate models", "Apache 2.0") :
+	MODEL_ARTIFACTS[name]
+
+"""The text of the NOTICE.md of the artifact `name`: what it holds, where each of its files was published, its licence."""
+function artifact_notice(name::AbstractString)
+	title, licence = artifact_description(name)
+	address, text = MODEL_LICENCES[licence]
+	io = IOBuffer()
+	println(io, "# ", title, "\n\nIts files, as they were published, unchanged:\n")
+	for f in artifact_files(name)
+		println(io, "- `", f.path, "`, ", name == "ndlkotenocr" ? "from the archive " : "from ", f.url)
+	end
+	println(io, "\nLicence: ", licence, " (", address, ")", text === nothing ? "" : ", whose text is in LICENSE.txt",
+		". Its authors are named where it was published.\n\nPacked as an artifact of Seshat.jl (https://github.com/Trumpingtons/Seshat.jl).")
+	String(take!(io))
+end
+
+"""
+Fill the folder `dir` of the artifact `name` with its files, copied from `sources` (each file's path in the artifact =>
+the file it is copied from), its NOTICE.md and its licence's text, each readable and none executable, so that the
+same files make the same artifact wherever they are copied.
+"""
+function fill_artifact!(dir::AbstractString, name::AbstractString, sources::AbstractDict)
+	# each file copied a little at a time, as the system's copy of a whole file fails for one of more than 2 GB on macOS
+	function place(source, target)
+		mkpath(dirname(target))
+		open(target, "w") do io
+			open(source) do from
+				while !eof(from)
+					write(io, read(from, 1 << 24))
+				end
+			end
+		end
+		chmod(target, 0o644)
+	end
+	for f in artifact_files(name)
+		place(sources[f.path], joinpath(dir, f.path))
+	end
+	write(joinpath(dir, "NOTICE.md"), artifact_notice(name))
+	chmod(joinpath(dir, "NOTICE.md"), 0o644)
+	text = last(MODEL_LICENCES[last(artifact_description(name))])
+	text === nothing || place(joinpath(dirname(@__DIR__), "LICENSES", text), joinpath(dir, "LICENSE.txt"))
+	dir
+end
+
+"""
+The folders Seshat downloaded its models into before they were artifacts, where a copy is looked for before a model is
+downloaded: the one the environment variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its Pollis Cabinet,
+and the folder `models` of Seshat's scratch space.
+"""
+function earlier_model_folders()
+	folders = String[]
+	named = strip(get(ENV, "SESHAT_MODELS", ""))
+	isempty(named) || push!(folders, String(named))
+	push!(folders, joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgId(@__MODULE__).uuid), "models"))
+	filter(isdir, folders)
+end
+
+"""
+The files of the artifact `name` as Seshat downloaded them before into `folder`: each in the folder named after the
+artifact, those of tessdata_best in `tesseract`, or, for a model of one file, in `folder` itself; nothing when one is missing, or its checksum, when Seshat knows it, is
+not the model's.
+"""
+function earlier_copy(name::AbstractString, folder::AbstractString)
+	# In a folder named after it, or, as the scratch space kept a model of one file, in `folder` itself
+	for base in (joinpath(folder, startswith(name, "tesseract-") ? "tesseract" : name), folder)
+		sources = Dict{String, String}()
+		for f in artifact_files(name)
+			path = joinpath(base, f.path)
+			(isfile(path) && (f.sha256 === nothing || bytes2hex(open(SHA.sha256, path)) == f.sha256)) || break
+			sources[f.path] = path
+		end
+		length(sources) == length(artifact_files(name)) && return sources
+	end
+	nothing
+end
+
+"""
+Install the artifact `name`, of the tree hash `hash`, from a copy of its files Seshat downloaded before, copied, when
+the folder they make is the artifact; whether it did.
+"""
+function adopt_earlier_copy(name::AbstractString, hash::Base.SHA1)
+	for folder in earlier_model_folders()
+		sources = earlier_copy(name, folder)
+		sources === nothing && continue
+		made = Pkg.Artifacts.create_artifact(dir -> fill_artifact!(dir, name, sources))
+		made == hash && return true
+		Pkg.Artifacts.remove_artifact(made)
+	end
+	false
+end
+
+"""The parts of the archives too large for a release of GitHub (`ModelParts.toml`), by artifact: each part's address and checksum, and the whole archive's checksum."""
+model_parts() = isfile(MODEL_PARTS_TOML) ? TOML.parsefile(MODEL_PARTS_TOML) : Dict{String, Any}()
+
+"""
+Install the artifact `name`, of the tree hash `hash`, from the archive `tarball`, when its SHA-256 checksum is `sha256`
+and the folder it unpacks into is the artifact, else an error; the artifact's folder.
+"""
+function install_archive(name::AbstractString, hash::Base.SHA1, tarball::AbstractString, sha256::AbstractString)
+	sum = bytes2hex(open(SHA.sha256, tarball))
+	sum == sha256 || error("The archive of $(name), $(tarball), has the SHA-256 checksum $(sum), not $(sha256).")
+	made = Pkg.Artifacts.create_artifact(dir -> Pkg.PlatformEngines.unpack(tarball, dir))
+	if made != hash
+		Pkg.Artifacts.remove_artifact(made)
+		error("The archive of $(name), $(tarball), does not unpack into the files of its artifact.")
+	end
+	Pkg.Artifacts.artifact_path(hash)
+end
+
+# The archive of the artifact `name` in `temp`, its parts, `files`, joined in their order
+function join_parts(temp::AbstractString, name::AbstractString, files)
+	tarball = joinpath(temp, name * ".tar.gz")
+	open(tarball, "w") do io
+		for file in files
+			open(file) do part
+				while !eof(part)
+					write(io, read(part, 1 << 24))
+				end
+			end
+		end
+	end
+	tarball
+end
+
+"""Install the artifact `name`, of the tree hash `hash`, from the parts of its archive (`model_parts`), each downloaded and checked, then joined."""
+function download_parts(name::AbstractString, hash::Base.SHA1)
+	entry = model_parts()[name]
+	mktempdir() do temp
+		files = map(enumerate(entry["parts"])) do (i, part)
+			file = joinpath(temp, "part$(i)")
+			Downloads.download(part["url"], file)
+			sum = bytes2hex(open(SHA.sha256, file))
+			sum == part["sha256"] || error("The part $(i) of the archive of $(name) has the SHA-256 checksum $(sum), not $(part["sha256"]).")
+			file
+		end
+		install_archive(name, hash, join_parts(temp, name, files), entry["sha256"])
+	end
+end
+
+"""
+	model_artifact(name) -> String
+
+The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`, `"tesseract-lat"`), installed when
+it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
+else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
+checksum and its folder against its tree hash, TRIDIS v2's in parts.
+"""
+function model_artifact(name::AbstractString)
+	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
+	hash === nothing && throw(ArgumentError("Seshat has no model whose artifact is $(repr(name))."))
+	Pkg.Artifacts.artifact_exists(hash) && return Pkg.Artifacts.artifact_path(hash)
+	adopt_earlier_copy(name, hash) && return Pkg.Artifacts.artifact_path(hash)
+	haskey(model_parts(), name) && return download_parts(name, hash)
+	Pkg.Artifacts.ensure_artifact_installed(name, ARTIFACTS_TOML)
 end
 
 """
 	model_path(name::Symbol) -> String
 
-The path of the published model `name` (`:catmus_medieval`, `:default_segmentation`, also loaded by its earlier names
-`:blla` and `:kraken_default`, `:ppocr_medium`, `:catmus_print_large`, or a file of NDLOCR-Lite, `:ndlocr_lite_30`,
-`:ndlocr_lite_50`, `:ndlocr_lite_100` or `:ndlocr_lite_characters`, or `:ndlocr_lite`, the folder of all four; a file
-of NDLkotenOCR-Lite, `:ndlkotenocr_lite_layout`, `:ndlkotenocr_lite_recognition` or `:ndlkotenocr_lite_characters`, or
-`:ndlkotenocr_lite`, the folder of the last two; a file of PaddlePaddle's PP-OCRv6_medium_rec,
-`:pp_ocrv6_medium_rec_weights` or `:pp_ocrv6_medium_rec_characters`, or `:pp_ocrv6_medium_rec`, the folder of both;
-a file of PP-OCRv6_medium_det, `:pp_ocrv6_medium_det_weights` or `:pp_ocrv6_medium_det_config`, or
-`:pp_ocrv6_medium_det`, the folder of both; a file of PP-DocLayoutV4, `:pp_doclayoutv4_weights`,
-`:pp_doclayoutv4_config` or `:pp_doclayoutv4_preprocessor`, or `:pp_doclayoutv4`, the folder of the three; a file of
-TRIDIS v2, `:tridis_v2_weights`, `:tridis_v2_config` or `:tridis_v2_tokenizer`, or `:tridis_v2`, the folder of the three;
-NDLkotenOCR's archive, `:ndlkotenocr_archive`, or `:ndlkotenocr`, the folder `model-ver2` of its network and tokenizer,
-unpacked from it by 7-Zip (`p7zip_jll`, which comes with Julia), the archive then removed)
-in its folder (`model_folder`), downloaded the first time it is asked for and
-checked against its SHA-256 checksum. A model found in the folder `models` of Seshat's scratch space itself, not in a
-folder of its own, is moved into its folder, when its checksum is the model's, rather than downloaded again.
+The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
+is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its earlier names `:blla` and
+`:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
+`:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
+`:ndlkotenocr_lite_recognition`, `:ndlkotenocr_lite_characters`), of PaddlePaddle's PP-OCRv6_medium_rec
+(`:pp_ocrv6_medium_rec_weights`, `:pp_ocrv6_medium_rec_characters`), PP-OCRv6_medium_det
+(`:pp_ocrv6_medium_det_weights`, `:pp_ocrv6_medium_det_config`) or PP-DocLayoutV4 (`:pp_doclayoutv4_weights`,
+`:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
+`:tridis_v2_tokenizer`); or the folder of a model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`,
+`:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`, or `:ndlkotenocr`, the folder
+`model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
-	name == :ndlocr_lite && return ndlocr_lite_folder()
-	name == :ndlkotenocr_lite && return ndlkotenocr_lite_folder()
-	name == :pp_doclayoutv4 && return dirname(first([model_path(n) for n in (:pp_doclayoutv4_weights, :pp_doclayoutv4_config, :pp_doclayoutv4_preprocessor)]))
-	name == :pp_ocrv6_medium_det && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_det_weights, :pp_ocrv6_medium_det_config)]))
-	name == :pp_ocrv6_medium_rec && return dirname(first([model_path(n) for n in (:pp_ocrv6_medium_rec_weights, :pp_ocrv6_medium_rec_characters)]))
-	name == :tridis_v2 && return dirname(first([model_path(n) for n in (:tridis_v2_weights, :tridis_v2_config, :tridis_v2_tokenizer)]))
-	name == :ndlkotenocr && return ndlkotenocr_folder()
 	name = get(MODEL_ALIASES, name, name)
+	name == :ndlkotenocr && return joinpath(model_artifact("ndlkotenocr"), "model-ver2")
+	haskey(MODEL_FOLDERS, name) && return model_artifact(MODEL_FOLDERS[name])
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
+	name == :ndlkotenocr_archive &&
+		throw(ArgumentError("Seshat keeps the files of NDLkotenOCR's archive it reads, not the archive: model_path(:ndlkotenocr) is their folder."))
 	model = MODELS[name]
-	path = joinpath(model_folder(model), model.file)
-	isfile(path) && return path
-	earlier = joinpath(Scratch.@get_scratch!("models"), model.file)
-	if isfile(earlier) && bytes2hex(open(SHA.sha256, earlier)) == model.sha256
-		mv(earlier, path)
-		return path
-	end
-	partial = path * ".part"
-	Downloads.download(model.url, partial)
-	sum = bytes2hex(open(SHA.sha256, partial))
-	if sum != model.sha256
-		rm(partial; force = true)
-		error("The download of $(model.file) has the SHA-256 checksum $(sum), not $(model.sha256).")
-	end
-	mv(partial, path; force = true)
-	path
+	joinpath(model_artifact(model.folder), model.file)
 end
 
-# The files of NDLkotenOCR's archive its recognition model reads: its network and its tokenizer, not the training
-# state of its decoder's pretraining nor the preprocessor's tokenizer of Microsoft's TrOCR, which it does not use
-const NDLKOTENOCR_FILES = ["model-ver2/kotenseki-trocr-honkoku-ver2/config.json", "model-ver2/kotenseki-trocr-honkoku-ver2/generation_config.json",
-	"model-ver2/kotenseki-trocr-honkoku-ver2/pytorch_model.bin", "model-ver2/decoder-roberta-v3/tokenizer.json"]
+# The artifact of the model `name`, as load_model names it
+function artifact_name(name::Symbol)
+	name = get(MODEL_ALIASES, name, name)
+	haskey(MODEL_FOLDERS, name) && return MODEL_FOLDERS[name]
+	haskey(MODELS, name) && name != :ndlkotenocr_archive && return MODELS[name].folder
+	throw(ArgumentError("Seshat has no model named $(name)."))
+end
 
 """
-The folder `model-ver2` of NDLkotenOCR's recognition model, unpacked the first time from its archive (downloaded by
-`model_path(:ndlkotenocr_archive)`) by 7-Zip: only the files it reads (`NDLKOTENOCR_FILES`), the archive then removed.
+	download_models(; tesseract = String[]) -> Vector{String}
+
+Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
+(2.3 GB) and NDLkotenOCR (397 MB), which are otherwise downloaded the first time they are used, and any of those
+installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
+those of Latin and English coming with Seshat. The folders of their artifacts.
 """
-function ndlkotenocr_folder()
-	root = model_folder(MODELS[:ndlkotenocr_archive])
-	folder = joinpath(root, "model-ver2")
-	all(f -> isfile(joinpath(root, f)), NDLKOTENOCR_FILES) && return folder
-	archive = model_path(:ndlkotenocr_archive)
-	Base.run(pipeline(`$(p7zip_jll.p7zip()) x $(archive) -o$(root) -y $(NDLKOTENOCR_FILES)`; stdout = devnull))
-	all(f -> isfile(joinpath(root, f)), NDLKOTENOCR_FILES) || error("7-Zip did not unpack NDLkotenOCR's model from $(archive).")
-	rm(archive; force = true)
-	folder
+function download_models(; tesseract::AbstractVector{<:AbstractString} = String[])
+	names = sort!([name for name in keys(TOML.parsefile(ARTIFACTS_TOML)) if !startswith(name, "tesseract-")])
+	append!(names, tesseract_artifact.(tesseract))
+	[model_artifact(name) for name in names]
+end
+
+"""
+	install_model(name, archives...) -> String
+
+Install the model `name` (as [`load_model`](@ref) names it, `:tridis_v2`, or the name of its artifact,
+`"tesseract-grc"`) from its archive, downloaded otherwise than by Seshat from the release models-1 of Seshat's GitHub
+repository, as for a computer without the internet: `<artifact>.tar.gz`, or, for TRIDIS v2, its parts, in their
+order. The archive is checked against its SHA-256 checksum and its folder against its tree hash. The folder of the
+model's artifact.
+"""
+function install_model(name::Union{Symbol, AbstractString}, archives::AbstractString...)
+	artifact = name isa Symbol ? artifact_name(name) : String(name)
+	hash = Pkg.Artifacts.artifact_hash(artifact, ARTIFACTS_TOML)
+	hash === nothing && throw(ArgumentError("Seshat has no model whose artifact is $(repr(artifact))."))
+	Pkg.Artifacts.artifact_exists(hash) && return Pkg.Artifacts.artifact_path(hash)
+	parts = get(model_parts(), artifact, nothing)
+	if parts === nothing
+		length(archives) == 1 || throw(ArgumentError("The model $(artifact) is installed from one archive, $(artifact).tar.gz."))
+		return install_archive(artifact, hash, only(archives), Pkg.Artifacts.artifact_meta(artifact, ARTIFACTS_TOML)["download"][1]["sha256"])
+	end
+	length(archives) == length(parts["parts"]) ||
+		throw(ArgumentError("The model $(artifact) is installed from the $(length(parts["parts"])) parts of its archive, in their order."))
+	mktempdir(temp -> install_archive(artifact, hash, join_parts(temp, artifact, archives), parts["sha256"]))
 end
 
 """
@@ -274,7 +485,8 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
 manuscripts, a [`TrOCRRecogniser`](@ref)) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
-`TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)), downloaded the first time.
+`TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)), from its artifact (`model_path`): installed
+with Seshat, but TRIDIS v2 and NDLkotenOCR, downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 
@@ -284,6 +496,6 @@ load_model(name::Symbol) = load_model(model_path(name))
 The published segmentation model `name` (`:default_segmentation`, the default segmentation model, or
 `:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
 PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref); or `:pp_doclayoutv4`, PaddlePaddle's
-PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), downloaded the first time.
+PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

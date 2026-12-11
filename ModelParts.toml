@@ -1,0 +1,9 @@
+[tridis-v2]
+sha256 = "aaa6d7b652d0f6a9a74c1d23a5bd4a204e9103e65857d6e2b6406c72cedf1674"
+
+    [[tridis-v2.parts]]
+    sha256 = "5ada595f9122398c40713dde756479fd8811f217be0448051829d2430a64fd34"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tridis-v2.tar.gz.part1"
+    [[tridis-v2.parts]]
+    sha256 = "eda5f05229c358308c67ec01ca8378052de0829e5e0239b25f42c7708ea274fc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tridis-v2.tar.gz.part2"

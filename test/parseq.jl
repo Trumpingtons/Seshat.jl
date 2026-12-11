@@ -1,4 +1,4 @@
-# NDLOCR-Lite's three PARSeq networks through Seshat, downloaded the first time (117 MB, and its characters): against
+# NDLOCR-Lite's three PARSeq networks through Seshat, installed with Seshat (117 MB, and its characters): against
 # ONNX Runtime 1.32's outputs (parseq_onnxruntime.toml) on three lines of the National Diet Library's OCR dataset of
 # books of the 1870s to the 1940s (public domain), each turned as NDLOCR-Lite turns a vertical line and scaled by
 # OpenCV to the input of one network (parseq_30.png, parseq_50.png, parseq_100.png); and on tesseract_vertical.png,

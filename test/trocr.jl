@@ -1,4 +1,4 @@
-# TRIDIS v2 and NDLkotenOCR through Seshat, downloaded the first time (2.3 GB and 472 MB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2 and NDLkotenOCR through Seshat, downloaded the first time they are used (2.3 GB and 397 MB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
@@ -36,7 +36,7 @@ end
 			["tridis-v2", "TrOCR", "Latin, Old French, Middle High German, Spanish", "Tor2024a; Tor2025a; LLCCL...2023a"])
 end
 
-# NDLkotenOCR's recognition model through Seshat, its archive downloaded the first time (472 MB): against transformers
+# NDLkotenOCR's recognition model through Seshat, downloaded the first time it is used (397 MB): against transformers
 # 5.8.1 (ndlkotenocr_transformers.toml), as NDLkotenOCR's text_recognition.py cuts and reads the lines of
 # ndlkotenocr_page.jpg that NDLkotenOCR-Lite's RTMDet finds
 

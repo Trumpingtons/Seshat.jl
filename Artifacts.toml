@@ -1,0 +1,1375 @@
+["catmus-medieval-1.6.2"]
+git-tree-sha1 = "ca23de5c01109db25ee631bdb4820e6ed2aa8041"
+
+    [["catmus-medieval-1.6.2".download]]
+    sha256 = "b941ad1a23d049123b7dd72266a4249ef2bee50b318729b70ea0535cb17dffa2"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/catmus-medieval-1.6.2.tar.gz"
+
+[catmus-print-large]
+git-tree-sha1 = "0dfdb105361ef6255d008050376cffd647c56c3f"
+
+    [[catmus-print-large.download]]
+    sha256 = "997f43a45ba8015abf64c7b7a3800d579811e4b83dbb8ecbc53389dd8bdfe212"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/catmus-print-large.tar.gz"
+
+[kiessling-2020]
+git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
+
+    [[kiessling-2020.download]]
+    sha256 = "9c27b2b10e14c8b99d87f048ecd16088ac83c7388a2f50c5f1a2bdfe35e18efc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/kiessling-2020.tar.gz"
+
+[ndlkotenocr]
+git-tree-sha1 = "a13fea6db0b944a129ce91cc77ef584d48dafc10"
+lazy = true
+
+    [[ndlkotenocr.download]]
+    sha256 = "ac1267a79589b62e49084d3ba9d761997f452b0fde6a664f4e53285d1778b6fa"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlkotenocr.tar.gz"
+
+[ndlkotenocr-lite]
+git-tree-sha1 = "c0e62c7e63310ee816eebd25ea447a0aa065ad12"
+
+    [[ndlkotenocr-lite.download]]
+    sha256 = "11ccdd848e1bb4341744fac969a243f48e67121d03b447a595e6eef67d41ba9d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlkotenocr-lite.tar.gz"
+
+[ndlkotenocr-lite-layout]
+git-tree-sha1 = "bea8ada13897943fae723abc8480f6ab31c32950"
+
+    [[ndlkotenocr-lite-layout.download]]
+    sha256 = "98190c6e65ca0fa7c595b72ce5033a2914bcb170b0beb02e10395c7e3b6733e3"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlkotenocr-lite-layout.tar.gz"
+
+[ndlocr-lite]
+git-tree-sha1 = "fbb1c3fb85b6b7663787777beea4ede354ee7f90"
+
+    [[ndlocr-lite.download]]
+    sha256 = "ceeed23a93394a65291a6db99a81d95b5e6b779818a2bb1f8ef32390dd2bc81b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlocr-lite.tar.gz"
+
+[pp-doclayoutv4]
+git-tree-sha1 = "5cb4c2c39fe83db978be9daa2e54ea45b7d18e61"
+
+    [[pp-doclayoutv4.download]]
+    sha256 = "3145565458ac825afb62b0247ea564c15b3b3520705fed3a9edba2d200bb8341"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-doclayoutv4.tar.gz"
+
+[pp-ocrv6-medium]
+git-tree-sha1 = "98b48375d021988d15e1711f31624d6e166a0459"
+
+    [[pp-ocrv6-medium.download]]
+    sha256 = "0818471072f1aaf30fee3522522fa4a713d80071de168a222e8014454b559d07"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium.tar.gz"
+
+[pp-ocrv6-medium-det]
+git-tree-sha1 = "de26129ab483d51f49ebee7823ba696dde312e80"
+
+    [[pp-ocrv6-medium-det.download]]
+    sha256 = "9f18db21711e632402cbd572d153c59efc81087bb698b4bd706a114d677bf782"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium-det.tar.gz"
+
+[pp-ocrv6-medium-rec]
+git-tree-sha1 = "bd75798d80bcfeb2938072695b5361d4a944bc0b"
+
+    [[pp-ocrv6-medium-rec.download]]
+    sha256 = "dcbbdb718a08cbc30f6a80470d92df6dae6917e43d6fa80224aefb758c7b2611"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium-rec.tar.gz"
+
+[tesseract-afr]
+git-tree-sha1 = "b8fb5d9b8656adb2646150552dc6e4c90c5f48f5"
+lazy = true
+
+    [[tesseract-afr.download]]
+    sha256 = "f1f9ffad73fb87ac5e99fcdc95729865dec9fbcf8fb31633bd2d30e54b7ae76e"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-afr.tar.gz"
+
+[tesseract-amh]
+git-tree-sha1 = "8fd811a3b706498acfdfd369638d8cc2a77738c5"
+lazy = true
+
+    [[tesseract-amh.download]]
+    sha256 = "93941d2751abf79ea181d785d4d71fd5014ce5c5699adc7cf9a654ac8df9052d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-amh.tar.gz"
+
+[tesseract-ara]
+git-tree-sha1 = "ea72dd1c10d37353bfa0e70c651c2a545064457c"
+lazy = true
+
+    [[tesseract-ara.download]]
+    sha256 = "f213e4bd1947216f4adedd3b97e99afa95b08ae35a40143d12892cfecfed0ca8"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ara.tar.gz"
+
+[tesseract-asm]
+git-tree-sha1 = "2439d16ef2c6c3b5deec5cd4665e7e30188d182a"
+lazy = true
+
+    [[tesseract-asm.download]]
+    sha256 = "c4eacd00ac0ec7af2618decabe3c99f86edd28e53cccec5bf195b3591cf9e1c7"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-asm.tar.gz"
+
+[tesseract-aze]
+git-tree-sha1 = "a4a52d7899c8e407acd20cf9aff31cc03f1375f2"
+lazy = true
+
+    [[tesseract-aze.download]]
+    sha256 = "3c27a0eaf0bebbe938a7c980ffa3ca109a3a325afe3aa8de7026a13c536634b1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-aze.tar.gz"
+
+[tesseract-aze_cyrl]
+git-tree-sha1 = "7e16e23f92ec8be2e076a5bdf9b5d54fc2b758ff"
+lazy = true
+
+    [[tesseract-aze_cyrl.download]]
+    sha256 = "bfde2721233db7df181dd0d830210d371ebdfc0220410d6a8f669cc594ac4489"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-aze_cyrl.tar.gz"
+
+[tesseract-bel]
+git-tree-sha1 = "2a6f8598791caea6859a933d0c158abf2dbee68b"
+lazy = true
+
+    [[tesseract-bel.download]]
+    sha256 = "d97ab0bc22f88211f8b03f1d8be85a487966952ec49c16466cdd6ca14bedd5ba"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-bel.tar.gz"
+
+[tesseract-ben]
+git-tree-sha1 = "2d48659841d345e5b55a552a6cfa7adf783ad66d"
+lazy = true
+
+    [[tesseract-ben.download]]
+    sha256 = "e0501b268f12b9c58f39e29e48d609ad670f75f5021e27d2753eec1f92363e6f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ben.tar.gz"
+
+[tesseract-bod]
+git-tree-sha1 = "4586bc2b255f0b7fe8b4126dd963d09d580638c8"
+lazy = true
+
+    [[tesseract-bod.download]]
+    sha256 = "d63f5e8c4c2e375ead60690b468c41b717daffbbfd8aa02e8e8a35df04736f5f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-bod.tar.gz"
+
+[tesseract-bos]
+git-tree-sha1 = "b1b933bc697f9101bf333956b94ce4a1ca4d72e1"
+lazy = true
+
+    [[tesseract-bos.download]]
+    sha256 = "4f7597daf76227ebc3773493e599d655ed7ecea9164752e0feadf4932025da63"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-bos.tar.gz"
+
+[tesseract-bre]
+git-tree-sha1 = "cc165be41504bc25bd99c471bbb68ba0fdd0e1c2"
+lazy = true
+
+    [[tesseract-bre.download]]
+    sha256 = "da33a2d90fcf2c26033a8f0b479bbcc94290d3b4bddb8c33ff1ffc2741682d22"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-bre.tar.gz"
+
+[tesseract-bul]
+git-tree-sha1 = "1582c37cf82d1c69a66ccbf34a4f1b836ce6ce45"
+lazy = true
+
+    [[tesseract-bul.download]]
+    sha256 = "3936573a97e5fa7aeffa4119886ad12391c046dd387bc216070637108ab637ba"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-bul.tar.gz"
+
+[tesseract-cat]
+git-tree-sha1 = "00b8f75592fd3859d2cc968f0738521e37f90637"
+lazy = true
+
+    [[tesseract-cat.download]]
+    sha256 = "aaaeb0f14a1c7367de36a4fb1b9726be86d2c82187469c9db05404e345085c75"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-cat.tar.gz"
+
+[tesseract-ceb]
+git-tree-sha1 = "8cba509dfad074a4e9507971c3a48423b7ab2d61"
+lazy = true
+
+    [[tesseract-ceb.download]]
+    sha256 = "d9140e0acfc057c13758d03b0cfdb7e61e9e553cde9c03e026abd9cf8bebc3cf"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ceb.tar.gz"
+
+[tesseract-ces]
+git-tree-sha1 = "6df13413b793d726ae1aa9e53f4461087e4ba834"
+lazy = true
+
+    [[tesseract-ces.download]]
+    sha256 = "8c36ac057e6a6614f7de56e4e250cc5abe192d15f56c31ee10d9a094c337088b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ces.tar.gz"
+
+[tesseract-chi_sim]
+git-tree-sha1 = "003f0268ac0373dfe7df3d7508f652a79cdc3ceb"
+lazy = true
+
+    [[tesseract-chi_sim.download]]
+    sha256 = "2830555d800f832bf61ea098dda37fe0f859d4c161123c42d4760465af1caa14"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-chi_sim.tar.gz"
+
+[tesseract-chi_sim_vert]
+git-tree-sha1 = "638babde2b6b4c490cfeec30b0036690d13e1a0a"
+lazy = true
+
+    [[tesseract-chi_sim_vert.download]]
+    sha256 = "86f83096e77ef0cf62549672758b838877f966652ab11c1ac76f168306e226fb"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-chi_sim_vert.tar.gz"
+
+[tesseract-chi_tra]
+git-tree-sha1 = "1b7fa03ea5af43156d969b16177d20a9620e1ec9"
+lazy = true
+
+    [[tesseract-chi_tra.download]]
+    sha256 = "2fe528eb56777b1de3d1ef1878750e2a9b5d41f8cebf3d6a8324fe93f9280cb0"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-chi_tra.tar.gz"
+
+[tesseract-chi_tra_vert]
+git-tree-sha1 = "c68c456ccb4185f0632c110e5663e4c6d0ebae81"
+lazy = true
+
+    [[tesseract-chi_tra_vert.download]]
+    sha256 = "acafb5cd6c8555e52698f5413cf8c5fd7dd22ff65a201651a799f87d6c579fbc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-chi_tra_vert.tar.gz"
+
+[tesseract-chr]
+git-tree-sha1 = "212f51a2f4e6bd85c90cbea71e15abd8a6fe0cba"
+lazy = true
+
+    [[tesseract-chr.download]]
+    sha256 = "a3c7bd243fa5fb7206d967b4ddb720321b95e41d9be95cadf2083a40d9dd20e9"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-chr.tar.gz"
+
+[tesseract-cos]
+git-tree-sha1 = "06bfb736d52abf011347e3ccd9b70df0955cb1fc"
+lazy = true
+
+    [[tesseract-cos.download]]
+    sha256 = "7bfd506d2f432dae86398135d0d93f1dc1c614d11dba0415c6bca8ad351b7d1d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-cos.tar.gz"
+
+[tesseract-cym]
+git-tree-sha1 = "92fa303b8e7e0141c32597a2b71c85e1874a00a9"
+lazy = true
+
+    [[tesseract-cym.download]]
+    sha256 = "372afec99ffc69d7cad739cb4edf7cd823f8b6b0bbe977712de2ede921d3a4a1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-cym.tar.gz"
+
+[tesseract-dan]
+git-tree-sha1 = "fb07763367f4eec739126567e851f70d7824a68c"
+lazy = true
+
+    [[tesseract-dan.download]]
+    sha256 = "c8c96b12c927327462c487b7bbcfa683fafbf6821135272883978e620f60be2a"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-dan.tar.gz"
+
+[tesseract-deu]
+git-tree-sha1 = "bc6ad7c2b92e0fc896aee5a1e11d40dda2a8c2f5"
+lazy = true
+
+    [[tesseract-deu.download]]
+    sha256 = "d5e775cd627f36eb9b6008609160c3677d7662af11779204f6f50bdcb6bbca94"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-deu.tar.gz"
+
+[tesseract-deu_latf]
+git-tree-sha1 = "eea26c325437328adc9c64921be57f7e5b8319d2"
+lazy = true
+
+    [[tesseract-deu_latf.download]]
+    sha256 = "c387cb692ed9bd846b99b427b406c8ff71f9a6e1da0d44542df6ad925faf661f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-deu_latf.tar.gz"
+
+[tesseract-div]
+git-tree-sha1 = "1b47e0bd58b9a19f72e4fef2707834274216c41a"
+lazy = true
+
+    [[tesseract-div.download]]
+    sha256 = "de35e4ec1ebc79c3e75ab4f0266588efdd2e8ec534ba92fc1b2bc84ae55ad25a"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-div.tar.gz"
+
+[tesseract-dzo]
+git-tree-sha1 = "de1c9b3683c90d74125e0b088bc95f0b47b964a7"
+lazy = true
+
+    [[tesseract-dzo.download]]
+    sha256 = "d8cf3e522826998313146cc7e13731128ea8ab1dd6d5049fadcfd17c61d380a6"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-dzo.tar.gz"
+
+[tesseract-ell]
+git-tree-sha1 = "e44648b9f73bf29f9a861dc5a0f53ab8c5c98724"
+lazy = true
+
+    [[tesseract-ell.download]]
+    sha256 = "6d7a0fe14ad61cad51949764708d4b41bfe675782dafb9ca2ee989d056e478aa"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ell.tar.gz"
+
+[tesseract-eng]
+git-tree-sha1 = "8687debf39f04fc2261272726e50fdaf321ba8af"
+
+    [[tesseract-eng.download]]
+    sha256 = "855bec138f3f67aaaf885b7135a298b8e97ceb643ab7ad270e62fb7104e82abd"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-eng.tar.gz"
+
+[tesseract-enm]
+git-tree-sha1 = "aac2cedac620bb3e54fb6232cd9d96831fca9f18"
+lazy = true
+
+    [[tesseract-enm.download]]
+    sha256 = "3ba443e540709ddabf5aea626c0e5999a4cd9b3f7fe774a4c75f474ee16d3309"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-enm.tar.gz"
+
+[tesseract-epo]
+git-tree-sha1 = "31d1ece100d919140ac23fe75207986880b9beec"
+lazy = true
+
+    [[tesseract-epo.download]]
+    sha256 = "03fb564835f2fbd50ca7b1694d14f8f386cefc0a4d8877de353bde78e291cb27"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-epo.tar.gz"
+
+[tesseract-equ]
+git-tree-sha1 = "33f11ee5d062e50bf75d8929d07b4c44dd6766df"
+lazy = true
+
+    [[tesseract-equ.download]]
+    sha256 = "acae126e46b3a1c11d70bfaf063fa2d44ec67ac7d088c353a7b17c7105911952"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-equ.tar.gz"
+
+[tesseract-est]
+git-tree-sha1 = "e412f3cb2b1e7d8d4e9cbb19fc36f5ed04c40222"
+lazy = true
+
+    [[tesseract-est.download]]
+    sha256 = "d1e600f7108f99a0c068c49694017646b757eb83b5a8bfb10152697d6c6db47c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-est.tar.gz"
+
+[tesseract-eus]
+git-tree-sha1 = "ff68ef3b4b7698865d05e8e4a6fdf32410ec3bf9"
+lazy = true
+
+    [[tesseract-eus.download]]
+    sha256 = "cd6a1ec88dcba01c13a86ff8e257324572ee4293d392f9c3c81686c2575dc6b9"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-eus.tar.gz"
+
+[tesseract-fao]
+git-tree-sha1 = "51f8bad3a215a3aef310814a2d44c239e73bcb3f"
+lazy = true
+
+    [[tesseract-fao.download]]
+    sha256 = "80cfa19cac7337c09b80215adcd1e853ba48a3339b3ace9cb1af614e7fd1315b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fao.tar.gz"
+
+[tesseract-fas]
+git-tree-sha1 = "5778c28bf8fa4573c0bc3425d3de9ab65060044a"
+lazy = true
+
+    [[tesseract-fas.download]]
+    sha256 = "143f6a048b80a280a802027fba2a9c26f6f8fd5c008293edb01431baf02bebb2"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fas.tar.gz"
+
+[tesseract-fil]
+git-tree-sha1 = "d49a8d85f0db4e2f56b672bfde472552f5139e92"
+lazy = true
+
+    [[tesseract-fil.download]]
+    sha256 = "8ea3860f77200073992bd90251c374a53e4b53ec07e685402e929339f2c56623"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fil.tar.gz"
+
+[tesseract-fin]
+git-tree-sha1 = "5970451add47f7122f9602f9c22c0e7291ea8c0b"
+lazy = true
+
+    [[tesseract-fin.download]]
+    sha256 = "1b3684c5b39a03ee23e54cc9f502b511ede984cc958b61458894c78fc3603949"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fin.tar.gz"
+
+[tesseract-fra]
+git-tree-sha1 = "51d3a1b5d5c1f09fd421d71bd756231a03131b46"
+lazy = true
+
+    [[tesseract-fra.download]]
+    sha256 = "08d28cddfff45523c731e60510199b2005e283ecdfa312cb615c0569323f6cff"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fra.tar.gz"
+
+[tesseract-frm]
+git-tree-sha1 = "0eeb419b7db6a7682b2ba89b71cc620d0d18cfac"
+lazy = true
+
+    [[tesseract-frm.download]]
+    sha256 = "c0be60952a56a0ee709048b866f1dfc9d49910a825d77dfd2429e5da6d65c325"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-frm.tar.gz"
+
+[tesseract-fry]
+git-tree-sha1 = "0c22ab580636298a174719c5a878dbe113a5f2e7"
+lazy = true
+
+    [[tesseract-fry.download]]
+    sha256 = "1850b86abaa50e04f3bac3e674d30233499940692f2cd006cf99bb56a3976d44"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-fry.tar.gz"
+
+[tesseract-gla]
+git-tree-sha1 = "e61127ae94cbfad041f1d80b7742513cfc6a4962"
+lazy = true
+
+    [[tesseract-gla.download]]
+    sha256 = "956980ec14a61922c9eafc17255ef112b26002cc61f8626dfa5dcb68d1732940"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-gla.tar.gz"
+
+[tesseract-gle]
+git-tree-sha1 = "ae362d5f20e5c2497ba207736b76c98d88e39d23"
+lazy = true
+
+    [[tesseract-gle.download]]
+    sha256 = "8ad70b7789222765328ae7966b538599152d6030092cbfd11542064a1274a78a"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-gle.tar.gz"
+
+[tesseract-glg]
+git-tree-sha1 = "a21126d23929051f6e57765d2fc7581ae0be9c15"
+lazy = true
+
+    [[tesseract-glg.download]]
+    sha256 = "ac1c38f0163903d68bb6163715fb80577e9d69e98e2ca9fa5f5a9208f019015d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-glg.tar.gz"
+
+[tesseract-grc]
+git-tree-sha1 = "d387604364d0a8870991bcc808b782df1624154a"
+lazy = true
+
+    [[tesseract-grc.download]]
+    sha256 = "f3f2e3d14c970a4b17bdfbb35baf43f2edb4c1413cf90fef62073b80c50f204c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-grc.tar.gz"
+
+[tesseract-guj]
+git-tree-sha1 = "cff4f47bded80a5e6317d64c189d4f9ef2b009dd"
+lazy = true
+
+    [[tesseract-guj.download]]
+    sha256 = "1e1139285b89ec7e3e0f8b7409fd215e562d65b18d16ca208cb9fac1a3e018a4"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-guj.tar.gz"
+
+[tesseract-hat]
+git-tree-sha1 = "66b58871a2941746ede4324f43584148269a1467"
+lazy = true
+
+    [[tesseract-hat.download]]
+    sha256 = "9b3fe687baff5b5155c6d43e1610f51ff0086c33a30f2869ca4a01ec0172dff2"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-hat.tar.gz"
+
+[tesseract-heb]
+git-tree-sha1 = "3f1cc1a2ab6e135b601d42a64ea2051f8a478b94"
+lazy = true
+
+    [[tesseract-heb.download]]
+    sha256 = "421f5798bf87b192758d228a395e9a1d95349925ff6ff2797ec86e5ed2509a02"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-heb.tar.gz"
+
+[tesseract-hin]
+git-tree-sha1 = "8b36481368643f05508bb132bf5b6146db83cfd7"
+lazy = true
+
+    [[tesseract-hin.download]]
+    sha256 = "651da4bc025e9b3b37d619cdc7143bad0ccdea3830b01e570c3ce59f8498c0b1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-hin.tar.gz"
+
+[tesseract-hrv]
+git-tree-sha1 = "9282e4ba19073cf43c45e73c688874321f3a99b7"
+lazy = true
+
+    [[tesseract-hrv.download]]
+    sha256 = "ff5baaf45f493b556f71c818060be8a0eb9896c3255648bc343b3fd59d27cdad"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-hrv.tar.gz"
+
+[tesseract-hun]
+git-tree-sha1 = "e8cc4759a7e103e41aea29475a2aa25aa29b64af"
+lazy = true
+
+    [[tesseract-hun.download]]
+    sha256 = "efdcc0c2deb966a9baaaf3cdb7e712aa259817130d0e8e75afe834a2598ad09d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-hun.tar.gz"
+
+[tesseract-hye]
+git-tree-sha1 = "3137b39f3533ee8a506850de26b36458ce496d1c"
+lazy = true
+
+    [[tesseract-hye.download]]
+    sha256 = "8bc78a95005fcdb2a61e050fb652deec28a91d6505fc73a7a5e0be8d68f2500f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-hye.tar.gz"
+
+[tesseract-iku]
+git-tree-sha1 = "51202325db2b9b3a3f6db9e614ceba839a942efe"
+lazy = true
+
+    [[tesseract-iku.download]]
+    sha256 = "e36120fbc086b2e74275878d6a4c828bb128b50926a7c58db69c30065270b336"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-iku.tar.gz"
+
+[tesseract-ind]
+git-tree-sha1 = "f4b44512102838a271a9f911267b572759639fdd"
+lazy = true
+
+    [[tesseract-ind.download]]
+    sha256 = "d9911302fdd1587659fa8188a4a50506afaddedf44d073a1bcaa2bcf14fe3509"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ind.tar.gz"
+
+[tesseract-isl]
+git-tree-sha1 = "a6f95234ac3096b943b11979a99a4b168deff263"
+lazy = true
+
+    [[tesseract-isl.download]]
+    sha256 = "8105a128d20746ebc7c502409bcec923fbb5d8b837370c5e34c67c51ca277839"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-isl.tar.gz"
+
+[tesseract-ita]
+git-tree-sha1 = "9551ccb94b38139175cdcdc63bce9e085a8df83c"
+lazy = true
+
+    [[tesseract-ita.download]]
+    sha256 = "0a14f702eba7ff8a3ad352109f8728b805e79b7d507dc8c2c99fffc8764f40ce"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ita.tar.gz"
+
+[tesseract-ita_old]
+git-tree-sha1 = "18c5395cd6135354fd457cbb042389ef96247431"
+lazy = true
+
+    [[tesseract-ita_old.download]]
+    sha256 = "da398cada98a6e3047136cf408a10ddd6cf294051e4c6b3da1db22024542facc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ita_old.tar.gz"
+
+[tesseract-jav]
+git-tree-sha1 = "a8de04a04db8cd2b46f4573a9af8f0b882af9031"
+lazy = true
+
+    [[tesseract-jav.download]]
+    sha256 = "ab8085b68e9121b14055798cd81047659325551975cdfee46065abca6415ec9f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-jav.tar.gz"
+
+[tesseract-jpn]
+git-tree-sha1 = "f79745d8c3d781bd587870e0bdee835aa959385b"
+lazy = true
+
+    [[tesseract-jpn.download]]
+    sha256 = "a9ce4bf1410c812bc248b1973ddbd23dd68d23b418222277411d1a865f5534bf"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-jpn.tar.gz"
+
+[tesseract-jpn_vert]
+git-tree-sha1 = "5bc5fbbbf2d4833e6e738ab52666d8260a511055"
+lazy = true
+
+    [[tesseract-jpn_vert.download]]
+    sha256 = "a012ea19ff8717d3a8084abf197672c13eaa2f9b7145e0b05597937391e4ac14"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-jpn_vert.tar.gz"
+
+[tesseract-kan]
+git-tree-sha1 = "ad5699a564c726ccbe57e02983d16ee2eba65fe7"
+lazy = true
+
+    [[tesseract-kan.download]]
+    sha256 = "21dacf7b9cfae19642064739b82979362063f38b782c4d79757af9c1f05ce700"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kan.tar.gz"
+
+[tesseract-kat]
+git-tree-sha1 = "4c56d5b3010191aadc4595be85325c18618c5754"
+lazy = true
+
+    [[tesseract-kat.download]]
+    sha256 = "3065202c3f6b554b6b6e61f4a498502002c110fd953c34d8731fb43af9e7902c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kat.tar.gz"
+
+[tesseract-kat_old]
+git-tree-sha1 = "20623482f309204de8cc3f2272781873a4ac74f3"
+lazy = true
+
+    [[tesseract-kat_old.download]]
+    sha256 = "8b6acbfe7022f3114dfa371267e3c9e126f5b2099df5356e9ba710851a64cf15"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kat_old.tar.gz"
+
+[tesseract-kaz]
+git-tree-sha1 = "816b44f5ef42fd7eb748e9032573bc47255a9827"
+lazy = true
+
+    [[tesseract-kaz.download]]
+    sha256 = "6c729701e8a541e60cec1d0240344693a85972bdc7b4e66fb3afbcebc26fda8c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kaz.tar.gz"
+
+[tesseract-khm]
+git-tree-sha1 = "9b88256f4fe58224f3eb7ec6fe0ff4c976043e71"
+lazy = true
+
+    [[tesseract-khm.download]]
+    sha256 = "0a0bc717aba66dfcc8cab2294c87fea00cef47e57872058887c179e5aa0b3600"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-khm.tar.gz"
+
+[tesseract-kir]
+git-tree-sha1 = "6beed23c83df9b7c5a892f03eacb92f34c4695f9"
+lazy = true
+
+    [[tesseract-kir.download]]
+    sha256 = "66000c5ac0a37f50ed7caf2f62f1ede6defbeceaadcd42021dc97b7659755b8e"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kir.tar.gz"
+
+[tesseract-kmr]
+git-tree-sha1 = "4c4b8a8a57b1f31250cff7068c4c1df7da5328a1"
+lazy = true
+
+    [[tesseract-kmr.download]]
+    sha256 = "8018cc679819360fab8e99ad9432f2666289a85dde4661e6cc64e36a79184b35"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kmr.tar.gz"
+
+[tesseract-kor]
+git-tree-sha1 = "f8f5675024aad9b3d9ec94d7ed98bc9eba436620"
+lazy = true
+
+    [[tesseract-kor.download]]
+    sha256 = "3273744df7c075e36136a279004ba24cc8ee1afb7575258379fd5a58d1841c0f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kor.tar.gz"
+
+[tesseract-kor_vert]
+git-tree-sha1 = "002535ff17af858494b13d17bf68fce9a5add866"
+lazy = true
+
+    [[tesseract-kor_vert.download]]
+    sha256 = "0f4ab85361da4ad93e77f12b4af7f7f3399160616fb2440638fbc1cb1647aa57"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-kor_vert.tar.gz"
+
+[tesseract-lao]
+git-tree-sha1 = "71c990e445bcc46241143f2a304d48d37a02ff61"
+lazy = true
+
+    [[tesseract-lao.download]]
+    sha256 = "648b28d5046bf492d75000c2498652789f2265489d9da1b52ece6ea4cdfc109b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-lao.tar.gz"
+
+[tesseract-lat]
+git-tree-sha1 = "ac03865988582eba3b54ed57a3c1750d3ab1b092"
+
+    [[tesseract-lat.download]]
+    sha256 = "61f152ae666bbb99f6cffe8393c46d970b0f3290479dcac9106ac488294ff675"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-lat.tar.gz"
+
+[tesseract-lav]
+git-tree-sha1 = "f8dfd57aa374e5a3823c1d04cb90b83cc63f4566"
+lazy = true
+
+    [[tesseract-lav.download]]
+    sha256 = "fcbbef05c67fb6de7ec3389f26410d55e99a062bdb22c67d1bd28ded095e4291"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-lav.tar.gz"
+
+[tesseract-lit]
+git-tree-sha1 = "fa0d30ecc4e6cf4507ec765ee9ed3b5e5a2153eb"
+lazy = true
+
+    [[tesseract-lit.download]]
+    sha256 = "cf04cc4c7ec33bde56f70fb400fb2299bdf57af5a93f84a4865b45d14deb9c1c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-lit.tar.gz"
+
+[tesseract-ltz]
+git-tree-sha1 = "457a6fefca49ab94ed72a4d9be859c525c4911ae"
+lazy = true
+
+    [[tesseract-ltz.download]]
+    sha256 = "4b53bc13148cdec6b9ec84d731628a8909ff2de672ad75b05f36428c41beeb9a"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ltz.tar.gz"
+
+[tesseract-mal]
+git-tree-sha1 = "cf019440261ef8de0d01bebe8a3e833c5041d107"
+lazy = true
+
+    [[tesseract-mal.download]]
+    sha256 = "ae02f40099ba6fff92bb88997311e29cb46191cf64dc735660f61bddb4f96638"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mal.tar.gz"
+
+[tesseract-mar]
+git-tree-sha1 = "6181e95ff17f97e486f0d062f7feae70daad6f5e"
+lazy = true
+
+    [[tesseract-mar.download]]
+    sha256 = "e82651c61cf14eafa66cc66d2c20b5957feab767828fb43f417ef2b74f2dc352"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mar.tar.gz"
+
+[tesseract-mkd]
+git-tree-sha1 = "72097d35ee88173d42dc5776732179bcee36939d"
+lazy = true
+
+    [[tesseract-mkd.download]]
+    sha256 = "50a26f9ff691e3d4d02aee06a255657364ef2e0a8610f96cae9022ff294ed9cc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mkd.tar.gz"
+
+[tesseract-mlt]
+git-tree-sha1 = "d081cde675d165b618cb3d33020a02ec6f81e4b9"
+lazy = true
+
+    [[tesseract-mlt.download]]
+    sha256 = "b0974d6f94124633ee7df528498764a9f5c4138ce1e931be5dd28797d5e85f02"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mlt.tar.gz"
+
+[tesseract-mon]
+git-tree-sha1 = "9bc5c57418c80102cdb541aa3790d323e3e88c0d"
+lazy = true
+
+    [[tesseract-mon.download]]
+    sha256 = "402d0aaac459f533e782caa826dc0226888af151d7d56ddb4e2165653a5e5ae1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mon.tar.gz"
+
+[tesseract-mri]
+git-tree-sha1 = "7aba2a4dc0ffca35bced95af7f5d6cdf6af86ef8"
+lazy = true
+
+    [[tesseract-mri.download]]
+    sha256 = "33dd13f29f5cbb977bcd3e3829a6a4fcfa35358b80535d4e93ca2315b66add76"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mri.tar.gz"
+
+[tesseract-msa]
+git-tree-sha1 = "6bfdd261dcbd188d5cca65a53c0eb539fa2c9be8"
+lazy = true
+
+    [[tesseract-msa.download]]
+    sha256 = "e7d5906999819884d92c2c4009869ed5160dea9d6a5e8683c9cc2e39cc41f299"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-msa.tar.gz"
+
+[tesseract-mya]
+git-tree-sha1 = "877e5bbb32e409ccc52118479fef56032539c8a6"
+lazy = true
+
+    [[tesseract-mya.download]]
+    sha256 = "e54061d53cd112061ec76b111ba21c5d3cd57dde00a9006911788c0adcdb9172"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-mya.tar.gz"
+
+[tesseract-nep]
+git-tree-sha1 = "78a400838d48bdb36588ef24f932098c2e5cc60e"
+lazy = true
+
+    [[tesseract-nep.download]]
+    sha256 = "8b11302a79280cb41c20836029e76de32ad0686b552745c85f311629f5fd180b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-nep.tar.gz"
+
+[tesseract-nld]
+git-tree-sha1 = "62d2a4c1cbe3d3b523933f0cf924cd3fa483e44e"
+lazy = true
+
+    [[tesseract-nld.download]]
+    sha256 = "6c097a4fd8ed0644d9fa1e00fbac0fd735d05925b84b88ea5e7f3a95a0bf53b1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-nld.tar.gz"
+
+[tesseract-nor]
+git-tree-sha1 = "b4ec9c58e302e6e5c119402b343cadd9c59da2dd"
+lazy = true
+
+    [[tesseract-nor.download]]
+    sha256 = "b1e2f3270603408b7df455e7945842b1a1248e40b3e90f27eec8916a32a52a62"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-nor.tar.gz"
+
+[tesseract-oci]
+git-tree-sha1 = "aa48eaa30f9490128ba96701872d56c7b4e663c7"
+lazy = true
+
+    [[tesseract-oci.download]]
+    sha256 = "dd5461828c77040fd656d319e49ec3f094238acfd794857f43e968fe483778ca"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-oci.tar.gz"
+
+[tesseract-ori]
+git-tree-sha1 = "560000080f718b3b2be735364285318b705085d0"
+lazy = true
+
+    [[tesseract-ori.download]]
+    sha256 = "4ad2946d4d81096b71bf0278b48f4786964fc0f93a38e5f1ca6acd4af089de3f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ori.tar.gz"
+
+[tesseract-osd]
+git-tree-sha1 = "dffbc86a4c5cf22e3b868c84ecf1ac09678dabb2"
+lazy = true
+
+    [[tesseract-osd.download]]
+    sha256 = "83a244ebb1d4a943db14a5389bbfa7975d7a50f54aae45eddeb8954e6f366a86"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-osd.tar.gz"
+
+[tesseract-pan]
+git-tree-sha1 = "3f1fc044b0f9aa08dd9a5dea352dd839d7fe808e"
+lazy = true
+
+    [[tesseract-pan.download]]
+    sha256 = "ad00b87054d2fc4c865fa601f630d65a103c254c6dd09d54bb0b06f382217429"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-pan.tar.gz"
+
+[tesseract-pol]
+git-tree-sha1 = "129dc32a48b70998b8aa29559bb927b20e054c16"
+lazy = true
+
+    [[tesseract-pol.download]]
+    sha256 = "eefe78927bed3a5a93f4424408bbcc7b6cf1b55988378fe1c04dee18e4714c0c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-pol.tar.gz"
+
+[tesseract-por]
+git-tree-sha1 = "07a627575691f0f6f69dd00611b34957f5945494"
+lazy = true
+
+    [[tesseract-por.download]]
+    sha256 = "7d007161e68f3f207f06a2bc3b8107e5f609b4ad7ab828298d42a0211272b398"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-por.tar.gz"
+
+[tesseract-pus]
+git-tree-sha1 = "2bdfa687c27b34b8a803d7a071345e45e592a6d5"
+lazy = true
+
+    [[tesseract-pus.download]]
+    sha256 = "7458e37fe2dc20e265ccc08d406136a511fcab45b4bc8623240c2d81a81312ca"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-pus.tar.gz"
+
+[tesseract-que]
+git-tree-sha1 = "27152b0a7104a3da7ec12c1f42a6d2f11a53ec6f"
+lazy = true
+
+    [[tesseract-que.download]]
+    sha256 = "305684d0da53fcbfde7aaabaeb651d5fcef8803213ed1941f15ca17db3bc84fc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-que.tar.gz"
+
+[tesseract-ron]
+git-tree-sha1 = "30ba174a1b1594af59a638ff109304e9c7036fb6"
+lazy = true
+
+    [[tesseract-ron.download]]
+    sha256 = "d1b8ddad04d0efc447bf3a0c56f9f76ead2c7e8135b9287a9c6d83fd43f44eaa"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ron.tar.gz"
+
+[tesseract-rus]
+git-tree-sha1 = "f0ab9e19c51435d0be4f649bf7adc6a65bb1a231"
+lazy = true
+
+    [[tesseract-rus.download]]
+    sha256 = "d4243201f848824a4aff4208b2a110cef7e4afd106c6bb126fc36d120a3d94da"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-rus.tar.gz"
+
+[tesseract-san]
+git-tree-sha1 = "dd3263c01d411da8ffdda7598b428400d8fe0d2c"
+lazy = true
+
+    [[tesseract-san.download]]
+    sha256 = "56030e8ea8fe7940e1d33fe254aaaf7798c19295615bfbdbc8e86cad2b340d67"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-san.tar.gz"
+
+[tesseract-script-Arabic]
+git-tree-sha1 = "c436f751aee83291cb57f5d2b22d748a86d16382"
+lazy = true
+
+    [[tesseract-script-Arabic.download]]
+    sha256 = "4a2bc7b2fbb81d6283c2bcc73f659dd633cd339e10a75a915148f6bd4ab1cfe4"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Arabic.tar.gz"
+
+[tesseract-script-Armenian]
+git-tree-sha1 = "d7e70e12286a108ec4c5ce976570e315cdbc301a"
+lazy = true
+
+    [[tesseract-script-Armenian.download]]
+    sha256 = "f983f6b176633801e240f31d7611b3a1ca7444c516fc095b15e6fbe53bb795cd"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Armenian.tar.gz"
+
+[tesseract-script-Bengali]
+git-tree-sha1 = "54f7bae7aa56db95f8a9252f71d12586f2d3f71b"
+lazy = true
+
+    [[tesseract-script-Bengali.download]]
+    sha256 = "647aa05fc62a562ccbb433af946b9a74407028b283d93ecea0652d36fae814f3"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Bengali.tar.gz"
+
+[tesseract-script-Canadian_Aboriginal]
+git-tree-sha1 = "ca4ea10ec2ea566c1c765c1db951d6631f26a811"
+lazy = true
+
+    [[tesseract-script-Canadian_Aboriginal.download]]
+    sha256 = "f0fa31d5e210996af1c4d0a05dd2cf05ea30c7eb5c5c508c19c50e053ccde9f4"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Canadian_Aboriginal.tar.gz"
+
+[tesseract-script-Cherokee]
+git-tree-sha1 = "8a0f860a118e4ae873cc167e8e5f9ec8461abfcb"
+lazy = true
+
+    [[tesseract-script-Cherokee.download]]
+    sha256 = "e36f4060ff2ec526cd4d061bdf832bcee97fd3bf2b2e3220e3f7a12803e44557"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Cherokee.tar.gz"
+
+[tesseract-script-Cyrillic]
+git-tree-sha1 = "48882459ff6d6014ce954787919cd2cdeade90f3"
+lazy = true
+
+    [[tesseract-script-Cyrillic.download]]
+    sha256 = "8cc10808e8626e4745b04a0246d94dbd41ad635e665b9a532969354ffdd66279"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Cyrillic.tar.gz"
+
+[tesseract-script-Devanagari]
+git-tree-sha1 = "e5708026fac4a6a11952802bb038e64717529afc"
+lazy = true
+
+    [[tesseract-script-Devanagari.download]]
+    sha256 = "4eb3b4de8e782d49441fb8d1a9f004fd76ad6348fbc856981b2f7bf5f5b3815d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Devanagari.tar.gz"
+
+[tesseract-script-Ethiopic]
+git-tree-sha1 = "13b8b19f66dd823798f47d3b0ab45f20b4a8ea5a"
+lazy = true
+
+    [[tesseract-script-Ethiopic.download]]
+    sha256 = "fafa3b0f659d8ab76a12880bcda2e153cda883b855aa4b840d0edc39e7c9fada"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Ethiopic.tar.gz"
+
+[tesseract-script-Fraktur]
+git-tree-sha1 = "e3623f80719bbb70592f311f3efabf7d849842a4"
+lazy = true
+
+    [[tesseract-script-Fraktur.download]]
+    sha256 = "b5486e41a116e20e6900adf8a7e25718642afb6a5644c51e84a917d62a0176ba"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Fraktur.tar.gz"
+
+[tesseract-script-Georgian]
+git-tree-sha1 = "eacac2a03ee34f48943f1e1e040dba330412d1ce"
+lazy = true
+
+    [[tesseract-script-Georgian.download]]
+    sha256 = "7bb139ea6c33844b04aee4a2d5d3d8160d538a38754a335c7bf7fcac2b6c32b7"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Georgian.tar.gz"
+
+[tesseract-script-Greek]
+git-tree-sha1 = "38aabcd8f6522778817db23f6c60b4fa926fc32e"
+lazy = true
+
+    [[tesseract-script-Greek.download]]
+    sha256 = "7df0dec9c28aebbeb835a3cd7a9813b46f4a2e1121f2d23d2f338ba39d08fec3"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Greek.tar.gz"
+
+[tesseract-script-Gujarati]
+git-tree-sha1 = "8fa63d823789aa8f4f56f968d63282ce7c0f5dcd"
+lazy = true
+
+    [[tesseract-script-Gujarati.download]]
+    sha256 = "206b594a8decb481e1580b2d960d776b327615833a677bcb4ddaa976f2504f01"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Gujarati.tar.gz"
+
+[tesseract-script-Gurmukhi]
+git-tree-sha1 = "6e481416f91c550ba2e2e1b6dca179ddd90c5bc9"
+lazy = true
+
+    [[tesseract-script-Gurmukhi.download]]
+    sha256 = "bb21111b38c626b6a6a1f2cdf3790d5cb27c0faa853f105471a7e959da11659c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Gurmukhi.tar.gz"
+
+[tesseract-script-HanS]
+git-tree-sha1 = "957258dc3ee6d02db59bdd073fcd1f42d73f84ef"
+lazy = true
+
+    [[tesseract-script-HanS.download]]
+    sha256 = "1da1ece10654c3365bfa76270ed0e75356a4dad8c20e8b8130fc9e22e28b3afb"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-HanS.tar.gz"
+
+[tesseract-script-HanS_vert]
+git-tree-sha1 = "a370a5f0dd5059ffb4d6c7ac9937aa7f8f330b34"
+lazy = true
+
+    [[tesseract-script-HanS_vert.download]]
+    sha256 = "0138835913f75b0bcc8fa95de879c4d43df4d5d02b52658ef84e4b7f230f1d5c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-HanS_vert.tar.gz"
+
+[tesseract-script-HanT]
+git-tree-sha1 = "e771399e97c2cb8a05a3a53ac6978f73a6c0d44a"
+lazy = true
+
+    [[tesseract-script-HanT.download]]
+    sha256 = "d3d3db7c365d073d12ff7d415a3e784c575a9a2bc3b5fc39abcb7c7ad878d326"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-HanT.tar.gz"
+
+[tesseract-script-HanT_vert]
+git-tree-sha1 = "a3839677789b49d6601a4b17e109dd155ea883e5"
+lazy = true
+
+    [[tesseract-script-HanT_vert.download]]
+    sha256 = "12a90fde7a39f63d91b98cc3c06291d720f06e0ba1aa376b61600cdbcecb99dd"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-HanT_vert.tar.gz"
+
+[tesseract-script-Hangul]
+git-tree-sha1 = "57d8586aab32de26b8c5798850a4c9a3780f99ed"
+lazy = true
+
+    [[tesseract-script-Hangul.download]]
+    sha256 = "964cafab45dd1ffa4607a4d398209548fad86f5638cd42355ece571650673899"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Hangul.tar.gz"
+
+[tesseract-script-Hangul_vert]
+git-tree-sha1 = "6a4846e1af043cd30019682e0a87ebc9a480a7ed"
+lazy = true
+
+    [[tesseract-script-Hangul_vert.download]]
+    sha256 = "f02d2dbb45a6319f9d0f0976767d70ab48febc197e0c69a61cbe235db3dc128e"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Hangul_vert.tar.gz"
+
+[tesseract-script-Hebrew]
+git-tree-sha1 = "5d8787a007033b0272de3eeb8b2a378c6dbe22fa"
+lazy = true
+
+    [[tesseract-script-Hebrew.download]]
+    sha256 = "661e57570c19a806ecdcd758ed260babff429b4dc7e5a7042f852e695c719abb"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Hebrew.tar.gz"
+
+[tesseract-script-Japanese]
+git-tree-sha1 = "167f12cd14bedf01de32674349af1487476f9ffd"
+lazy = true
+
+    [[tesseract-script-Japanese.download]]
+    sha256 = "6987de4a678fbb494d2b86b46ede2b7395c58ead1103cd5a2acd58d97043c331"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Japanese.tar.gz"
+
+[tesseract-script-Japanese_vert]
+git-tree-sha1 = "7a52db69f8ddf585f5e80ae2fc209d1c6431a20e"
+lazy = true
+
+    [[tesseract-script-Japanese_vert.download]]
+    sha256 = "9591ec4292eca5ab7eccb6970ad92c907587f84f78260ed0eb2cbf23aea30d8c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Japanese_vert.tar.gz"
+
+[tesseract-script-Kannada]
+git-tree-sha1 = "5f2b35b1fe6ffdffc165df971f44e62c581d218e"
+lazy = true
+
+    [[tesseract-script-Kannada.download]]
+    sha256 = "6ffa084f26a2765d33222e060a6ceba16ed503cc2bde5b23ddcbe163e25f1ec9"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Kannada.tar.gz"
+
+[tesseract-script-Khmer]
+git-tree-sha1 = "ba1bebba8856b7acb8c90a842f4a7e8f1f301ac4"
+lazy = true
+
+    [[tesseract-script-Khmer.download]]
+    sha256 = "f6f21d3a4a9f62ee04cb1b9d448296d6602e9ef1109587be060ad08d20e7f022"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Khmer.tar.gz"
+
+[tesseract-script-Lao]
+git-tree-sha1 = "19c9cac9b864f5ac557c44dc08953a80be905297"
+lazy = true
+
+    [[tesseract-script-Lao.download]]
+    sha256 = "6d2b134b864f7973f2204fae2faeb2e076f4c614c3798b1a5c5c303b0e0ce1f3"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Lao.tar.gz"
+
+[tesseract-script-Latin]
+git-tree-sha1 = "f856b5411d54027b47f4e1963da7fbbbeed52150"
+lazy = true
+
+    [[tesseract-script-Latin.download]]
+    sha256 = "dbc236814f2ed354df87c603ef4464c0ec7f9b4924fc75a1bfc62249ee4da2f0"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Latin.tar.gz"
+
+[tesseract-script-Malayalam]
+git-tree-sha1 = "ae07f65e001ab400702aead2740bc458872c1a8e"
+lazy = true
+
+    [[tesseract-script-Malayalam.download]]
+    sha256 = "b0d5022c0af778ffa4ccec800385143505e321128c8b65ef20b1160a8f4e95f1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Malayalam.tar.gz"
+
+[tesseract-script-Myanmar]
+git-tree-sha1 = "b982efb0d7584db0d70ec04ef8ce90ae42bbf322"
+lazy = true
+
+    [[tesseract-script-Myanmar.download]]
+    sha256 = "e1fe6a999bc59c769c1546e2b26cceefa2dd09a275e76c7193d13b684eb2c5b1"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Myanmar.tar.gz"
+
+[tesseract-script-Oriya]
+git-tree-sha1 = "928baaed4ddb6fff4f1ee826a823e7c2523561f1"
+lazy = true
+
+    [[tesseract-script-Oriya.download]]
+    sha256 = "9f3122e56519106bcd6c0bd78cb993fc2f4dafa0588d5365c8f23e10b25538fd"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Oriya.tar.gz"
+
+[tesseract-script-Sinhala]
+git-tree-sha1 = "eba1b70e2e468b9d24819a000170afb2dc1c357f"
+lazy = true
+
+    [[tesseract-script-Sinhala.download]]
+    sha256 = "510a37f90d6ccdf2435bfd917bcc853b33d0d3249866ff4e2153055808e0a98b"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Sinhala.tar.gz"
+
+[tesseract-script-Syriac]
+git-tree-sha1 = "78cf97c1da4a47ffdbf5748bae1c1f29b9eac7cc"
+lazy = true
+
+    [[tesseract-script-Syriac.download]]
+    sha256 = "3be654eee9c5c18911a1c90fea728770a7fcf97fb90fc08c0f33528daa7ba28f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Syriac.tar.gz"
+
+[tesseract-script-Tamil]
+git-tree-sha1 = "1508212554e0588583eff16f301ae1a570744c8f"
+lazy = true
+
+    [[tesseract-script-Tamil.download]]
+    sha256 = "8c7ab5568bfae0418d34cdf33e3bf27e731fc7994dcdb1ad5c359264e6623c40"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Tamil.tar.gz"
+
+[tesseract-script-Telugu]
+git-tree-sha1 = "ad3e47f67699f23364a56314468ab2db11d6a7c5"
+lazy = true
+
+    [[tesseract-script-Telugu.download]]
+    sha256 = "3a02dd3f29ff9a19bd02a812efe81ca7fd9056331f9cb66aed8d3bf7a84b16ac"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Telugu.tar.gz"
+
+[tesseract-script-Thaana]
+git-tree-sha1 = "7fbfd690a4bc97505ee22581dad2b0ce497fcca9"
+lazy = true
+
+    [[tesseract-script-Thaana.download]]
+    sha256 = "b58213c01d2b1eb0b6cf7e008e7324be611a53464900e3043943de54c9fef279"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Thaana.tar.gz"
+
+[tesseract-script-Thai]
+git-tree-sha1 = "71d9f7c025e6ede341794bed4d96049f1ec9d62d"
+lazy = true
+
+    [[tesseract-script-Thai.download]]
+    sha256 = "7ac46e6c3e86b831e38b44f7b588497d4147a03718f90b2690e099bb17363eed"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Thai.tar.gz"
+
+[tesseract-script-Tibetan]
+git-tree-sha1 = "f2ee67774af488e999184f91e9978a541f492063"
+lazy = true
+
+    [[tesseract-script-Tibetan.download]]
+    sha256 = "1947e391862b81162b82177578dabbdb56a7183e08a13fbbf30aa80cb8cfc876"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Tibetan.tar.gz"
+
+[tesseract-script-Vietnamese]
+git-tree-sha1 = "a3b02c986f235148dc7570b8e351fedb45676f64"
+lazy = true
+
+    [[tesseract-script-Vietnamese.download]]
+    sha256 = "613476159977d4d342e541898291cf078f19c4e48aa0e7c130d41d9c7cb39cae"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-script-Vietnamese.tar.gz"
+
+[tesseract-sin]
+git-tree-sha1 = "40c83c8de088020ef789b149862064c6b0f34ee9"
+lazy = true
+
+    [[tesseract-sin.download]]
+    sha256 = "d93acedeea87e0a7783ab81b9cadca10c22e1ac6562c13b95146f44afb9933bf"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-sin.tar.gz"
+
+[tesseract-slk]
+git-tree-sha1 = "acac2257b2fca9d3a71af9601856c790670f2100"
+lazy = true
+
+    [[tesseract-slk.download]]
+    sha256 = "dc1732b05daf99c399765e8ee3925c215131115d919a13c12d168894a58fca72"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-slk.tar.gz"
+
+[tesseract-slv]
+git-tree-sha1 = "471b26c18127b9d691bcea1cc09bd99e68bb3acb"
+lazy = true
+
+    [[tesseract-slv.download]]
+    sha256 = "4fe67aeeb62409b6207527e1fd0fc60b999eb9225ab8deab46703ced3656fd19"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-slv.tar.gz"
+
+[tesseract-snd]
+git-tree-sha1 = "a080e4d1860a2ec61330b64f333ed3dd10eb5e38"
+lazy = true
+
+    [[tesseract-snd.download]]
+    sha256 = "6203e995b355e9f38d46bdce19dc936597cdce9eaf556f4f4ba2fbf903f595a7"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-snd.tar.gz"
+
+[tesseract-spa]
+git-tree-sha1 = "add0224c09dd1fc6a3b3485cf90437ceb0157125"
+lazy = true
+
+    [[tesseract-spa.download]]
+    sha256 = "a87fe57ca47e9aa9e503f18aa2bb00d0d2a9fdde711a65465801cca24b8590be"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-spa.tar.gz"
+
+[tesseract-spa_old]
+git-tree-sha1 = "21b614732cf5421e7db03e7e29ea5f574ed52088"
+lazy = true
+
+    [[tesseract-spa_old.download]]
+    sha256 = "b0197f623ee1fd70a940b7579f9b2b668df16ccd078ffe3b960ceac5e96760fa"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-spa_old.tar.gz"
+
+[tesseract-sqi]
+git-tree-sha1 = "29ee071accc7c9573356977417c6679a7a5e9329"
+lazy = true
+
+    [[tesseract-sqi.download]]
+    sha256 = "9c7ce760e746ba03879b770988def5175aabd68a22f1afe5665ebd53e60c2253"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-sqi.tar.gz"
+
+[tesseract-srp]
+git-tree-sha1 = "0743cc60f30be575331d2abcb3cff7a2df280253"
+lazy = true
+
+    [[tesseract-srp.download]]
+    sha256 = "f6ca839afee4e4c6ce650f892fa7da41a99406e35d63bb0bda7cc38b54a631ee"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-srp.tar.gz"
+
+[tesseract-srp_latn]
+git-tree-sha1 = "f64e43139f3e377ab6685cfef71a907486801e94"
+lazy = true
+
+    [[tesseract-srp_latn.download]]
+    sha256 = "009a94393cd6609841d0b0b64a6defcefdf05f20e5b621a243fe188e9e949522"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-srp_latn.tar.gz"
+
+[tesseract-sun]
+git-tree-sha1 = "e912b3f3ffdd5b356dc462328651f39533c5e6d4"
+lazy = true
+
+    [[tesseract-sun.download]]
+    sha256 = "f49ed0d4333472cb6292044b5c0be8a8f630d8d7f1857cc2f0ed899824562bed"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-sun.tar.gz"
+
+[tesseract-swa]
+git-tree-sha1 = "bc9a8e0c0d20db0cfc6daa7325264bb518851d1e"
+lazy = true
+
+    [[tesseract-swa.download]]
+    sha256 = "80f971d6c6b3389f2c3b556a07bd56137cdd2e52c34b81a7333d48669db07cf2"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-swa.tar.gz"
+
+[tesseract-swe]
+git-tree-sha1 = "a6aef950b94efe1a963a1bfd837db06569e16d4e"
+lazy = true
+
+    [[tesseract-swe.download]]
+    sha256 = "1dea4298e997096351ed8cbdd035505dd83b9a52405887ab06f3f10327fcf622"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-swe.tar.gz"
+
+[tesseract-syr]
+git-tree-sha1 = "85bab32fdbdda6eea4be8afc6bd6dfac204bc2a1"
+lazy = true
+
+    [[tesseract-syr.download]]
+    sha256 = "7f9fb49ad5a2607dd71b8013c1c9c0cf33532ee21af87e8f4cc6c479a1057cf3"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-syr.tar.gz"
+
+[tesseract-tam]
+git-tree-sha1 = "f130ce98f6aef505a8899b13271b4e9ea3e38b91"
+lazy = true
+
+    [[tesseract-tam.download]]
+    sha256 = "33a5c13016fbdf5d9f5a1f7a6c0eba9353d0ba827a93c9786bde27af1a0406fc"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tam.tar.gz"
+
+[tesseract-tat]
+git-tree-sha1 = "03fc8421a09dd61884b4ba5d026b7f6a01abee83"
+lazy = true
+
+    [[tesseract-tat.download]]
+    sha256 = "d190b7d9b2e60d5f531f61211404e49ef21809562666710b78225e22d318bcda"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tat.tar.gz"
+
+[tesseract-tel]
+git-tree-sha1 = "b15442d62bf2dda8abd763740a782c193a0b0f49"
+lazy = true
+
+    [[tesseract-tel.download]]
+    sha256 = "3d40f5a6ac529b5e7ae016208a768ea2a407a24cc906f52f6d624c8a8abe718f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tel.tar.gz"
+
+[tesseract-tgk]
+git-tree-sha1 = "a48910bb95c97bd8f47e546aa78dbc71e4af02a1"
+lazy = true
+
+    [[tesseract-tgk.download]]
+    sha256 = "1ae2e85ef5979defaee635822e430f6d0573286fb7e7d4f619b997153a6d7f07"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tgk.tar.gz"
+
+[tesseract-tha]
+git-tree-sha1 = "b0f2f33bfc387e13a709220b811fbce791f1b047"
+lazy = true
+
+    [[tesseract-tha.download]]
+    sha256 = "f030e7c7e5a0671ed61d574605886a992e660903f5f212f93fea1232d2466f24"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tha.tar.gz"
+
+[tesseract-tir]
+git-tree-sha1 = "520afde37aeb213720cf598d49cae760e04c0eb1"
+lazy = true
+
+    [[tesseract-tir.download]]
+    sha256 = "fcde821491aac1b45635069832fa567461a883f523da16f8011479c64e783f13"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tir.tar.gz"
+
+[tesseract-ton]
+git-tree-sha1 = "bd743575600fbd0d10e4c11a71e8a6cdac0ea5fa"
+lazy = true
+
+    [[tesseract-ton.download]]
+    sha256 = "599d43257c05ed025f22b8c336711403d994f63c3d60b0da998e187160e0d951"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ton.tar.gz"
+
+[tesseract-tur]
+git-tree-sha1 = "7c4a85900879612f25153adebca6a96828f917da"
+lazy = true
+
+    [[tesseract-tur.download]]
+    sha256 = "01cd78e85c7a0ed331702c33a84ea19e8efc38b29ecde36ab97ca217366d10f8"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-tur.tar.gz"
+
+[tesseract-uig]
+git-tree-sha1 = "61bfc6413e225a3d51d78c580fedacde46919d79"
+lazy = true
+
+    [[tesseract-uig.download]]
+    sha256 = "bc41d3184ec86c592fea86986440ded2a90b05ca5ea8fb593caa9854e172499c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-uig.tar.gz"
+
+[tesseract-ukr]
+git-tree-sha1 = "80572a0b781ff6db99f66b74a50a2fd7746fef98"
+lazy = true
+
+    [[tesseract-ukr.download]]
+    sha256 = "0ef9fa00b2eb07ef3042d270ab664914030fa9e38c66696c1ee8a3bde2cff84c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-ukr.tar.gz"
+
+[tesseract-urd]
+git-tree-sha1 = "52ca42b50349c2f9937a50083612a1a1810eec6b"
+lazy = true
+
+    [[tesseract-urd.download]]
+    sha256 = "05dc380c41d2f8825a69ff87e5375ec86f7790a7b0e1be7ce9f26dfbba9c3065"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-urd.tar.gz"
+
+[tesseract-uzb]
+git-tree-sha1 = "320eee638929da799ed3db002d387f215e854a34"
+lazy = true
+
+    [[tesseract-uzb.download]]
+    sha256 = "48a103ca72687ebc4fbe66f2b30a9217d252a43ac022863054b416ee0eac1d90"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-uzb.tar.gz"
+
+[tesseract-uzb_cyrl]
+git-tree-sha1 = "4b0fe8293a0ee65b2d857ffa86ce963171957342"
+lazy = true
+
+    [[tesseract-uzb_cyrl.download]]
+    sha256 = "1f578253c9aea007b95f0c5988dfa394388867a588e69bb41b3f17a7651c0650"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-uzb_cyrl.tar.gz"
+
+[tesseract-vie]
+git-tree-sha1 = "71826e2dc261e0de305373a86d7b48fbe84ed3a9"
+lazy = true
+
+    [[tesseract-vie.download]]
+    sha256 = "476b489df8396599425d8f6ec4e16f383750c0d1a548bab9ee0f9dbb29de4f4f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-vie.tar.gz"
+
+[tesseract-yid]
+git-tree-sha1 = "e04c12b1953dbd518b3ee12037cc60f25c91a1f8"
+lazy = true
+
+    [[tesseract-yid.download]]
+    sha256 = "3f0959131d84bea92d7e8a65cade7e116ddf0268083d28b5adf8b8f158ac4e2d"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-yid.tar.gz"
+
+[tesseract-yor]
+git-tree-sha1 = "1f9b557cc55f066a5fd9a218d27bf60f6cdead41"
+lazy = true
+
+    [[tesseract-yor.download]]
+    sha256 = "fe5487cb75b9a04c6b61c5ba8ee4396111dc655829eb3020a4cef0ebd59c5836"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/tesseract-yor.tar.gz"
+
+[tridis-v2]
+git-tree-sha1 = "9fdbe2a6dcb339683c360c7d7848691f753daa4c"
+lazy = true

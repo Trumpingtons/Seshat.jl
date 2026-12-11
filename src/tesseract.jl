@@ -6,7 +6,7 @@
 # by a network, finds them as a segmentation model does (TesseractSegmenter), run by Tesseract itself, Tesseract_jll,
 # which the extension SeshatTesseractExt calls: Seshat loads it the first time it is needed, when it is installed.
 
-# tessdata_best at the commit its files are downloaded from, so that a model is the same wherever it is downloaded
+# tessdata_best at the commit its models were packed from into the artifacts of Seshat (download.jl), the same everywhere
 const TESSDATA_BEST = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/e12c65a915945e4c28e237a9b52bc4a8f39a0cec"
 
 """
@@ -41,48 +41,38 @@ struct TesseractSegmenter <: AbstractSegmenter end
 
 Base.show(io::IO, ::TesseractSegmenter) = print(io, "TesseractSegmenter()")
 
-"""
-The folder of Tesseract's models: `tesseract` in the folder the environment variable `SESHAT_MODELS` names, as Pollis
-names `models/atr` of its Pollis Cabinet, else in Seshat's scratch space; made when it is not there.
-"""
-function tesseract_folder()
-	folder = strip(get(ENV, "SESHAT_MODELS", ""))
-	mkpath(joinpath(isempty(folder) ? Scratch.@get_scratch!("models") : String(folder), "tesseract"))
-end
-
 """Whether `language` is the name of a model of tessdata_best, as `lat`, `deu_latf` or `script/Latin`."""
 tesseract_name(language::AbstractString) = occursin(r"^(script/)?[A-Za-z][A-Za-z_]*$", language)
 
 """
+The artifact of the model of tessdata_best for `language`: `tesseract-lat` for `"lat"`, `tesseract-script-Latin` for
+`"script/Latin"`; an error for a name tessdata_best has no model of.
+"""
+function tesseract_artifact(language::AbstractString)
+	tesseract_name(language) || throw(ArgumentError("$(repr(language)) is not the name of a model of tessdata_best, such as \"lat\", \"deu_latf\" or \"script/Latin\"."))
+	name = "tesseract-" * replace(language, "/" => "-")
+	Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML) === nothing &&
+		throw(ArgumentError("tessdata_best has no model named $(repr(language)): its names are those of https://github.com/tesseract-ocr/tessdata_best."))
+	name
+end
+
+"""The file of the model of tessdata_best in its artifact `name`: `lat.traineddata` in `tesseract-lat`, `script/Latin.traineddata` in `tesseract-script-Latin`."""
+tesseract_file(name::AbstractString) = replace(chopprefix(name, "tesseract-"), "-" => "/") * ".traineddata"
+
+"""
 	tesseract_path(language) -> String
 
-The path of the model of tessdata_best for `language` (`"lat"`, `"script/Latin"`), in the folder of Tesseract's models,
-downloaded the first time it is asked for.
+The path of the model of tessdata_best for `language` (`"lat"`, `"script/Latin"`), in its artifact: those of Latin and
+English installed with Seshat, the others the first time they are asked for.
 """
-function tesseract_path(language::AbstractString)
-	tesseract_name(language) || throw(ArgumentError("$(repr(language)) is not the name of a model of tessdata_best, such as \"lat\", \"deu_latf\" or \"script/Latin\"."))
-	path = joinpath(tesseract_folder(), language * ".traineddata")
-	isfile(path) && return path
-	mkpath(dirname(path))
-	partial = path * ".part"
-	try
-		Downloads.download("$(TESSDATA_BEST)/$(language).traineddata", partial)
-	catch error
-		rm(partial; force = true)
-		error isa Downloads.RequestError && error.response.status == 404 &&
-			throw(ArgumentError("tessdata_best has no model named $(repr(language)): its names are those of https://github.com/tesseract-ocr/tessdata_best."))
-		rethrow()
-	end
-	mv(partial, path; force = true)
-	path
-end
+tesseract_path(language::AbstractString) = (name = tesseract_artifact(language); joinpath(model_artifact(name), tesseract_file(name)))
 
 """
 	load_tesseract(languages = "eng") -> TesseractRecogniser
 	load_tesseract(path::AbstractString) -> TesseractRecogniser
 
 A model of Tesseract that reads lines: the models of tessdata_best for `languages`, one name or several joined by `+`
-(`"lat"`, `"lat+ita"`, `"script/Latin"`), downloaded the first time; or the model of a `.traineddata` file at `path`.
+(`"lat"`, `"lat+ita"`, `"script/Latin"`), from their artifacts ([`tesseract_path`](@ref)); or the model of a `.traineddata` file at `path`.
 Each is read into Julia, its network, characters, recoder and lexicon, as Tesseract reads them; a model of Tesseract's
 older engine, without an LSTM network, is an error.
 """

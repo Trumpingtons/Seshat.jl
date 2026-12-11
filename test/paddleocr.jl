@@ -1,4 +1,4 @@
-# PaddlePaddle's PP-OCRv6 through Seshat, its detection and recognition models downloaded the first time (88 MB and
+# PaddlePaddle's PP-OCRv6 through Seshat, its detection and recognition models installed with Seshat (88 MB and
 # 77 MB): against PaddleOCR 3.8.0 (paddleocr_reference.toml) on paddleocr_page.jpg, a cut of a page of the State
 # Council Gazette of 1990 (issue 7) in Chinese Wikisource, rows 900 to 1,500 of the page, the decision of the National
 # People's Congress on the Committee for the Basic Law of Hong Kong; and OpenCV 4.10's minAreaRect on four-sided
