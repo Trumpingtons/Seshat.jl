@@ -54,6 +54,14 @@ end
 		"low" => (threshold = 0.2, layout_nms = true),
 		"large" => (threshold = 0.3, layout_nms = true, layout_merge_bboxes_mode = "large", filter_overlap_boxes = false))
 	corners(r) = r.quad === nothing ? Float64[] : Float64[v for c in r.quad for v in c]
+	# the reference made on the Mac, with Accelerate: the same there to a thousandth of a pixel; to a tenth elsewhere, where
+	# the matrix library adds in another order
+	exact = Sys.isapple()
+	function corner_difference(found, reference)
+		largest = maximum((maximum(abs.(corners(x) .- c); init = 0.0) for name in keys(settings) for (x, c) in zip(found[name], reference[name]["corners"])); init = 0.0)
+		exact || println("PP-DocLayoutV4's corners on this computer: the largest difference is ", largest, " pixels")
+		largest
+	end
 	# a crop's bytes as OpenCV holds them: rows, columns, and blue, green, red
 	digest(crop) = bytes2hex(Seshat.SHA.sha256(reshape(crop[[3, 2, 1], :, :], :)))
 	described(crops) = (shapes = [[size(c.image, 3), size(c.image, 2)] for c in crops], digests = [digest(c.image) for c in crops])
@@ -65,8 +73,8 @@ end
 		r = reference[page]
 		@test Dict(name => ([x.label for x in f], [collect(x.box) for x in f], [something(x.order, 0) for x in f])
 			for (name, f) in found) == Dict(name => (r[name]["labels"], r[name]["boxes"], r[name]["orders"]) for name in keys(settings))
-		# the corners, from Seshat's network rather than Transformers', to a thousandth of a pixel
-		@test all(all(isapprox.(corners(x), c; atol = 1e-3)) for name in keys(settings) for (x, c) in zip(found[name], r[name]["corners"]))
+		# the corners, from Seshat's network rather than Transformers'
+		@test corner_difference(found, r) <= (exact ? 1e-3 : 0.1)
 		# crops by boxes and quarter turns, of the regions Seshat finds, to the byte; straightened crops, which follow the
 		# corners to the pixel, of PaddleX's regions
 		c = r["crops"]

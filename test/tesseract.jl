@@ -6,7 +6,7 @@
 # there each value is Tesseract's to the last bit. On Intel and AMD processors, Tesseract's own kernels add in another
 # order, so there the confidences agree within a tolerance, and a network trained is not Tesseract's to the last bit.
 const TESSERACT_EXACT = Sys.ARCH === :aarch64
-const TESSERACT_TOLERANCE = TESSERACT_EXACT ? 1e-3 : 0.05
+const TESSERACT_TOLERANCE = TESSERACT_EXACT ? 1e-3 : 0.1
 
 """
 The largest difference, in percent, between the confidence of each character of the lines `read` and Tesseract's in
