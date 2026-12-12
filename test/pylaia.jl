@@ -1,7 +1,8 @@
 # PyTorch's legacy format, as PyTorch Lightning's checkpoints of PyLaia are written: a checkpoint written by PyTorch 1.13
 # (`torch.save(...; _use_new_zipfile_serialization = False)`) of a tensor, a transposed one, whose values its strides
-# place, and a tensor of integers, read as a `LongTensor`. With SESHAT_TEST_PYLAIA the folder of Teklia's PyLaia
-# model Himanis (huggingface.co/Teklia/pylaia-himanis, MIT), its reading of trocr_line.png against PyLaia 1.1.2's own
+# place, and a tensor of integers, read as a `LongTensor`. With SESHAT_TEST_PYLAIA (`true`, Himanis's artifact, which
+# load_model(:himanis) installs, or a folder of its files) Teklia's PyLaia model Himanis
+# (huggingface.co/Teklia/pylaia-himanis, MIT), loaded by name, with its language models of characters, and its reading of trocr_line.png against PyLaia 1.1.2's own
 # (pylaia_himanis.json, by PyLaia's LaiaCRNN on its line image, scaled to 128 rows by its `ToImageTensor`): the label and
 # probability of the likeliest label at each of its 302 steps, and its text; and its training on that line against PyLaia
 # 1.1.2's (pylaia_himanis_gradients.json, by LaiaCRNN in evaluation mode, PyLaia's CTCLoss, PyTorch's backward pass, on
@@ -17,7 +18,11 @@
 # padded to the wider (pylaia_onnxruntime.toml); and with SESHAT_TEST_PYLAIA, Himanis saved and read back, every tensor
 # the same, and its reading of trocr_line.png against ONNX Runtime's of the file (in the same TOML file). A PyLaia
 # model's specification, from its folder and from its ONNX file, without its weights; and the best model of a training
-# of a PyLaia model, a folder, found and saved under a name, as the Fine-Tune panel's steps save it.
+# of a PyLaia model, a folder, found and saved under a name, as the Fine-Tune panel's steps save it. A model whose
+# sequencer pools the height, read from its folder as a model of lines at their own height: a line cut from a page read
+# unscaled, a line lower than the network reads padded, the lines of a batch padded below to the highest, and its
+# reading of three lines of different heights against ONNX Runtime's of its ONNX file, the lines read together (in
+# pylaia_onnxruntime.toml), and by Seshat together as alone.
 
 @testset "PyTorch's legacy format" begin
 	checkpoint = Seshat.read_pytorch_object(joinpath(DATA, "legacy_checkpoint.pt"))
@@ -27,9 +32,19 @@
 		(3, "1.1.0", [2, 3], Float32[0, 1, 2, 3, 4, 5], [4, 3], Float32[0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11], Int[], Int64[7])
 end
 
+# Himanis: the folder SESHAT_TEST_PYLAIA names, or with `true` its artifact
+const HIMANIS = haskey(ENV, "SESHAT_TEST_PYLAIA") ? (ENV["SESHAT_TEST_PYLAIA"] == "true" ? model_path(:himanis) : ENV["SESHAT_TEST_PYLAIA"]) : ""
+
 if haskey(ENV, "SESHAT_TEST_PYLAIA")
+	@testset "PyLaia: Himanis by name, with its language models" begin
+		model = load_model(:himanis)
+		characters = CharacterLanguageModel(model_path(:himanis_language_model))
+		home_alcar = CharacterLanguageModel(model_path(:home_alcar_language_model))
+		@test (model.name, load_model(:home_alcar).name, model.height, length(model.codec), characters.order, home_alcar.order) ==
+			("Himanis", "Himanis", 128, 130, 6, 6)
+	end
 	@testset "PyLaia: Himanis against PyLaia 1.1.2" begin
-		model = load_model(ENV["SESHAT_TEST_PYLAIA"])
+		model = load_model(HIMANIS)
 		reference = JSON.parsefile(joinpath(DATA, "pylaia_himanis.json"))
 		image = Seshat.line_image(model, read_image(joinpath(DATA, "trocr_line.png")))
 		output = Seshat.network_output(model, Seshat.network_input(model, image))
@@ -111,7 +126,7 @@ end
 
 if haskey(ENV, "SESHAT_TEST_PYLAIA")
 	@testset "PyLaia: Himanis's gradient against PyLaia 1.1.2's" begin
-		model = load_model(ENV["SESHAT_TEST_PYLAIA"])
+		model = load_model(HIMANIS)
 		reference = JSON.parsefile(joinpath(DATA, "pylaia_himanis_gradients.json"))
 		input = Seshat.network_input(model, Seshat.line_image(model, read_image(joinpath(DATA, "trocr_line.png"))))
 		loss, gradient = Seshat.backpropagation(Tuple(Seshat.network_layers(model)), Seshat.padded_line(input, size(input, 2)),
@@ -178,7 +193,7 @@ end
 # A LaiaCRNN of fixed weights, each a sine of its place, whose outputs by ONNX Runtime are kept: a convolution block with a
 # batch normalisation, ReLU and max pooling, one without, of stride 2 along the width, PyLaia's sequencer `avgpool-4`
 # (6 rows pooled to 4), two bidirectional LSTM layers of 4 units and an output of 5 labels, on lines 12 rows high; its
-# settings as PyLaia's file `model` gives them; and a line of `width` columns for it
+# settings as PyLaia's file `model` gives them; and a line of `width` columns (and `height` rows) for it
 function fixed_laia()
 	placed = Ref(0)
 	w(dims...) = (n = prod(dims); placed[] += n; reshape(0.9f0 .* sin.(0.7f0 .* Float32.(placed[] - n + 1:placed[])), dims))
@@ -200,7 +215,7 @@ end
 # The names, dimensions and values of the tensors of `model`'s checkpoint, in their order
 state_values(model) = [(name, t.shape, t.values) for (name, t) in Seshat.pylaia_state(model)]
 
-fixed_line(width::Int) = [0.5f0 + 0.5f0 * sin(0.3f0 * r + 0.9f0 * c) for r in 1:12, c in 1:width]
+fixed_line(width::Int, height::Int = 12) = [0.5f0 + 0.5f0 * sin(0.3f0 * r + 0.9f0 * c) for r in 1:height, c in 1:width]
 
 @testset "PyLaia: ONNX" begin
 	model = fixed_laia()
@@ -238,9 +253,35 @@ end
 	@test_throws ArgumentError save_best_model(run, models, "tuned")  # the name is taken
 end
 
+@testset "PyLaia: lines at their own height" begin
+	# fixed_laia's network, whose sequencer avgpool-4 pools the height, saved as PyLaia publishes it: a folder that does
+	# not keep the height of the lines, which load_model reads as a model that reads each line at its own height
+	model = fixed_laia()
+	folder, file = joinpath(mktempdir(), "fixed"), joinpath(mktempdir(), "fixed.onnx")
+	save_model(folder, model)
+	loaded = load_model(folder)
+	save_model(file, loaded)
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "pylaia_onnxruntime.toml"))["fixed_heights"]
+	lines = [fixed_line(width, height) for (width, height) in zip(reference["widths"], reference["heights"])]
+	alone = [Seshat.network_output(loaded, x) for x in lines]
+	together = Seshat.network_outputs(loaded, lines)
+	# a line cut from a page, read in grey and unscaled, and one row high, padded to the 2 rows the network reads
+	cut = rand(Random.MersenneTwister(6), UInt8, 3, 40, 7)
+	@test (loaded.height, model_specification(folder).height, size(Seshat.line_image(loaded, cut)),
+		Seshat.line_image(loaded, cut) == Seshat.grey(cut), size(Seshat.line_image(loaded, cut[:, :, 1:1])),
+		[size(x)[1:2] for x in Seshat.padded_lines(lines)], [first(input) for input in Seshat.read_onnx(file).inputs],
+		[Seshat.network_output(load_model(file), x) for x in lines] == alone, size.(alone, 2),
+		[[argmax(column) - 1 for column in eachcol(o)] for o in alone]) ==
+		(0, 0, (40, 7), true, (40, 2), [(31, 17), (31, 17), (31, 17)], ["image", "widths", "heights"], true, reference["steps"],
+			reference["labels"])
+	# each probability within 1e-5 of ONNX Runtime's, and the lines read together within 1e-6 of each read alone
+	@test maximum(abs.(reduce(vcat, [maximum(o; dims = 1)[:] for o in alone]) .- reduce(vcat, reference["maximum"]))) <= 1e-5
+	@test maximum(maximum(abs.(a .- t)) for (a, t) in zip(alone, together)) <= 1e-6
+end
+
 if haskey(ENV, "SESHAT_TEST_PYLAIA")
 	@testset "PyLaia: Himanis as ONNX" begin
-		model = load_model(ENV["SESHAT_TEST_PYLAIA"])
+		model = load_model(HIMANIS)
 		file = joinpath(mktempdir(), "himanis.onnx")
 		save_model(file, model)
 		loaded = load_model(file)
@@ -254,17 +295,17 @@ if haskey(ENV, "SESHAT_TEST_PYLAIA")
 	end
 
 	@testset "PyLaia: Himanis saved" begin
-		model = load_model(ENV["SESHAT_TEST_PYLAIA"])
+		model = load_model(HIMANIS)
 		folder = joinpath(mktempdir(), "himanis")
 		save_model(folder, model)
-		original = Seshat.read_pytorch_object(joinpath(ENV["SESHAT_TEST_PYLAIA"], "weights.ckpt"))["state_dict"]
+		original = Seshat.read_pytorch_object(joinpath(HIMANIS, "weights.ckpt"))["state_dict"]
 		saved = Seshat.read_pytorch_object(joinpath(folder, "weights.ckpt"))
 		same = [typeof(saved["state_dict"][k]) == typeof(v) && saved["state_dict"][k].shape == v.shape && saved["state_dict"][k].values == v.values
 			for (k, v) in original]
 		reread = load_model(folder)
 		input = Seshat.network_input(model, Seshat.line_image(model, read_image(joinpath(DATA, "trocr_line.png"))))
 		@test (length(saved["state_dict"]), count(same), saved["epoch"], saved["global_step"],
-			read(joinpath(folder, "syms.txt")) == read(joinpath(ENV["SESHAT_TEST_PYLAIA"], "syms.txt")),
+			read(joinpath(folder, "syms.txt")) == read(joinpath(HIMANIS, "syms.txt")),
 			Seshat.network_output(reread, input) == Seshat.network_output(model, input)) == (50, 50, 133, 326249, true, true)
 	end
 end

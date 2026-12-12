@@ -93,14 +93,43 @@ integers!(b::ONNXBuilder, values::AbstractVector{<:Integer}) =
 """A 64-bit integer as a constant of no dimensions (a scalar) added to the graph; its name."""
 scalar!(b::ONNXBuilder, value::Integer) = initializer!(b, "constant_$(length(b.initializers))", Int[], [Int64(value)])
 
+"""The positions 0, 1, … along the axis `axis` of `x` (a range of 64-bit integers) added to the graph; its name."""
+positions!(b::ONNXBuilder, x::String, axis::Int) =
+	node!(b, "Range", [scalar!(b, 0), node!(b, "Gather", [node!(b, "Shape", [x]), scalar!(b, axis)]), scalar!(b, 1)])
+
 """
-`x` (lines, channels, height, width) with the columns of each line from its width `w` on set to zero, as the padding of
-a line read alone has them, so that a convolution reads a line padded to the widest of its batch as it reads it alone.
+`x` (lines, channels, height, width) with the columns of each line from its width `w` on set to zero, and with `h` (for
+a model that reads each line at its own height) its rows from its height `h` on, as the padding of a line read alone
+has them, so that a convolution reads a line padded to the widest and highest of its batch as it reads it alone.
 """
-function masked!(b::ONNXBuilder, x::String, w::String)
-	columns = node!(b, "Range", [scalar!(b, 0), node!(b, "Gather", [node!(b, "Shape", [x]), scalar!(b, 3)]), scalar!(b, 1)])
-	inside = node!(b, "Less", [columns, node!(b, "Unsqueeze", [w, integers!(b, [1])])])
-	node!(b, "Mul", [x, node!(b, "Unsqueeze", [node!(b, "Cast", [inside], "to" => ONNX_FLOAT), integers!(b, [1, 2])])])
+function masked!(b::ONNXBuilder, x::String, w::String, h::String = "")
+	inside = node!(b, "Less", [positions!(b, x, 3), node!(b, "Unsqueeze", [w, integers!(b, [1])])])
+	x = node!(b, "Mul", [x, node!(b, "Unsqueeze", [node!(b, "Cast", [inside], "to" => ONNX_FLOAT), integers!(b, [1, 2])])])
+	isempty(h) && return x
+	inside = node!(b, "Less", [positions!(b, x, 2), node!(b, "Unsqueeze", [h, integers!(b, [1])])])
+	node!(b, "Mul", [x, node!(b, "Unsqueeze", [node!(b, "Cast", [inside], "to" => ONNX_FLOAT), integers!(b, [1, 3])])])
+end
+
+"""
+`x` (lines, channels, height, width) pooled along the height to `rows` by `pooling` (`:avg`, `:max`), each line over
+its own rows, those before its height `h`, as PyTorch's adaptive pooling pools a line alone: its row `r` (from 0) over
+the rows from floor(r h / rows) to less than ceil((r + 1) h / rows); (lines, channels, rows, width).
+"""
+function pooled_lines!(b::ONNXBuilder, x::String, h::String, rows::Int, pooling::Symbol)
+	high = node!(b, "Unsqueeze", [h, integers!(b, [1])])
+	window(offset) = node!(b, "Unsqueeze", [node!(b, "Div", [node!(b, "Add", [node!(b, "Mul", [integers!(b, collect(0:rows - 1) .+ offset),
+		high]), scalar!(b, offset * (rows - 1))]), scalar!(b, rows)]), integers!(b, [2])])
+	start, stop = window(0), window(1)  # (lines, rows, 1)
+	row = positions!(b, x, 2)
+	inside = node!(b, "And", [node!(b, "GreaterOrEqual", [row, start]), node!(b, "Less", [row, stop])])  # (lines, rows, height)
+	if pooling === :avg
+		share = node!(b, "Div", [node!(b, "Cast", [inside], "to" => ONNX_FLOAT), node!(b, "Cast", [node!(b, "Sub", [stop, start])], "to" => ONNX_FLOAT)])
+		node!(b, "MatMul", [node!(b, "Unsqueeze", [share, integers!(b, [1])]), x])
+	else
+		lowest = initializer!(b, "constant_$(length(b.initializers))", Int[], [-Inf32])
+		chosen = node!(b, "Where", [node!(b, "Unsqueeze", [inside, integers!(b, [1, 4])]), node!(b, "Unsqueeze", [x, integers!(b, [2])]), lowest])
+		node!(b, "ReduceMax", [chosen], "axes" => [3], "keepdims" => 0)
+	end
 end
 
 # The rows of an LSTM's gates in ONNX's order (input, output, forget, cell) from PyTorch's (input, forget, cell,
@@ -121,7 +150,9 @@ end
 The ONNX graph of `model` (a GraphProto): its inputs `image`, the lines (lines, 1, the model's height, width), each as
 the network takes it (inverted, 1 − x/255) and padded to the widest, and `widths`, the width of each line before the
 padding, from which on the columns of each line are set to zero before each convolution, so that each line is read as it
-is read alone; its outputs `log_probabilities` (steps, lines, labels), the log-softmax of the network's output, and
+is read alone; for a model of height 0, which reads each line at its own height, the lines padded below to the highest
+too, and `heights`, the height of each before the padding, its rows from which on are set to zero before each
+convolution and left out of the pooling of the height; its outputs `log_probabilities` (steps, lines, labels), the log-softmax of the network's output, and
 `lengths`, the steps of each line, after which its values are those of the padding. Its tensors are named as PyLaia's
 `state_dict` names them, but for each LSTM's, which ONNX joins (`rnn.l0.W`, `rnn.l0.R`, `rnn.l0.B`), and the output
 layer's weight, transposed (`linear.weight_t`).
@@ -130,13 +161,14 @@ function pylaia_onnx_graph(model::PyLaiaRecogniser)
 	b = ONNXBuilder()
 	x, w = "image", "widths"
 	height = model.height
+	h = height == 0 ? "heights" : ""
 	block, lstm, lengths = 0, 0, ""
 	for layer in model.network
 		if layer isa PyLaiaConvolution
 			kw, kh, in, out = size(layer.weight)
 			(pw, ph), (sw, sh) = layer.pad, layer.stride
 			prefix = "conv.$(block)."
-			x = masked!(b, x, w)
+			x = masked!(b, x, w, h)
 			inputs = [x, initializer!(b, prefix * "conv.weight", [out, in, kh, kw], vec(layer.weight))]
 			layer.norm === nothing && push!(inputs, initializer!(b, prefix * "conv.bias", [out], layer.bias))
 			x = node!(b, "Conv", inputs, "kernel_shape" => [kh, kw], "pads" => [ph, pw, ph, pw], "strides" => [sh, sw],
@@ -151,15 +183,19 @@ function pylaia_onnx_graph(model::PyLaiaRecogniser)
 				layer.activation === :relu ? node!(b, "Relu", [x]) : layer.activation === :tanh ? node!(b, "Tanh", [x]) :
 				error("ONNX has no activation $(layer.activation) of Seshat's.")
 			w = onnx_width!(b, w, kw, pw, sw)
+			isempty(h) || (h = onnx_width!(b, h, kh, ph, sh))
 			height = fld(height + 2ph - (kh - 1) - 1, sh) + 1
 			block += 1
 		elseif layer isa MaxPool
 			(pw, ph), (sw, sh) = layer.window, layer.stride
 			x = node!(b, "MaxPool", [x], "kernel_shape" => [ph, pw], "strides" => [sh, sw])
 			w = onnx_width!(b, w, pw, 0, sw)
+			isempty(h) || (h = onnx_width!(b, h, ph, 0, sh))
 			height = fld(height - ph, sh) + 1
 		elseif layer isa ColumnFeatures
-			if layer.pooling !== :none
+			if layer.pooling !== :none && !isempty(h)
+				x = pooled_lines!(b, x, h, layer.rows, layer.pooling)
+			elseif layer.pooling !== :none
 				# PyTorch's adaptive pooling of the height to `rows`, row by row, over the rows each takes
 				pooled = map(1:layer.rows) do r
 					rows = pooled_rows(r, height, layer.rows)
@@ -203,8 +239,9 @@ function pylaia_onnx_graph(model::PyLaiaRecogniser)
 		foreach(n -> write_field(io, 1, n), b.nodes)
 		write_field(io, 2, codeunits("LaiaCRNN"))
 		foreach(t -> write_field(io, 5, t), b.initializers)
-		write_field(io, 11, onnx_value_info("image", ONNX_FLOAT, Any["lines", 1, model.height, "width"]))
+		write_field(io, 11, onnx_value_info("image", ONNX_FLOAT, Any["lines", 1, model.height == 0 ? "height" : model.height, "width"]))
 		write_field(io, 11, onnx_value_info("widths", ONNX_INT64, Any["lines"]))
+		model.height == 0 && write_field(io, 11, onnx_value_info("heights", ONNX_INT64, Any["lines"]))
 		write_field(io, 12, onnx_value_info("log_probabilities", ONNX_FLOAT, Any["steps", "lines", labels]))
 		write_field(io, 12, onnx_value_info("lengths", ONNX_INT64, Any["lines"]))
 	end
@@ -223,7 +260,9 @@ runtimes of ONNX run, and [`load_model`](@ref) reads back as `model`; `save_mode
 ends with `.onnx`. Its graph ([`pylaia_onnx_graph`](@ref)) takes `image`, the lines (lines, 1, height, width), each as
 the network takes it, its grey values inverted and scaled, 1 − x/255, padded to the widest, and `widths`, the width
 of each before the padding, from which on the graph sets each line to zero before each convolution, so that a line is
-read in a batch as it is read alone; it gives `log_probabilities` (steps, lines, labels) and `lengths`, the
+read in a batch as it is read alone; for a model of height 0, which reads each line at its own height, the lines are
+padded below to the highest as well, and `heights` gives the height of each, whose rows from it on are set to zero and
+left out of the pooling of the height; it gives `log_probabilities` (steps, lines, labels) and `lengths`, the
 steps of each line. The batch normalisations are nodes of their own, which a runtime may fold into the convolutions.
 The model's metadata (`metadata_props`) say so, and hold its labels as PyLaia's `syms.txt` (`labels`), its settings,
 height and name, and what its checkpoint held that Seshat keeps (`seshat_pylaia`).
@@ -235,7 +274,11 @@ function save_onnx(path::AbstractString, model::PyLaiaRecogniser)
 	settings["num_output_labels"] = length(model.codec)
 	metadata = [
 		"model" => "PyLaia LaiaCRNN, $(model.name)",
-		"input" => "image: lines in grey, (lines, 1, $(model.height), width), each 1 - x/255 (ink near 1, paper near 0) and padded " *
+		"input" => model.height == 0 ?
+			"image: lines in grey, (lines, 1, height, width), each at its own height, 1 - x/255 (ink near 1, paper near 0) and " *
+			"padded to the widest and below to the highest; widths and heights: the width and height of each line before the " *
+			"padding, each line read as it is read alone" :
+			"image: lines in grey, (lines, 1, $(model.height), width), each 1 - x/255 (ink near 1, paper near 0) and padded " *
 			"to the widest; widths: the width of each line before the padding, each line read as it is read alone",
 		"output" => "log_probabilities: (steps, lines, labels), the log-softmax of the network's output, read with CTC, label 0 " *
 			"the blank; lengths: the steps of each line",

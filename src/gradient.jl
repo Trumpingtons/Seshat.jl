@@ -370,10 +370,13 @@ an array (width, height, bands) of a model in colour, as PP-OCRv6.
 input_width(line::AbstractMatrix) = size(line, 2)
 input_width(line::AbstractArray{<:Real, 3}) = size(line, 1)
 
-"""The line `line` (from `network_input`) padded with zeros to `width` columns, as the network takes it (width, height, bands, 1)."""
-function padded_line(line::AbstractMatrix, width::Int)
-	x = zeros(Float32, width, size(line, 1), 1, 1)
-	x[1:size(line, 2), :, 1, 1] = permutedims(line)
+"""
+The line `line` (from `network_input`) padded with zeros to `width` columns, and below to `height` rows, as the network
+takes it (width, height, bands, 1).
+"""
+function padded_line(line::AbstractMatrix, width::Int, height::Int = size(line, 1))
+	x = zeros(Float32, width, height, 1, 1)
+	x[1:size(line, 2), 1:size(line, 1), 1, 1] = permutedims(line)
 	x
 end
 
@@ -383,10 +386,16 @@ function padded_line(line::AbstractArray{<:Real, 3}, width::Int)
 	x
 end
 
-"""The lines (from `network_input`) padded with zeros to the widest, as Kraken pads a batch, each (width, height, bands, 1)."""
+"""
+The lines (from `network_input`) padded with zeros to the widest, as Kraken pads a batch, and lines of different
+heights, as a PyLaia model that reads each line at its own height has them, below to the highest, as PyLaia pads a
+batch; each (width, height, bands, 1).
+"""
 function padded_lines(lines::AbstractVector)
 	width = maximum(input_width(line) for line in lines)
-	[padded_line(line, width) for line in lines]
+	all(line -> line isa AbstractMatrix, lines) || return [padded_line(line, width) for line in lines]
+	height = maximum(size(line, 1) for line in lines)
+	[padded_line(line, width, height) for line in lines]
 end
 
 """The gradients `b` added to the gradients `a`, weight by weight (in layers, or tuples of layers)."""

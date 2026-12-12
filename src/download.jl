@@ -3,7 +3,7 @@
 # model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
-# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and the models of tessdata_best but Latin and English
+# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis and the models of tessdata_best but Latin and English
 # the first time they are used, or by download_models. An archive larger than a release of GitHub takes, TRIDIS v2's,
 # is in parts (ModelParts.toml), which Seshat joins.
 
@@ -198,15 +198,58 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"2d31fc02480b93ce1566136435aea2aa2d27c580c49a3341c46d00aea73b7920",
 		"trocr-medieval-base-tokenizer", "", "", String[], "trocr-medieval-base"),
+	# Himanis (huggingface.co/Teklia/pylaia-himanis, Teklia, MIT), at the commit 6842cd0 of 10 September 2024: a PyLaia
+	# model of medieval manuscripts in French and Latin, trained on Himanis and HOME-Alcar, its network (model,
+	# weights.ckpt), its characters (syms.txt) and its language model of characters, six-grams in the ARPA format from
+	# the text of Himanis's training lines, with the tokens and lexicon PyLaia's decoder takes it with, in one folder;
+	# HOME-Alcar (huggingface.co/Teklia/pylaia-home-alcar, at the commit 6eb4072) publishes the same network, its
+	# weights.ckpt of the same SHA-256, with a language model of HOME-Alcar's text, kept in the folder home-alcar.
+	# load_model(:himanis) loads the folder (pylaia.jl); its languages those of its model card
+	:himanis_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/model",
+		"model",
+		"e440353b46d736f2d6ebcd5fc577bbf2e6eec0931f2c215483eb73e6c94451b0",
+		"pylaia-himanis", "French, Latin", "Himanis, HOME-Alcar", ["Pui2017a"], "pylaia-himanis"),
+	:himanis_weights => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/weights.ckpt",
+		"weights.ckpt",
+		"d11c5c5b6b01a8a45ab48f5433e6f86a5266b8c55fc82c68ac05cd3fe2f9c2a7",
+		"pylaia-himanis-weights", "", "", String[], "pylaia-himanis"),
+	:himanis_characters => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/syms.txt",
+		"syms.txt",
+		"3c00fdb401470a6c76a5c6aee664f5e16a73ddd9c7437497a0825644126ca5b5",
+		"pylaia-himanis-characters", "", "", String[], "pylaia-himanis"),
+	:himanis_language_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/language_model.arpa.gz",
+		"language_model.arpa.gz",
+		"1b13e7e6745d8d8288edb133ba606857c0ad7f2f126abed599ffd2cadc2b285a",
+		"pylaia-himanis-language-model", "", "", String[], "pylaia-himanis"),
+	:himanis_tokens => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/tokens.txt",
+		"tokens.txt",
+		"efac6cf81a9962363fdcef56c10dcc2c1964952d4c08ee77171a48615f6db68d",
+		"pylaia-himanis-tokens", "", "", String[], "pylaia-himanis"),
+	:himanis_lexicon => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-himanis/resolve/6842cd05c0567d221803cd9c043a11ceba76077f/lexicon.txt",
+		"lexicon.txt",
+		"47514aa7b38d89c7aa2fbed87779ce010487f162392e5097994441357dc11e28",
+		"pylaia-himanis-lexicon", "", "", String[], "pylaia-himanis"),
+	:home_alcar_language_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-home-alcar/resolve/6eb4072a2251b5c1dcce6641afe51b8c351fff86/language_model.arpa.gz",
+		"home-alcar/language_model.arpa.gz",
+		"b025c7b810bf208f4efed66a87cdff5dda9cfd6f1c2a128f69df337ab7ca7db4",
+		"pylaia-home-alcar-language-model", "", "", String[], "pylaia-himanis"),
 )
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
-	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base")
+	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis")
 
 # Earlier names of the published models, which still load them
-const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
+# and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
+const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation, :home_alcar => :himanis)
 
 # The files of NDLkotenOCR's archive its recognition model reads, which its artifact holds: its network and its
 # tokenizer, not the training state of its decoder's pretraining nor the preprocessor's tokenizer of Microsoft's TrOCR,
@@ -223,7 +266,7 @@ const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/downl
 # The published models of several files, by the names Seshat loads them by, and their artifacts
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
-	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base")
+	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base", :himanis => "pylaia-himanis")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0 asks for a link to it
@@ -232,7 +275,7 @@ const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/license
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
 
 # The text of the licence of an artifact whose copyright is another's than that of MODEL_LICENCES' text
-const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt")
+const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "pylaia-himanis" => "Teklia-PyLaia-MIT.txt")
 
 # The address of the licence of the artifact `name`, and the file of Seshat's LICENSES of its text, or nothing
 function artifact_licence(name::AbstractString)
@@ -254,6 +297,7 @@ const MODEL_ARTIFACTS = Dict(
 	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
+	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
 	"ndlkotenocr" => ("NDLkotenOCR's recognition model, by the National Diet Library: four of the files of its archive model-ver2.zip", "CC BY 4.0"))
 
 """
@@ -445,9 +489,11 @@ is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its e
 (`:pp_ocrv6_medium_det_weights`, `:pp_ocrv6_medium_det_config`) or PP-DocLayoutV4 (`:pp_doclayoutv4_weights`,
 `:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
 `:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
-`:trocr_medieval_base_tokenizer`); or the folder of a model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`,
-`:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`, `:trocr_medieval_base`, or `:ndlkotenocr`, the folder
-`model-ver2` of NDLkotenOCR's network and tokenizer.
+`:trocr_medieval_base_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
+`:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`); or the folder of a
+model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`,
+`:pp_doclayoutv4`, `:tridis_v2`, `:trocr_medieval_base`, `:himanis` (also `:home_alcar`, the same network), a PyLaia
+folder, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
@@ -472,7 +518,7 @@ end
 	download_models(; tesseract = String[]) -> Vector{String}
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
-(2.3 GB), TrOCR Medieval Base (1.3 GB) and NDLkotenOCR (397 MB), which are otherwise downloaded the first time they are used, and any of those
+(2.3 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB) and Himanis (76 MB), which are otherwise downloaded the first time they are used, and any of those
 installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
 those of Latin and English coming with Seshat. The folders of their artifacts.
 """
@@ -507,7 +553,7 @@ function install_model(name::Union{Symbol, AbstractString}, archives::AbstractSt
 end
 
 """
-	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser}
+	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser}
 
 The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
@@ -516,10 +562,17 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
 manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medieval Base, a `TrOCRRecogniser` of medieval
 manuscripts too) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
-`TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)), from its artifact (`model_path`): installed
-with Seshat, but TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR, downloaded the first time.
+`TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)) or `:himanis` (Teklia's PyLaia model of
+medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), from its artifact
+(`model_path`): installed with Seshat, but TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and Himanis, downloaded the first
+time. The language model of characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`,
+HOME-Alcar's `CharacterLanguageModel(model_path(:home_alcar_language_model))`.
 """
-load_model(name::Symbol) = load_model(model_path(name))
+function load_model(name::Symbol)
+	# A PyLaia model by its published name, not by the folder of its artifact
+	get(MODEL_ALIASES, name, name) == :himanis && return load_pylaia(model_path(name); name = MODEL_NAMES[:himanis])
+	load_model(model_path(name))
+end
 
 """
 	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}

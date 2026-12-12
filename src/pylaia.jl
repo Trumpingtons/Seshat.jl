@@ -40,7 +40,7 @@ A recognition model of PyLaia (LaiaCRNN): its network as fine-tuning trains it (
 with their batch normalisations, its dropouts, as PyLaia's training has them), its layers as recognition computes them,
 as Seshat computes Kraken's (`layers`: each batch normalisation folded into the convolution before it, no dropout), the
 text of each output label (`codec[label + 1]`, "" for the blank, PyLaia's `<ctc>`, label 0), the height its line images
-are scaled to, its settings as its file `model` gives them, its name, and what its checkpoint holds that Seshat does
+are scaled to (0 for a model whose sequencer pools the height, which reads each line at its own height, unscaled), its settings as its file `model` gives them, its name, and what its checkpoint holds that Seshat does
 not compute with, kept to be written back ([`save_model`](@ref)): the input and recurrent biases of each direction of
 each LSTM as they were read (`"biases"`, by the name of the input bias), which Seshat adds into one, the number of
 batches each batch normalisation has counted (`"tracked"`, by name), and the epoch and step of its training
@@ -62,7 +62,8 @@ PyLaiaRecogniser(network::AbstractVector, codec::Vector{String}, height::Int, se
 		codec, height, settings, name, kept)
 
 Base.show(io::IO, model::PyLaiaRecogniser) =
-	print(io, "PyLaiaRecogniser(", repr(model.name), ", ", length(model.codec), " labels, height ", model.height, ")")
+	print(io, "PyLaiaRecogniser(", repr(model.name), ", ", length(model.codec), " labels, ",
+		model.height == 0 ? "lines at their own height" : "height $(model.height)", ")")
 
 """
 PyLaia's `ImagePoolingSequencer` along the width: the features of each column, `rows` high, as one vector, channel
@@ -160,8 +161,8 @@ end
 """
 The architecture of the PyLaia model of `path`, its folder or an ONNX file Seshat saved it to, as
 [`model_specification`](@ref) gives it, read without its weights: a recognition model of the architecture `"LaiaCRNN"`,
-its input grey (one channel), as high as its convolutions and sequencer take it, or 0 (any height) for a folder whose
-sequencer pools the height, and as its `alphabet` the text of each of its labels after the blank, from `syms.txt`.
+its input grey (one channel), as high as its convolutions and sequencer take it, or 0 for a folder whose sequencer
+pools the height, which reads each line at its own height, and as its `alphabet` the text of each of its labels after the blank, from `syms.txt`.
 """
 function pylaia_specification(path::AbstractString)
 	if is_pylaia_folder(path)
@@ -192,8 +193,8 @@ into the weights and bias of the convolution before it for recognition, and kept
 where PyLaia's training has it: before each convolution (`cnn_dropout`), before each LSTM layer (`rnn_dropout`) and
 before the output layer (`lin_dropout`). Its lines are scaled to the height at which its convolutions
 leave the rows its sequencer takes (`none-16` after pooling by 8 in height: 128); with a sequencer that pools the
-height (`avgpool`, `maxpool`), which takes lines of any height, to `height`, the height of its training lines, which
-must then be given. Read are grey lines (one input channel), lines along the width (not `vertical_text`),
+height (`avgpool`, `maxpool`), which takes lines of any height, to `height` when it is given, else not at all: each
+line is then read at its own height, as PyLaia reads it (its model's height 0). Read are grey lines (one input channel), lines along the width (not `vertical_text`),
 convolutions without dilation, LSTMs, and LeakyReLU, ReLU and tanh activations; others are an error.
 """
 function load_pylaia(folder::AbstractString; height::Union{Nothing, Integer} = nothing, name::AbstractString = basename(rstrip(folder, '/')))
@@ -276,7 +277,9 @@ function pylaia_model(settings::Dict{String, Any}, tensors::AbstractDict{String,
 			throw(ArgumentError("$(source) takes lines $(rows * pooled_height) pixels high, not $(height)."))
 		height = rows * pooled_height
 	else
-		height === nothing && throw(ArgumentError("$(source) pools the height of its lines: give the height of its training lines (height)."))
+		# lines of any height: scaled to `height` when it is given, else each read at its own height (0)
+		height = something(height, 0)
+		height >= 0 || throw(ArgumentError("The height of the lines is 0 (their own) or more, not $(height)."))
 	end
 	rnn = setting("rnn_type")
 	rnn isa PickleGlobal && rnn.name == "LSTM" || error("$(source) has a recurrent network ($(rnn)) Seshat does not compute: only an LSTM.")
@@ -316,21 +319,26 @@ add_dropout!(layers::Vector{Any}, p) = (0 < p < 1 && push!(layers, Dropout(Float
 pylaia_minimum_width(model::PyLaiaRecogniser) =
 	prod((layer isa MaxPool ? layer.window[1] : layer isa Convolution ? layer.stride[1] : 1) for layer in model.layers)
 
+# The lowest line the network reads: as many rows as its poolings and strides take together
+pylaia_minimum_height(model::PyLaiaRecogniser) =
+	prod((layer isa MaxPool ? layer.window[2] : layer isa Convolution ? layer.stride[2] : 1) for layer in model.layers)
+
 """
 The line image `cut` (bands, width, height) in grey (Pillow's `convert("L")`), scaled to the model's height by Pillow's
-Lanczos filter, its width in proportion, rounded down, as PyLaia's `ToImageTensor` scales a line to a fixed height,
-and a line narrower than the network reads padded with white on both sides, as PyLaia pads it; `nothing` for a line of
-no width or height.
+Lanczos filter, its width in proportion, rounded down, as PyLaia's `ToImageTensor` scales a line to a fixed height, or
+for a model of height 0 not scaled, as PyLaia reads a line of a model whose sequencer pools the height; a line narrower
+than the network reads padded with white on both sides, as PyLaia pads it, and a line of a model of height 0 lower than
+the network reads padded with white above and below; `nothing` for a line of no width or height.
 """
 function line_image(model::PyLaiaRecogniser, cut::Array{UInt8, 3})
 	w, h = size(cut, 2), size(cut, 3)
-	(w == 0 || h == 0 || trunc(Int, w * model.height / h) == 0) && return nothing
-	scaled = scaled_line(cut, model.height; pad = 0)
-	narrowest = pylaia_minimum_width(model)
-	size(scaled, 1) >= narrowest && return scaled
-	padded = fill(0xff, narrowest, model.height)
-	left = (narrowest - size(scaled, 1)) ÷ 2
-	padded[left + 1:left + size(scaled, 1), :] = scaled
+	(w == 0 || h == 0 || (model.height > 0 && trunc(Int, w * model.height / h) == 0)) && return nothing
+	scaled = model.height == 0 ? grey(cut) : scaled_line(cut, model.height; pad = 0)
+	narrowest, lowest = pylaia_minimum_width(model), model.height == 0 ? pylaia_minimum_height(model) : 0
+	size(scaled, 1) >= narrowest && size(scaled, 2) >= lowest && return scaled
+	padded = fill(0xff, max(narrowest, size(scaled, 1)), max(lowest, size(scaled, 2)))
+	left, top = (size(padded, 1) - size(scaled, 1)) ÷ 2, (size(padded, 2) - size(scaled, 2)) ÷ 2
+	padded[left + 1:left + size(scaled, 1), top + 1:top + size(scaled, 2)] = scaled
 	padded
 end
 

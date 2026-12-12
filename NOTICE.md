@@ -9,7 +9,8 @@ Seshat redistributes the published models it reads, their files unchanged, each 
 an artifact ([Artifacts.toml](Artifacts.toml)). Each archive holds a `NOTICE.md` that names where its files were
 published, where their authors are named, and their licence, with the licence's text when it asks for it to go with
 them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.txt](LICENSES/TRIDIS-MIT.txt),
-[LICENSES/TrOCR-Medieval-MIT.txt](LICENSES/TrOCR-Medieval-MIT.txt)).
+[LICENSES/TrOCR-Medieval-MIT.txt](LICENSES/TrOCR-Medieval-MIT.txt),
+[LICENSES/Teklia-PyLaia-MIT.txt](LICENSES/Teklia-PyLaia-MIT.txt)).
 
 | Model | Licence | Published at |
 |---|---|---|
@@ -22,6 +23,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4 | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
+| Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
 | NDLkotenOCR (four files of `model-ver2.zip`) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr_cli) |
 | tessdata_best, each language and script | Apache 2.0 | [Tesseract](https://github.com/tesseract-ocr/tessdata_best/tree/e12c65a915945e4c28e237a9b52bc4a8f39a0cec) |
 
@@ -149,7 +151,10 @@ Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apach
 in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` installs, is Sergio Torres Aguilar's
 ([huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts)),
 under the MIT licence, and so is TrOCR Medieval Base, which `load_model(:trocr_medieval_base)` installs, Medieval Data's
-([huggingface.co/medieval-data/trocr-medieval-base](https://huggingface.co/medieval-data/trocr-medieval-base)).
+([huggingface.co/medieval-data/trocr-medieval-base](https://huggingface.co/medieval-data/trocr-medieval-base)),
+and Himanis, which `load_model(:himanis)` installs, a PyLaia model with its language model of characters, Teklia's
+([huggingface.co/Teklia/pylaia-himanis](https://huggingface.co/Teklia/pylaia-himanis)), with the language model of
+HOME-Alcar ([huggingface.co/Teklia/pylaia-home-alcar](https://huggingface.co/Teklia/pylaia-home-alcar)).
 The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0

@@ -76,6 +76,14 @@ git-tree-sha1 = "bd75798d80bcfeb2938072695b5361d4a944bc0b"
     sha256 = "dcbbdb718a08cbc30f6a80470d92df6dae6917e43d6fa80224aefb758c7b2611"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium-rec.tar.gz"
 
+[pylaia-himanis]
+git-tree-sha1 = "365dfd70c30eb738c26ba23450b2ed6af09c7013"
+lazy = true
+
+    [[pylaia-himanis.download]]
+    sha256 = "a84dc66cb9b1866fb10c364658857165160f9f86ac30791d0637a4d7cd3a25c8"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pylaia-himanis.tar.gz"
+
 [tesseract-afr]
 git-tree-sha1 = "b8fb5d9b8656adb2646150552dc6e4c90c5f48f5"
 lazy = true

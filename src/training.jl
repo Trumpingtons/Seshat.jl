@@ -426,18 +426,20 @@ end
 
 """
 The texts `model` reads on `lines`, read in batches of `batch_size` as Kraken validates: each line padded to the widest
-of its batch.
+of its batch, and lines of different heights below to the highest, as PyLaia validates.
 """
 function read_lines(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
 	layers = Tuple(network_layers(model))
-	widths = zeros(Int, length(lines))
+	widths, heights = zeros(Int, length(lines)), zeros(Int, length(lines))
 	for batch in Iterators.partition(eachindex(lines), batch_size)
 		widths[batch] .= maximum(image_width(lines[i].image) for i in batch)
+		heights[batch] .= maximum(image_height(lines[i].image) for i in batch)
 	end
 	texts = Vector{String}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
 		x = network_input(model, lines[i].image)
-		logits, _ = training_logits(layers, padded_line(x, widths[i]), input_width(x))
+		padded = x isa AbstractMatrix ? padded_line(x, widths[i], heights[i]) : padded_line(x, widths[i])
+		logits, _ = training_logits(layers, padded, input_width(x))
 		texts[i] = transcription(decode(model, NNlib.softmax(logits; dims = 1)))
 	end
 	texts
@@ -458,6 +460,8 @@ end
 """The number of columns of a line image as `line_image` prepares it: width × height in grey, bands × width × height in colour."""
 image_width(image::AbstractMatrix) = size(image, 1)
 image_width(image::AbstractArray{<:Any, 3}) = size(image, 2)
+image_height(image::AbstractMatrix) = size(image, 2)
+image_height(image::AbstractArray{<:Any, 3}) = size(image, 3)
 
 # The defaults of fine_tune for a kind of model, Kraken's for its training (`ketos train`): for a model in Kraken's VGSL
 # format, batches of as many lines as the computer's cores (Kraken's 1), AdamW at 0.001 without a warmup at a constant
