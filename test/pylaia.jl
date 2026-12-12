@@ -2,7 +2,8 @@
 # (`torch.save(...; _use_new_zipfile_serialization = False)`) of a tensor, a transposed one, whose values its strides
 # place, and a tensor of integers, read as a `LongTensor`. With SESHAT_TEST_PYLAIA (`true`, Himanis's artifact, which
 # load_model(:himanis) installs, or a folder of its files) Teklia's PyLaia model Himanis
-# (huggingface.co/Teklia/pylaia-himanis, MIT), loaded by name, with its language models of characters, and its reading of trocr_line.png against PyLaia 1.1.2's own
+# (huggingface.co/Teklia/pylaia-himanis, MIT), loaded by name, with its language models of characters, Teklia's NewsEye Austrian
+# and CASIA-HWDB2 by name, with CASIA-HWDB2's language model, and Himanis's reading of trocr_line.png against PyLaia 1.1.2's own
 # (pylaia_himanis.json, by PyLaia's LaiaCRNN on its line image, scaled to 128 rows by its `ToImageTensor`): the label and
 # probability of the likeliest label at each of its 302 steps, and its text; and its training on that line against PyLaia
 # 1.1.2's (pylaia_himanis_gradients.json, by LaiaCRNN in evaluation mode, PyLaia's CTCLoss, PyTorch's backward pass, on
@@ -42,6 +43,12 @@ if haskey(ENV, "SESHAT_TEST_PYLAIA")
 		home_alcar = CharacterLanguageModel(model_path(:home_alcar_language_model))
 		@test (model.name, load_model(:home_alcar).name, model.height, length(model.codec), characters.order, home_alcar.order) ==
 			("Himanis", "Himanis", 128, 130, 6, 6)
+	end
+	@testset "PyLaia: NewsEye Austrian and CASIA-HWDB2 by name" begin
+		newseye, casia = load_model(:newseye_austrian), load_model(:casia_hwdb2)
+		characters = CharacterLanguageModel(model_path(:casia_hwdb2_language_model))
+		@test (newseye.name, newseye.height, length(newseye.codec), casia.name, casia.height, length(casia.codec), characters.order) ==
+			("NewsEye Austrian", 128, 160, "CASIA-HWDB2", 128, 2680, 6)
 	end
 	@testset "PyLaia: Himanis against PyLaia 1.1.2" begin
 		model = load_model(HIMANIS)

@@ -76,6 +76,14 @@ git-tree-sha1 = "bd75798d80bcfeb2938072695b5361d4a944bc0b"
     sha256 = "dcbbdb718a08cbc30f6a80470d92df6dae6917e43d6fa80224aefb758c7b2611"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium-rec.tar.gz"
 
+[pylaia-casia-hwdb2]
+git-tree-sha1 = "40b51a86ecc2550083924f1243342b6330131ab3"
+lazy = true
+
+    [[pylaia-casia-hwdb2.download]]
+    sha256 = "4c910c2546aadceae57cdf4ae19df851ce160ad67cd8113634d87475c373e38f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pylaia-casia-hwdb2.tar.gz"
+
 [pylaia-himanis]
 git-tree-sha1 = "365dfd70c30eb738c26ba23450b2ed6af09c7013"
 lazy = true
@@ -83,6 +91,14 @@ lazy = true
     [[pylaia-himanis.download]]
     sha256 = "a84dc66cb9b1866fb10c364658857165160f9f86ac30791d0637a4d7cd3a25c8"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pylaia-himanis.tar.gz"
+
+[pylaia-newseye-austrian]
+git-tree-sha1 = "7cc1fa223691d6ec0336bd88c3723eb01d19a53d"
+lazy = true
+
+    [[pylaia-newseye-austrian.download]]
+    sha256 = "90a5256d6875296fb0e2b2e9693afdae94c939fce5d596aa797f760aca97a342"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pylaia-newseye-austrian.tar.gz"
 
 [tesseract-afr]
 git-tree-sha1 = "b8fb5d9b8656adb2646150552dc6e4c90c5f48f5"

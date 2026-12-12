@@ -3,7 +3,8 @@
 # model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
-# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis and the models of tessdata_best but Latin and English
+# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian,
+# CASIA-HWDB2 and the models of tessdata_best but Latin and English
 # the first time they are used, or by download_models. An archive larger than a release of GitHub takes, TRIDIS v2's,
 # is in parts (ModelParts.toml), which Seshat joins.
 
@@ -240,12 +241,69 @@ const MODELS = Dict(
 		"home-alcar/language_model.arpa.gz",
 		"b025c7b810bf208f4efed66a87cdff5dda9cfd6f1c2a128f69df337ab7ca7db4",
 		"pylaia-home-alcar-language-model", "", "", String[], "pylaia-himanis"),
+	# NewsEye Austrian (huggingface.co/Teklia/pylaia-newseye-austrian, Teklia, MIT), at the commit 5361aa7 of 10 September
+	# 2024: a PyLaia model of Austrian newspapers of the 19th century in German, printed in Fraktur, trained on the
+	# NewsEye / READ OCR training dataset from Austrian Newspapers (Zenodo 10.5281/zenodo.3387369), its network (model,
+	# weights.ckpt) and its characters (syms.txt), in one folder; its card gives results with a language model of
+	# characters it does not publish. load_model(:newseye_austrian) loads the folder (pylaia.jl)
+	:newseye_austrian_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-newseye-austrian/resolve/5361aa77db34d23cb23b27194c7c095f01f5ea54/model",
+		"model",
+		"2b24e8f0cc0cd0a6c4bbc7dadd403c9038ba9514ce4fe84b49da8108a3e26221",
+		"pylaia-newseye-austrian", "German", "NewsEye / READ OCR training dataset from Austrian Newspapers", ["TSGBA...2024a", "MH2019a"], "pylaia-newseye-austrian"),
+	:newseye_austrian_weights => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-newseye-austrian/resolve/5361aa77db34d23cb23b27194c7c095f01f5ea54/weights.ckpt",
+		"weights.ckpt",
+		"263563dfd71bce1b6e42156a8f9b70dc09795f585a28c4d098d17952f4b76225",
+		"pylaia-newseye-austrian-weights", "", "", String[], "pylaia-newseye-austrian"),
+	:newseye_austrian_characters => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-newseye-austrian/resolve/5361aa77db34d23cb23b27194c7c095f01f5ea54/syms.txt",
+		"syms.txt",
+		"4be2ed2b22391f004b0f1b2763b5b7f6caa31d8881f598cdd018c9cb23f79ef8",
+		"pylaia-newseye-austrian-characters", "", "", String[], "pylaia-newseye-austrian"),
+	# CASIA-HWDB2 (huggingface.co/Teklia/pylaia-casia-hwdb2, Teklia, MIT), at the commit 96011bc of 10 September 2024: a
+	# PyLaia model of modern Chinese handwriting, trained on CASIA-HWDB2, its network (model, weights.ckpt), its
+	# characters (syms.txt) and its language model of characters, six-grams in the ARPA format from the text of its
+	# training lines, with the tokens and lexicon PyLaia's decoder takes it with, in one folder. Its network pools the
+	# height of a line (avgpool-16) and reads lines of any height, trained on lines of 128 rows, at which
+	# load_model(:casia_hwdb2) loads the folder (pylaia.jl)
+	:casia_hwdb2_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/model",
+		"model",
+		"864bc7895acf06172841db8c4b4260191e02c4c8f08405e3761773eeed7c7f47",
+		"pylaia-casia-hwdb2", "Chinese", "CASIA-HWDB2", ["TSGBA...2024a", "LYWW2013a"], "pylaia-casia-hwdb2"),
+	:casia_hwdb2_weights => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/weights.ckpt",
+		"weights.ckpt",
+		"8dd0dc7e9d4a81a8fb46000d04e37b9f24ad7eafa63dda92ee105e5b649b0e03",
+		"pylaia-casia-hwdb2-weights", "", "", String[], "pylaia-casia-hwdb2"),
+	:casia_hwdb2_characters => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/syms.txt",
+		"syms.txt",
+		"ed6a5563b6ab43524c1e0660af06fa040516c092054cf12c585eb8c3c099b010",
+		"pylaia-casia-hwdb2-characters", "", "", String[], "pylaia-casia-hwdb2"),
+	:casia_hwdb2_language_model => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/language_model.arpa.gz",
+		"language_model.arpa.gz",
+		"a9d8f848f20e6b0d40968d0b1dd709074480990f54ba90b7cd84bedb524bd555",
+		"pylaia-casia-hwdb2-language-model", "", "", String[], "pylaia-casia-hwdb2"),
+	:casia_hwdb2_tokens => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/tokens.txt",
+		"tokens.txt",
+		"19326574331939209276cc2d203c38a6f153cb91081a782751a2b5bd00b506da",
+		"pylaia-casia-hwdb2-tokens", "", "", String[], "pylaia-casia-hwdb2"),
+	:casia_hwdb2_lexicon => PublishedModel(
+		"https://huggingface.co/Teklia/pylaia-casia-hwdb2/resolve/96011bc249ad374b1e3877638ffbc934ad6f73aa/lexicon.txt",
+		"lexicon.txt",
+		"69230cf6db19ecf2da1fdbd4175f993ab4096c5733f3b4b07160c9172b16b34c",
+		"pylaia-casia-hwdb2-lexicon", "", "", String[], "pylaia-casia-hwdb2"),
 )
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
-	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis")
+	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
+	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2")
 
 # Earlier names of the published models, which still load them
 # and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
@@ -266,7 +324,8 @@ const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/downl
 # The published models of several files, by the names Seshat loads them by, and their artifacts
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
-	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base", :himanis => "pylaia-himanis")
+	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base", :himanis => "pylaia-himanis",
+	:newseye_austrian => "pylaia-newseye-austrian", :casia_hwdb2 => "pylaia-casia-hwdb2")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0 asks for a link to it
@@ -275,7 +334,8 @@ const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/license
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
 
 # The text of the licence of an artifact whose copyright is another's than that of MODEL_LICENCES' text
-const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "pylaia-himanis" => "Teklia-PyLaia-MIT.txt")
+const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "pylaia-himanis" => "Teklia-PyLaia-MIT.txt",
+	"pylaia-newseye-austrian" => "Teklia-PyLaia-MIT.txt", "pylaia-casia-hwdb2" => "Teklia-PyLaia-MIT.txt")
 
 # The address of the licence of the artifact `name`, and the file of Seshat's LICENSES of its text, or nothing
 function artifact_licence(name::AbstractString)
@@ -298,6 +358,8 @@ const MODEL_ARTIFACTS = Dict(
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
 	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
+	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia", "MIT"),
+	"pylaia-casia-hwdb2" => ("CASIA-HWDB2, a PyLaia model by Teklia, with its language model of characters", "MIT"),
 	"ndlkotenocr" => ("NDLkotenOCR's recognition model, by the National Diet Library: four of the files of its archive model-ver2.zip", "CC BY 4.0"))
 
 """
@@ -490,10 +552,13 @@ is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its e
 `:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
 `:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
 `:trocr_medieval_base_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
-`:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`); or the folder of a
-model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`,
-`:pp_doclayoutv4`, `:tridis_v2`, `:trocr_medieval_base`, `:himanis` (also `:home_alcar`, the same network), a PyLaia
-folder, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
+`:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`), NewsEye Austrian
+(`:newseye_austrian_model`, `:newseye_austrian_weights`, `:newseye_austrian_characters`) or CASIA-HWDB2
+(`:casia_hwdb2_model`, `:casia_hwdb2_weights`, `:casia_hwdb2_characters`, `:casia_hwdb2_language_model`,
+`:casia_hwdb2_tokens`, `:casia_hwdb2_lexicon`); or the folder of a model of several files, `:ndlocr_lite`,
+`:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
+`:trocr_medieval_base`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
+PyLaia folder, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
@@ -518,7 +583,8 @@ end
 	download_models(; tesseract = String[]) -> Vector{String}
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
-(2.3 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB) and Himanis (76 MB), which are otherwise downloaded the first time they are used, and any of those
+(2.3 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2 (65 MB) and NewsEye Austrian
+(43 MB), which are otherwise downloaded the first time they are used, and any of those
 installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
 those of Latin and English coming with Seshat. The folders of their artifacts.
 """
@@ -563,14 +629,20 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medieval Base, a `TrOCRRecogniser` of medieval
 manuscripts too) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
 `TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)) or `:himanis` (Teklia's PyLaia model of
-medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), from its artifact
-(`model_path`): installed with Seshat, but TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and Himanis, downloaded the first
-time. The language model of characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`,
-HOME-Alcar's `CharacterLanguageModel(model_path(:home_alcar_language_model))`.
+medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), `:newseye_austrian`
+(Teklia's PyLaia model of Austrian newspapers in German, printed in Fraktur) or `:casia_hwdb2` (Teklia's PyLaia model of
+modern Chinese handwriting, which reads lines scaled to 128 rows, the height it was trained at), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR Medieval
+Base, NDLkotenOCR, Himanis, NewsEye Austrian and CASIA-HWDB2, downloaded the first time. The language model of
+characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
+`CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
+`CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`.
 """
 function load_model(name::Symbol)
 	# A PyLaia model by its published name, not by the folder of its artifact
-	get(MODEL_ALIASES, name, name) == :himanis && return load_pylaia(model_path(name); name = MODEL_NAMES[:himanis])
+	published = get(MODEL_ALIASES, name, name)
+	# CASIA-HWDB2's network pools the height of a line, and reads it at the 128 rows it was trained on
+	published in (:himanis, :newseye_austrian, :casia_hwdb2) &&
+		return load_pylaia(model_path(name); name = MODEL_NAMES[published], height = published == :casia_hwdb2 ? 128 : nothing)
 	load_model(model_path(name))
 end
 
