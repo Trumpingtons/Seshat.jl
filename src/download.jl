@@ -3,7 +3,7 @@
 # model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
-# that they are read without the internet; TRIDIS v2, NDLkotenOCR and the models of tessdata_best but Latin and English
+# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and the models of tessdata_best but Latin and English
 # the first time they are used, or by download_models. An archive larger than a release of GitHub takes, TRIDIS v2's,
 # is in parts (ModelParts.toml), which Seshat joins.
 
@@ -179,12 +179,31 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"fc50654fa00fc7804256a505b26e110ac2fd7204ac3e72abaecb25d11ab67800",
 		"tridis-v2-tokenizer", "", "", String[], "tridis-v2"),
+	# TrOCR Medieval Base (huggingface.co/medieval-data/trocr-medieval-base, Medieval Data, MIT), at the commit
+	# 2b54c9e of 8 July 2024: a TrOCR model of medieval manuscripts, fine-tuned from Microsoft's trocr-base-handwritten
+	# (Li et al., 2023) on CATMuS Medieval, its weights, its configuration and its tokenizer in one folder;
+	# load_model(:trocr_medieval_base) loads them together (trocr.jl); its languages those of its model card
+	:trocr_medieval_base_weights => PublishedModel(
+		"https://huggingface.co/medieval-data/trocr-medieval-base/resolve/2b54c9eba9966d12e7cfe9ac7f033648897d0561/model.safetensors",
+		"model.safetensors",
+		"ef783a34b2952c18d421ae17688cb70a652b2bb91ac8e5d5d51efff1a7111609",
+		"trocr-medieval-base", "Latin, French, Spanish", "CATMuS Medieval", ["LLCCL...2023a", "CPVCC...2024a"], "trocr-medieval-base"),
+	:trocr_medieval_base_config => PublishedModel(
+		"https://huggingface.co/medieval-data/trocr-medieval-base/resolve/2b54c9eba9966d12e7cfe9ac7f033648897d0561/config.json",
+		"config.json",
+		"02243e7796e73180172513a4d7ddd061478cb7ee4c82cab2f6f7742d1be52875",
+		"trocr-medieval-base-config", "", "", String[], "trocr-medieval-base"),
+	:trocr_medieval_base_tokenizer => PublishedModel(
+		"https://huggingface.co/medieval-data/trocr-medieval-base/resolve/2b54c9eba9966d12e7cfe9ac7f033648897d0561/tokenizer.json",
+		"tokenizer.json",
+		"2d31fc02480b93ce1566136435aea2aa2d27c580c49a3341c46d00aea73b7920",
+		"trocr-medieval-base-tokenizer", "", "", String[], "trocr-medieval-base"),
 )
 
 # The published recognition models, by the name Seshat prints for them
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
-	:ndlkotenocr => "NDLkotenOCR")
+	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base")
 
 # Earlier names of the published models, which still load them
 const MODEL_ALIASES = Dict(:blla => :default_segmentation, :kraken_default => :default_segmentation)
@@ -204,13 +223,22 @@ const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/downl
 # The published models of several files, by the names Seshat loads them by, and their artifacts
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
-	:ndlkotenocr => "ndlkotenocr")
+	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0 asks for a link to it
 const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/licenses/by/4.0/", nothing),
 	"Apache 2.0" => ("https://www.apache.org/licenses/LICENSE-2.0", "Apache-2.0.txt"),
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
+
+# The text of the licence of an artifact whose copyright is another's than that of MODEL_LICENCES' text
+const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt")
+
+# The address of the licence of the artifact `name`, and the file of Seshat's LICENSES of its text, or nothing
+function artifact_licence(name::AbstractString)
+	address, text = MODEL_LICENCES[last(artifact_description(name))]
+	address, get(ARTIFACT_LICENCE_TEXTS, name, text)
+end
 
 # What each artifact holds, for its NOTICE.md, and its licence, as the comments of MODELS name them
 const MODEL_ARTIFACTS = Dict(
@@ -225,6 +253,7 @@ const MODEL_ARTIFACTS = Dict(
 	"pp-ocrv6-medium-det" => ("PaddlePaddle's PP-OCRv6_medium_det", "Apache 2.0"),
 	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
+	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
 	"ndlkotenocr" => ("NDLkotenOCR's recognition model, by the National Diet Library: four of the files of its archive model-ver2.zip", "CC BY 4.0"))
 
 """
@@ -253,7 +282,7 @@ artifact_description(name::AbstractString) = startswith(name, "tesseract-") ?
 """The text of the NOTICE.md of the artifact `name`: what it holds, where each of its files was published, its licence."""
 function artifact_notice(name::AbstractString)
 	title, licence = artifact_description(name)
-	address, text = MODEL_LICENCES[licence]
+	address, text = artifact_licence(name)
 	io = IOBuffer()
 	println(io, "# ", title, "\n\nIts files, as they were published, unchanged:\n")
 	for f in artifact_files(name)
@@ -287,7 +316,7 @@ function fill_artifact!(dir::AbstractString, name::AbstractString, sources::Abst
 	end
 	write(joinpath(dir, "NOTICE.md"), artifact_notice(name))
 	chmod(joinpath(dir, "NOTICE.md"), 0o644)
-	text = last(MODEL_LICENCES[last(artifact_description(name))])
+	text = last(artifact_licence(name))
 	text === nothing || place(joinpath(dirname(@__DIR__), "LICENSES", text), joinpath(dir, "LICENSE.txt"))
 	dir
 end
@@ -415,8 +444,9 @@ is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its e
 (`:pp_ocrv6_medium_rec_weights`, `:pp_ocrv6_medium_rec_characters`), PP-OCRv6_medium_det
 (`:pp_ocrv6_medium_det_weights`, `:pp_ocrv6_medium_det_config`) or PP-DocLayoutV4 (`:pp_doclayoutv4_weights`,
 `:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
-`:tridis_v2_tokenizer`); or the folder of a model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`,
-`:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`, or `:ndlkotenocr`, the folder
+`:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
+`:trocr_medieval_base_tokenizer`); or the folder of a model of several files, `:ndlocr_lite`, `:ndlkotenocr_lite`,
+`:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`, `:trocr_medieval_base`, or `:ndlkotenocr`, the folder
 `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
@@ -442,7 +472,7 @@ end
 	download_models(; tesseract = String[]) -> Vector{String}
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
-(2.3 GB) and NDLkotenOCR (397 MB), which are otherwise downloaded the first time they are used, and any of those
+(2.3 GB), TrOCR Medieval Base (1.3 GB) and NDLkotenOCR (397 MB), which are otherwise downloaded the first time they are used, and any of those
 installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
 those of Latin and English coming with Seshat. The folders of their artifacts.
 """
@@ -484,9 +514,10 @@ The published recognition model `name`, `:catmus_medieval` or `:catmus_print_lar
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
-manuscripts, a [`TrOCRRecogniser`](@ref)) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
+manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medieval Base, a `TrOCRRecogniser` of medieval
+manuscripts too) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
 `TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)), from its artifact (`model_path`): installed
-with Seshat, but TRIDIS v2 and NDLkotenOCR, downloaded the first time.
+with Seshat, but TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR, downloaded the first time.
 """
 load_model(name::Symbol) = load_model(model_path(name))
 

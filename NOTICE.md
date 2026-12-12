@@ -8,7 +8,8 @@ Seshat redistributes the published models it reads, their files unchanged, each 
 [models-1](https://github.com/Trumpingtons/Seshat.jl/releases/tag/models-1) of its repository, which Julia installs as
 an artifact ([Artifacts.toml](Artifacts.toml)). Each archive holds a `NOTICE.md` that names where its files were
 published, where their authors are named, and their licence, with the licence's text when it asks for it to go with
-them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.txt](LICENSES/TRIDIS-MIT.txt)).
+them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.txt](LICENSES/TRIDIS-MIT.txt),
+[LICENSES/TrOCR-Medieval-MIT.txt](LICENSES/TrOCR-Medieval-MIT.txt)).
 
 | Model | Licence | Published at |
 |---|---|---|
@@ -20,6 +21,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | NDLkotenOCR-Lite (RTMDet and PARSeq) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr-lite) |
 | PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4 | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
+| TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
 | NDLkotenOCR (four files of `model-ver2.zip`) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr_cli) |
 | tessdata_best, each language and script | Apache 2.0 | [Tesseract](https://github.com/tesseract-ocr/tessdata_best/tree/e12c65a915945e4c28e237a9b52bc4a8f39a0cec) |
 
@@ -146,7 +148,9 @@ ban of repeated n-grams (`generation/logits_process.py`), and the preparation of
 Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written
 in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` installs, is Sergio Torres Aguilar's
 ([huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts)),
-under the MIT licence. The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
+under the MIT licence, and so is TrOCR Medieval Base, which `load_model(:trocr_medieval_base)` installs, Medieval Data's
+([huggingface.co/medieval-data/trocr-medieval-base](https://huggingface.co/medieval-data/trocr-medieval-base)).
+The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0
 International licence ([creativecommons.org/licenses/by/4.0](https://creativecommons.org/licenses/by/4.0/)).

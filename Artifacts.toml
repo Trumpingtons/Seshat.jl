@@ -1373,3 +1373,11 @@ lazy = true
 [tridis-v2]
 git-tree-sha1 = "9fdbe2a6dcb339683c360c7d7848691f753daa4c"
 lazy = true
+
+[trocr-medieval-base]
+git-tree-sha1 = "12ca6661eded07aad639663355603b55bc311f2a"
+lazy = true
+
+    [[trocr-medieval-base.download]]
+    sha256 = "4f194b2067c4144c7dcc96262ec7ff2b4f38450354cf4ac86697dbf90522fb9f"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/trocr-medieval-base.tar.gz"

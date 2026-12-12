@@ -160,9 +160,11 @@ end
 The TrOCR network of `folder`, as TRIDIS v2's README loads it: its weights from `model.safetensors`, read as
 transformers' `VisionEncoderDecoderModel` of Microsoft's trocr-large-handwritten holds them, with the output layer
 `decoder.output_projection` (with its bias) of the model's own tokens, and the input embeddings of the first of
-`decoder.model.decoder.embed_tokens`, as many as it has outputs; its sizes from `config.json`, its numbers of heads
-from it, its learned positions from their table, its encoder's normalisations of epsilon 1e-12 and its decoder's of
-1e-5. `start` is the token a text starts from, 2 as Microsoft's generation configuration has it.
+`decoder.model.decoder.embed_tokens`, as many as it has outputs; or, of a model whose file has no output layer, as
+trocr-medieval-base's, the input embeddings as its output layer, without a bias, as transformers ties them. Its sizes
+from `config.json`, the encoder's and the decoder's each its own, its numbers of heads from it, its learned positions
+from their table, its encoder's normalisations of epsilon 1e-12 and its decoder's of 1e-5. `start` is the token a text
+starts from, 2 as Microsoft's generation configuration has it.
 """
 function trocr_network(folder::AbstractString; start::Int = 2)
 	config = JSON.parse(read(joinpath(folder, "config.json"), String))
@@ -207,6 +209,9 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	encoder = (Int(e["image_size"]), p, patch_weight, vector("encoder.embeddings.patch_embeddings.projection.bias"),
 		copy(vector("encoder.embeddings.cls_token")), position, blocks, norm("encoder.layernorm", eps))
 	roberta && return roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; start, found)
+	# the decoder's own width, wider than the encoder's in Microsoft's trocr-base, whose attention to the image reads
+	# the encoder's output as it is (`cross_attention_hidden_size`)
+	width = Int(get(d, "d_model", width))
 	decoder_heads = Int(d["decoder_attention_heads"])
 	function attention(name)
 		PARSeqAttention(matrix("$(name).q_proj.weight"), vector("$(name).q_proj.bias"), matrix("$(name).k_proj.weight"), vector("$(name).k_proj.bias"),
@@ -219,15 +224,18 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 			norm("$(l).encoder_attn_layer_norm", 1.0f-5), matrix("$(l).fc1.weight"), vector("$(l).fc1.bias"), matrix("$(l).fc2.weight"),
 			vector("$(l).fc2.bias"), norm("$(l).final_layer_norm", 1.0f-5)))
 	end
-	output_weight = matrix("decoder.output_projection.weight")
-	outputs = size(output_weight, 1)
 	embeddings = tensor("decoder.model.decoder.embed_tokens.weight")
+	# an output layer of its own, as TRIDIS v2's, or, when the file has none, the input embeddings, as transformers
+	# ties them (`tie_word_embeddings` of the decoder), without a bias
+	tied = !haskey(t, "decoder.output_projection.weight")
+	output_weight = tied ? permutedims(reshape(embeddings.values, width, :)) : matrix("decoder.output_projection.weight")
+	outputs = size(output_weight, 1)
+	output_bias = tied ? zeros(Float32, outputs) : haskey(t, "decoder.output_projection.bias") ? vector("decoder.output_projection.bias") : zeros(Float32, outputs)
 	embeddings.shape[1] >= outputs || error("$(path) embeds $(embeddings.shape[1]) tokens, fewer than its $(outputs) outputs.")
 	embedding = reshape(embeddings.values, width, :)[:, 1:outputs]
 	positions = reshape(copy(vector("decoder.model.decoder.embed_positions.weight")), width, :)
 	TrOCRNetwork(encoder..., embedding, positions, norm("decoder.model.decoder.layernorm_embedding", 1.0f-5), layers, output_weight,
-		vector("decoder.output_projection.bias"), start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found,
-		nothing, nothing, -1)
+		output_bias, start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found, nothing, nothing, -1)
 end
 
 """
@@ -276,15 +284,26 @@ end
 
 The TrOCR model in `folder`, as transformers saves a `VisionEncoderDecoderModel` (`config.json`, `model.safetensors`,
 `tokenizer.json`), read as TRIDIS v2's README loads it ([`trocr_network`](@ref)): a text starts from the token
-`start`, and is read by the beam search `generation` ([`TROCR_GENERATION`](@ref), the README's).
+`start`, and is read by the beam search of its `config.json` (`num_beams`, `length_penalty`, `no_repeat_ngram_size`,
+`max_length`, `early_stopping`), as transformers reads a model's configuration whose generation configuration was
+made from it, each it lacks [`TROCR_GENERATION`](@ref)'s (TRIDIS v2's README's), and those of `generation` in place of both.
 """
-function load_trocr(folder::AbstractString; start::Int = 2, generation::NamedTuple = TROCR_GENERATION,
+function load_trocr(folder::AbstractString; start::Int = 2, generation::NamedTuple = NamedTuple(),
 		metadata::AbstractDict = Dict{String, Any}())
 	network = trocr_network(folder; start)
 	tokens, special = trocr_tokens(joinpath(folder, "tokenizer.json"))
 	length(tokens) >= length(network.output_bias) ||
 		error("The tokenizer of $(folder) has $(length(tokens)) tokens, fewer than the $(length(network.output_bias)) outputs of its network.")
-	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, generation), :trocr, Dict{String, Any}(metadata))
+	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, config_generation(folder), generation), :trocr, Dict{String, Any}(metadata))
+end
+
+# The beam search of the `config.json` of `folder`, those of its entries it has
+function config_generation(folder::AbstractString)
+	config = JSON.parse(read(joinpath(folder, "config.json"), String))
+	entries = (beams = ("num_beams", Int), length_penalty = ("length_penalty", Float64), no_repeat = ("no_repeat_ngram_size", Int),
+		max_length = ("max_length", Int), early_stopping = ("early_stopping", Bool))
+	found = [field => convert(type, config[key]) for (field, (key, type)) in pairs(entries) if haskey(config, key) && config[key] !== nothing]
+	(; found...)
 end
 
 """
@@ -864,12 +883,90 @@ network_output(model::TrOCRRecogniser, input::Array{Float32, 3}) = only(network_
 const TROCR_LINES_TOGETHER = 8
 
 """
-`network_output` of `model` on each of `inputs`, the lines of a page, on one thread, `TROCR_LINES_TOGETHER` lines at a
-time: encoded together ([`trocr_encode`](@ref)), then decoded together ([`trocr_generate_lines`](@ref)), so that each
-product of the weights is one for all the lines. The arrays of the encoder and of the decoder, its caches of the images
-among them, are made once for the page.
+The widest piece of a line a TrOCR model reads, as a multiple of the line's height: about the shape of the line of
+CREMMA Medieval LAT of the tests (1305 by 69 pixels), on which TRIDIS v2 was trained. TrOCR scales a line, whatever its
+shape, to its square: a line many times wider, as the 7,200 pixels of the lines of the Magna Carta, leaves less than a
+pixel to a letter.
 """
-function network_outputs(model::TrOCRRecogniser, inputs::AbstractVector)
+const TROCR_PIECE_ASPECT = 20
+
+"""
+The columns at which the line image `image` (bands, width, height) is cut into pieces no wider than about `aspect`
+times its height: from 0 to its width, each cut at the gap of least ink, `height ÷ 4` columns wide, within a quarter of a
+piece of where cuts at even steps would fall, so that a cut falls between words; `[0, width]` for a line no wider.
+"""
+function trocr_cuts(image::AbstractArray{<:Real, 3}, aspect::Real)
+	bands, width, height = size(image)
+	pieces = ceil(Int, width / (aspect * height))
+	pieces <= 1 && return [0, width]
+	# the ink of each column, 255 less its mean, and of each gap of `gap` columns from it, by their cumulative sums
+	ink = [255 - sum(view(image, :, x, :)) / (bands * height) for x in 1:width]
+	gap = max(1, height ÷ 4)
+	total = cumsum([0.0; ink])
+	step = width / pieces
+	reach = floor(Int, step / 4)
+	cuts = [0]
+	for k in 1:pieces - 1
+		centre = round(Int, k * step)
+		low, high = max(cuts[end] + 1, centre - reach), min(width - gap, centre + reach)
+		low > high && (push!(cuts, centre); continue)
+		start = low - 1 + argmin([total[x + gap] - total[x] for x in low:high])
+		push!(cuts, start + gap ÷ 2)
+	end
+	push!(cuts, width)
+end
+
+"""
+The output of the pieces `parts` of a line read one after another: their columns in turn, with a column of the space
+token (`space`, its row) between two pieces when neither has one there, so that the words at a cut stay apart.
+"""
+function join_pieces(model::TrOCRRecogniser, parts::AbstractVector{<:AbstractMatrix{Float32}}, space::Union{Nothing, Int})
+	length(parts) == 1 && return only(parts)
+	written(part) = [t - 1 for t in map(argmax, eachcol(part)) if !model.special[t]]
+	columns = Matrix{Float32}[]
+	before = Int[]
+	for part in parts
+		tokens = written(part)
+		if space !== nothing && !isempty(before) && !isempty(tokens) && last(model.tokens[before[end] + 1]) != 0x20 &&
+				first(model.tokens[tokens[1] + 1]) != 0x20
+			column = zeros(Float32, size(part, 1), 1)
+			column[space] = 1
+			push!(columns, column)
+		end
+		push!(columns, part)
+		append!(before, tokens)
+	end
+	reduce(hcat, columns)
+end
+
+"""
+`network_output` of `model` on each of `inputs`, the lines of a page, on one thread: with `reading = :trocr`, a line
+wider than `piece_aspect` times its height cut into pieces between words ([`trocr_cuts`](@ref)), each read as a line,
+their texts joined with a space ([`join_pieces`](@ref)); `piece_aspect = nothing` reads each line whole, as
+transformers does. Read `TROCR_LINES_TOGETHER` lines or pieces at a time ([`trocr_read_lines`](@ref)).
+"""
+function network_outputs(model::TrOCRRecogniser, inputs::AbstractVector; piece_aspect::Union{Nothing, Real} = TROCR_PIECE_ASPECT)
+	(piece_aspect === nothing || model.reading != :trocr) && return trocr_read_lines(model, inputs)
+	cuts = [trocr_cuts(input, piece_aspect) for input in inputs]
+	pieces = [input[:, cut[k] + 1:cut[k + 1], :] for (input, cut) in zip(inputs, cuts) for k in 1:length(cut) - 1]
+	read = trocr_read_lines(model, pieces)
+	space = findfirst(==(UInt8[0x20]), model.tokens)
+	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
+	k = 0
+	for (i, cut) in enumerate(cuts)
+		outputs[i] = join_pieces(model, read[k + 1:k + length(cut) - 1], space)
+		k += length(cut) - 1
+	end
+	outputs
+end
+
+"""
+`network_output` of `model` on each of `inputs`, lines or pieces of lines, each read whole, on one thread,
+`TROCR_LINES_TOGETHER` at a time: encoded together ([`trocr_encode`](@ref)), then decoded together
+([`trocr_generate_lines`](@ref)), so that each product of the weights is one for all of them. The arrays of the encoder
+and of the decoder, its caches of the images among them, are made once for the page.
+"""
+function trocr_read_lines(model::TrOCRRecogniser, inputs::AbstractVector)
 	network, generation = model.network, model.generation
 	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
 	isempty(inputs) && return outputs
@@ -1052,7 +1149,8 @@ end
 """
 The shape of each tensor of `network` that TrOCR's architecture implies, by its name, as PyTorch's, given its width,
 its blocks and layers, its input, its positions and `tokens`, its outputs, and the tokens its input embeddings hold:
-the feed-forward layers four times as wide as the width, as TrOCR's sizes have them. Of a RoBERTa decoder, as
+the feed-forward layers four times as wide as the width, as TrOCR's sizes have them, the keys and values of the
+attention to the image as wide as the encoder, and the output layer only when its file has one. Of a RoBERTa decoder, as
 NDLkotenOCR's, `embedded` is the number of its token types, its width that of its input embeddings, its feed-forward
 layers as wide as that of its first layer, and the encoder's width that of its first token (`cls_token`), with the
 projection from the one to the other (`enc_to_dec_proj`) when they differ.
@@ -1078,12 +1176,15 @@ function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
 	end
 	network.head === nothing || return merge!(shapes, roberta_expected(network, tokens, embedded))
 	merge!(shapes, Dict("decoder.model.decoder.embed_tokens.weight" => [embedded, d], "decoder.model.decoder.embed_positions.weight" => [positions, d],
-		"decoder.model.decoder.layernorm_embedding.weight" => [d], "decoder.model.decoder.layernorm_embedding.bias" => [d],
-		"decoder.output_projection.weight" => [tokens, d], "decoder.output_projection.bias" => [tokens]))
+		"decoder.model.decoder.layernorm_embedding.weight" => [d], "decoder.model.decoder.layernorm_embedding.bias" => [d]))
+	# an output layer of its own, when its file has one, else its input embeddings, tied to it
+	any(t -> t.name == "decoder.output_projection.weight", network.tensors) &&
+		merge!(shapes, Dict("decoder.output_projection.weight" => [tokens, d], "decoder.output_projection.bias" => [tokens]))
 	for i in 0:length(network.layers) - 1
 		l = "decoder.model.decoder.layers.$(i)"
 		for attention in ("self_attn", "encoder_attn"), projection in ("q_proj", "k_proj", "v_proj", "out_proj")
-			shapes["$(l).$(attention).$(projection).weight"] = [d, d]
+			# the keys and values of the image from the encoder's output, as wide as the encoder
+			shapes["$(l).$(attention).$(projection).weight"] = [d, attention == "encoder_attn" && projection in ("k_proj", "v_proj") ? e : d]
 			shapes["$(l).$(attention).$(projection).bias"] = [d]
 		end
 		for norm in ("self_attn_layer_norm", "encoder_attn_layer_norm", "final_layer_norm")

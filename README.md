@@ -7,8 +7,8 @@ Reading historical manuscripts and printed books in Julia, without Python:
 
 - **Segmentation:** it finds a page's lines and regions with Kraken's, NDLkotenOCR-Lite's or PaddlePaddle's models,
   written to ALTO or PAGE.
-- **Recognition:** it reads each line's text with a published model: CATMuS Medieval and TRIDIS v2 for manuscripts, CATMuS-Print
-  for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite, NDLkotenOCR and NDLkotenOCR-Lite
+- **Recognition:** it reads each line's text with a published model: CATMuS Medieval, TRIDIS v2 and TrOCR Medieval Base for
+  manuscripts, CATMuS-Print for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite, NDLkotenOCR and NDLkotenOCR-Lite
   for Japanese, or Tesseract.
 - **Authoritative transcription:** it cuts an unbroken transcription into a page's lines.
 - **Evaluation:** it measures the text read against an authoritative transcription by character and word error rates.
@@ -23,7 +23,7 @@ using Pkg
 Pkg.add(url="https://github.com/Trumpingtons/Seshat.jl")
 ```
 
-Most models come installed; TRIDIS v2 and NDLkotenOCR download on first use.
+Most models come installed; TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR download on first use.
 
 ## Quick start
 

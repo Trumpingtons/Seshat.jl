@@ -1,4 +1,4 @@
-# TRIDIS v2 and NDLkotenOCR through Seshat, downloaded the first time they are used (2.3 GB and 397 MB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB and 397 MB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
@@ -34,6 +34,29 @@ end
 		[record[k] for k in ("label", "architecture", "languages", "references")]) ==
 		("recognition", "TrOCR", 384, 8000, ["<s>", "<pad>", "</s>"], true, 636, 8000, Pair{Char, Int}[], 522097472,
 			["tridis-v2", "TrOCR", "Latin, Old French, Middle High German, Spanish", "Tor2024a; Tor2025a; LLCCL...2023a"])
+end
+
+# TrOCR Medieval Base through Seshat, downloaded the first time it is used (1.3 GB): an encoder of TrOCR-base, narrower
+# than its decoder, whose attention to the image reads the encoder's output as it is, and an output layer tied to its
+# input embeddings; on trocr_line.png, against CREMMA Medieval LAT's authoritative transcription of the line
+
+@testset "TrOCR Medieval Base: TrOCR-base read, its beam search from its configuration" begin
+	path = model_path(:trocr_medieval_base)
+	model = load_model(path)
+	checks = check_model(model; source = path, text = "sicut ait p̃s")
+	record = model_record(model; source = path)
+	output = Seshat.network_output(model, Seshat.network_input(model, read_image(joinpath(DATA, "trocr_line.png"))))
+	text = join(c.text for c in Seshat.decode(model, output))
+	authoritative = "sicut ait p̃s. Quoniam apud te est fons vite. ideo"
+	# The 478 tensors of its file but the encoder's pooler, unused, against the shapes of TrOCR-base (a Vision
+	# Transformer of 12 blocks, 768 wide, a decoder of 12 layers, 1024 wide); RoBERTa's 50265 tokens; the beam search
+	# of its config.json; at most 2 of the line's 50 characters read otherwise than CREMMA's transcription has them
+	@test (length(model.network.blocks), length(model.network.cls), size(model.network.embedding, 1), checks.architecture_matches,
+		length(checks.architecture), checks.outputs, checks.coverage.lacking, model.generation,
+		[record[k] for k in ("label", "architecture", "languages", "references")],
+		Seshat.edit_distance(collect(text), collect(authoritative)) <= 2) ==
+		(12, 768, 1024, true, 478, 50265, Pair{Char, Int}[], (beams = 4, length_penalty = 2.0, no_repeat = 3, max_length = 64, early_stopping = true),
+			["trocr-medieval-base", "TrOCR", "Latin, French, Spanish", "LLCCL...2023a; CPVCC...2024a"], true)
 end
 
 # NDLkotenOCR's recognition model through Seshat, downloaded the first time it is used (397 MB): against transformers

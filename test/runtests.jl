@@ -661,6 +661,6 @@ end
 	include("finetuning_steps.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
 	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
-	# TRIDIS v2 and NDLkotenOCR, downloads of 2.3 GB and 397 MB
+	# TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR, downloads of 2.3 GB, 1.3 GB and 397 MB
 	get(ENV, "SESHAT_TEST_TROCR", "false") == "true" && include("trocr.jl")
 end
