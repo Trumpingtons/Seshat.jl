@@ -971,6 +971,37 @@ fine-tuned on the lines of Nero E VI, which CATMuS Medieval transcribes with the
 \emph{Fine-tuning PyLaia models}). A lexicon or a language model of characters, too, is written in the conventions of
 its texts, and favours them.
 
+\nmsub{Corpus conventions}
+A model learns its conventions from the corpus it was trained on, and its model alphabet shows them. Four corpora of
+medieval manuscripts, and Teklia's copies of others, show how far they differ:
+\begin{itemize}
+\item \textbf{CATMuS Medieval} (\nmcite{clerice2024}{Clérice et al., 2024}) transcribes graphematically, under the
+  CATMuS guidelines, abbreviations kept, in NFD. The 253 labels of a PyLaia model trained on it by a member of the
+  community (\texttt{johnlockejrr/pylaia\_catmus\_medieval} on Hugging Face, MIT) show what that takes: 40 combining
+  marks, the signs of abbreviation \early{⁊}, \early{ꝑ}, \early{ꝓ}, \early{ꝗ}, \early{ꝯ} and \early{ꝰ}, letters written
+  above others (superscripts), characters of the Private Use Area assigned by MUFI, Greek letters, and \texttt{<unk>},
+  the label of any character outside the others.
+\item \textbf{Himanis} (\href{https://doi.org/10.5281/zenodo.5535306}{\color{pblue}HIMANIS Guérin}, Zenodo, CC BY 4.0)
+  aligns, line by line, the text of a printed edition with the registers of the French royal chancery it edits: Paul
+  Guérin's \emph{Recueil des documents concernant le Poitou} (1881--1919), corrected for its abbreviations in the
+  HIMANIS project. Its lines read as the edition prints them: abbreviations expanded, accents and punctuation of a
+  modern edition, and the words the editor adds in square brackets (\emph{gardées [par] personnes}). Himanis's 129
+  labels hold the accented letters as one character each, NFC, and none of the signs of abbreviation.
+\item \textbf{HOME-Alcar} (\href{https://doi.org/10.5281/zenodo.5600884}{\color{pblue}Stutzmann, Torres Aguilar and
+  Chaffenet, 2021}, CC BY 4.0) aligns the scholarly editions of 17 cartularies of the 12th to the 14th century with
+  their images: abbreviations expanded (\emph{salutem}), modern punctuation, a word cut at the end of a line marked
+  with ¬ (\emph{li¬}), and a missing initial supplied in square brackets (\emph{[U]niversis}).
+\item \textbf{TRIDIS} (\nmcite{torresaguilar2025}{Torres Aguilar, 2025}) is semi-diplomatic: abbreviations expanded,
+  punctuation and letter forms normalised, as TRIDIS v2 writes them (\emph{dñi} as \emph{domini}).
+\end{itemize}
+A model trained on one of these reads a page of another in its own conventions, and its error rate against that
+page's transcription counts each difference as an error. Teklia publishes the lines its PyLaia models were trained on as
+datasets on Hugging Face (\texttt{Teklia/Himanis-line}, \texttt{Teklia/HOME-Alcar-line}, \ldots), each line scaled to
+128 rows, so that they serve to train a model but not to find lines on a page. Their texts keep conventions of their
+own too: Esposalles's are written as characters separated by spaces, with \texttt{<space>} between words, as PyLaia
+reads them; IAM's with a space before each mark of punctuation (\emph{reference .}). Such a text is brought back to
+plain text before it is used to fine-tune a model or to measure one.
+
 \nmsection{The characters of a transcription}
 \nmsub{The document alphabet and the model alphabet}
 Two alphabets meet when a reading model reads a document. The \textbf{document alphabet} is the set of characters the
