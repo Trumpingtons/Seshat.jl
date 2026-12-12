@@ -1549,7 +1549,14 @@ loads other TrOCR models saved by Hugging Face's Transformers library. It writes
 transcriptions it was trained on do (\emph{dñi} as \emph{domini}), so its text is not a diplomatic transcription.
 Seshat reads the weights from the safetensors file and computes the network and the beam search of Transformers 5.8.1
 itself (three texts kept, no three tokens repeated, a length penalty of 2), each line cut as its box and scaled to 384
-pixels a side by Pillow's bilinear filter. On four lines of folio 228r of Leipzig, Universitätsbibliothek, Ms 758,
+pixels a side by Pillow's bilinear filter. Read by \fn{recognise}, a line more than 12 times as wide as it is high,
+its height the median thickness of its outline, is cut into pieces between words, each cut as the box of its own part of
+the outline and read as a line, their texts joined with a space: the square leaves less than a pixel to a letter of a line
+as wide as those of the Magna Carta, nearly 7,000 pixels, and the box of a long line that slopes takes in the lines above
+and below. On the 64 lines BLLA finds on the Magna Carta (London, British Library, Cotton Augustus ii.106), each reading
+matched to the passage of the charter's text closest to it, TRIDIS v2's character error rate falls from 65.3\% to 12.9\%,
+and the letters it reads rise from 4,852 to 19,821; on Hand D of Sir Thomas More, from 52.5\% to 51.1\%, the letters
+from 1,687 to 1,966. On four lines of folio 228r of Leipzig, Universitätsbibliothek, Ms 758,
 Seshat writes the same tokens as Transformers, its decoder's outputs within 0.00006, in 6 to 10 s a line on an Apple
 M4. Like PARSeq, it does not say where on a line it read a character, and it cannot be fine-tuned.
 

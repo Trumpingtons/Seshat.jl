@@ -90,7 +90,8 @@ With `reading = :trocr`, a line is cut as the box around its outline and scaled 
 bilinear filter, as the image processor of PIL in transformers scales it. With `reading = :ndlkotenocr`, as
 NDLkotenOCR cuts a line of classical Japanese, written from top to bottom: the box around its outline, less a tenth of
 its width on each side, turned a quarter to the left, its bands in OpenCV's order (blue, green, red), as NDLkotenOCR
-gives OpenCV's image to the image processor. TrOCR does not say where on the line it read a character: its characters
+gives OpenCV's image to the image processor. Read by `recognise`, a line of `reading = :trocr` much wider than it is
+high is cut into pieces, each read as a line ([`prepare_line`](@ref)). TrOCR does not say where on the line it read a character: its characters
 are spread evenly along the line. Its `network_output` is the probability of each token written (rows, token 0
 first), with the probability of the others 0, one column for each token.
 """
@@ -875,7 +876,8 @@ end
 
 """
 The tokens `model` writes for the line image `input` (bands, width, height), as a matrix (tokens, places): for each
-token written, its probability in its row, the other rows 0, the end of the text included.
+token written, its probability in its row, the other rows 0, the end of the text included. The line is read whole, as
+transformers reads it, however wide; `recognise` cuts a wide line into pieces ([`prepare_line`](@ref)).
 """
 network_output(model::TrOCRRecogniser, input::Array{Float32, 3}) = only(network_outputs(model, [input]))
 
@@ -883,25 +885,48 @@ network_output(model::TrOCRRecogniser, input::Array{Float32, 3}) = only(network_
 const TROCR_LINES_TOGETHER = 8
 
 """
-The widest piece of a line a TrOCR model reads, as a multiple of the line's height: about the shape of the line of
-CREMMA Medieval LAT of the tests (1305 by 69 pixels), on which TRIDIS v2 was trained. TrOCR scales a line, whatever its
-shape, to its square: a line many times wider, as the 7,200 pixels of the lines of the Magna Carta, leaves less than a
-pixel to a letter.
+The widest piece of a line a TrOCR model reads, as a multiple of the line's height, the thickness of its outline: on
+the Magna Carta, about 55 letters, as many as TRIDIS v2 reads well on the line of CREMMA Medieval LAT of the tests (1305
+by 69 pixels, 50 letters), on which it was trained; pieces of 20 heights, about 95 letters, read it with twice the errors. TrOCR scales a line, whatever its shape, to its square: a line many times wider, as the lines of the Magna
+Carta, nearly 7,000 pixels wide, leaves less than a pixel to a letter.
 """
-const TROCR_PIECE_ASPECT = 20
+const TROCR_PIECE_ASPECT = 12
+
+"""The top and bottom of the outline `boundary` (x, y points, closed) at the abscissa `x`, or `nothing` where it does not reach."""
+function outline_span(boundary::AbstractVector, x::Real)
+	top, bottom = Inf, -Inf
+	n = length(boundary)
+	for k in 1:n
+		(x1, y1), (x2, y2) = boundary[k], boundary[mod1(k + 1, n)]
+		x1 == x2 && continue
+		min(x1, x2) <= x <= max(x1, x2) || continue
+		y = y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+		top, bottom = min(top, y), max(bottom, y)
+	end
+	top <= bottom ? (top, bottom) : nothing
+end
 
 """
-The columns at which the line image `image` (bands, width, height) is cut into pieces no wider than about `aspect`
-times its height: from 0 to its width, each cut at the gap of least ink, `height ÷ 4` columns wide, within a quarter of a
-piece of where cuts at even steps would fall, so that a cut falls between words; `[0, width]` for a line no wider.
+The boxes (x0, x1, y0, y1, from the least to less than the greatest x and y, as `line_cut`'s) of the pieces into which
+the line `line` of `image` is cut, `nothing` for a line no wider than `aspect` times its height, the median thickness
+of its outline: cut at the gaps of least ink, a quarter of its height wide, within a quarter of a piece of where cuts at
+even steps would fall, so that a cut falls between words, the ink of a column counted within the outline; each box as
+high as the outline over its own columns, so that a long line that slopes does not take in the lines above and below.
 """
-function trocr_cuts(image::AbstractArray{<:Real, 3}, aspect::Real)
-	bands, width, height = size(image)
-	pieces = ceil(Int, width / (aspect * height))
-	pieces <= 1 && return [0, width]
-	# the ink of each column, 255 less its mean, and of each gap of `gap` columns from it, by their cumulative sums
-	ink = [255 - sum(view(image, :, x, :)) / (bands * height) for x in 1:width]
-	gap = max(1, height ÷ 4)
+function trocr_pieces(image::Array{UInt8, 3}, line::TextLine, aspect::Real)
+	bands, page_width, page_height = size(image)
+	xs = first.(line.boundary)
+	x0, x1 = clamp(minimum(xs), 0, page_width), clamp(maximum(xs), 0, page_width)
+	spans = [outline_span(line.boundary, x + 0.5) for x in x0:x1 - 1]
+	thicknesses = sort([bottom - top for (top, bottom) in filter(!isnothing, spans)])
+	isempty(thicknesses) && return nothing
+	thickness = max(1.0, thicknesses[(length(thicknesses) + 1) ÷ 2])
+	width = x1 - x0
+	pieces = ceil(Int, width / (aspect * thickness))
+	pieces <= 1 && return nothing
+	rows(span) = span === nothing ? (1:0) : (clamp(floor(Int, span[1]), 0, page_height - 1) + 1):clamp(ceil(Int, span[2]), 1, page_height)
+	ink = [(r = rows(span); isempty(r) ? 0.0 : 255 - sum(Float64, view(image, :, x0 + i, r)) / (bands * length(r))) for (i, span) in enumerate(spans)]
+	gap = max(1, round(Int, thickness / 4))
 	total = cumsum([0.0; ink])
 	step = width / pieces
 	reach = floor(Int, step / 4)
@@ -914,6 +939,27 @@ function trocr_cuts(image::AbstractArray{<:Real, 3}, aspect::Real)
 		push!(cuts, start + gap ÷ 2)
 	end
 	push!(cuts, width)
+	map(1:pieces) do k
+		found = filter(!isnothing, spans[cuts[k] + 1:cuts[k + 1]])
+		y0 = isempty(found) ? 0 : clamp(floor(Int, minimum(first, found)), 0, page_height)
+		y1 = isempty(found) ? page_height : clamp(ceil(Int, maximum(last, found)), 0, page_height)
+		(x0 + cuts[k], x0 + cuts[k + 1], y0, y1)
+	end
+end
+
+"""
+The line `line` of `image` prepared for `model` as for any model (`cut`, the line cut out, `input`, the network's input),
+but, with `reading = :trocr`, a line wider than `piece_aspect` times its height cut into pieces ([`trocr_pieces`](@ref)),
+`input` the input of each piece, read one after another by `network_outputs`; `piece_aspect = nothing` keeps the line
+whole, as transformers reads it.
+"""
+function prepare_line(model::TrOCRRecogniser, image::Array{UInt8, 3}, line::TextLine; piece_aspect::Union{Nothing, Real} = TROCR_PIECE_ASPECT)
+	prepared = invoke(prepare_line, Tuple{AbstractRecogniser, Array{UInt8, 3}, TextLine}, model, image, line)
+	(prepared === nothing || model.reading != :trocr || piece_aspect === nothing) && return prepared
+	boxes = trocr_pieces(image, line, piece_aspect)
+	boxes === nothing && return prepared
+	inputs = [network_input(model, image[:, x0 + 1:x1, y0 + 1:y1]) for (x0, x1, y0, y1) in boxes if x1 > x0 && y1 > y0]
+	(; prepared.cut, input = inputs)
 end
 
 """
@@ -940,22 +986,19 @@ function join_pieces(model::TrOCRRecogniser, parts::AbstractVector{<:AbstractMat
 end
 
 """
-`network_output` of `model` on each of `inputs`, the lines of a page, on one thread: with `reading = :trocr`, a line
-wider than `piece_aspect` times its height cut into pieces between words ([`trocr_cuts`](@ref)), each read as a line,
-their texts joined with a space ([`join_pieces`](@ref)); `piece_aspect = nothing` reads each line whole, as
-transformers does. Read `TROCR_LINES_TOGETHER` lines or pieces at a time ([`trocr_read_lines`](@ref)).
+`network_output` of `model` on each of `inputs`, the lines of a page as `prepare_line` prepares them, on one thread: a
+line cut into pieces (a vector of their inputs) read piece by piece, their texts joined with a space
+([`join_pieces`](@ref)), `TROCR_LINES_TOGETHER` lines or pieces at a time ([`trocr_read_lines`](@ref)).
 """
-function network_outputs(model::TrOCRRecogniser, inputs::AbstractVector; piece_aspect::Union{Nothing, Real} = TROCR_PIECE_ASPECT)
-	(piece_aspect === nothing || model.reading != :trocr) && return trocr_read_lines(model, inputs)
-	cuts = [trocr_cuts(input, piece_aspect) for input in inputs]
-	pieces = [input[:, cut[k] + 1:cut[k + 1], :] for (input, cut) in zip(inputs, cuts) for k in 1:length(cut) - 1]
-	read = trocr_read_lines(model, pieces)
+function network_outputs(model::TrOCRRecogniser, inputs::AbstractVector)
+	counts = [input isa AbstractVector ? length(input) : 1 for input in inputs]
+	read = trocr_read_lines(model, [piece for input in inputs for piece in (input isa AbstractVector ? input : [input])])
 	space = findfirst(==(UInt8[0x20]), model.tokens)
 	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
 	k = 0
-	for (i, cut) in enumerate(cuts)
-		outputs[i] = join_pieces(model, read[k + 1:k + length(cut) - 1], space)
-		k += length(cut) - 1
+	for (i, count) in enumerate(counts)
+		outputs[i] = join_pieces(model, read[k + 1:k + count], space)
+		k += count
 	end
 	outputs
 end
