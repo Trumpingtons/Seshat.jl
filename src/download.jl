@@ -242,7 +242,7 @@ const MODELS = Dict(
 		"b025c7b810bf208f4efed66a87cdff5dda9cfd6f1c2a128f69df337ab7ca7db4",
 		"pylaia-home-alcar-language-model", "", "", String[], "pylaia-himanis"),
 	# NewsEye Austrian (huggingface.co/Teklia/pylaia-newseye-austrian, Teklia, MIT), at the commit 5361aa7 of 10 September
-	# 2024: a PyLaia model of Austrian newspapers of the 19th century in German, printed in Fraktur, trained on the
+	# 2024: a PyLaia model of Austrian newspapers of the 19th century in Austrian German, printed in Fraktur, trained on the
 	# NewsEye / READ OCR training dataset from Austrian Newspapers (Zenodo 10.5281/zenodo.3387369), its network (model,
 	# weights.ckpt) and its characters (syms.txt), in one folder; its card gives results with a language model of
 	# characters it does not publish. load_model(:newseye_austrian) loads the folder (pylaia.jl)
@@ -250,7 +250,7 @@ const MODELS = Dict(
 		"https://huggingface.co/Teklia/pylaia-newseye-austrian/resolve/5361aa77db34d23cb23b27194c7c095f01f5ea54/model",
 		"model",
 		"2b24e8f0cc0cd0a6c4bbc7dadd403c9038ba9514ce4fe84b49da8108a3e26221",
-		"pylaia-newseye-austrian", "German", "NewsEye / READ OCR training dataset from Austrian Newspapers", ["TSGBA...2024a", "MH2019a"], "pylaia-newseye-austrian"),
+		"pylaia-newseye-austrian", "Austrian German", "NewsEye / READ OCR training dataset from Austrian Newspapers", ["TSGBA...2024a", "MH2019a"], "pylaia-newseye-austrian"),
 	:newseye_austrian_weights => PublishedModel(
 		"https://huggingface.co/Teklia/pylaia-newseye-austrian/resolve/5361aa77db34d23cb23b27194c7c095f01f5ea54/weights.ckpt",
 		"weights.ckpt",
@@ -630,7 +630,7 @@ manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medie
 manuscripts too) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
 `TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)) or `:himanis` (Teklia's PyLaia model of
 medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), `:newseye_austrian`
-(Teklia's PyLaia model of Austrian newspapers in German, printed in Fraktur) or `:casia_hwdb2` (Teklia's PyLaia model of
+(Teklia's PyLaia model of Austrian newspapers in Austrian German, printed in Fraktur) or `:casia_hwdb2` (Teklia's PyLaia model of
 modern Chinese handwriting, which reads lines scaled to 128 rows, the height it was trained at), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR Medieval
 Base, NDLkotenOCR, Himanis, NewsEye Austrian and CASIA-HWDB2, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
