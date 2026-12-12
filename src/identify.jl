@@ -6,9 +6,9 @@
 	ScriptReading
 
 What a model of a script of tessdata_best read on the lines of a page, as [`identify_script`](@ref) ranks it: `script`,
-the name of the writing system (`"Latin"`, `"Han (Simplified)"`); `code`, its code of ISO 15924 (`"Latn"`, `"Hans"`,
-`"Latf"` for the Fraktur variant of Latin); `model`, the name of its model of tessdata_best
-(`"script/Latin"`), which [`load_tesseract`](@ref) loads; `characters`, how many characters it read, those of no one
+the name of the writing system (`"Latin"`, `"Han (Simplified)"`); `code`, its code of ISO 15924 (`"Latn"`, `"Hans"`);
+`model`, the name of its model of tessdata_best (`"script/Latin"`), which [`load_tesseract`](@ref) loads;
+`characters`, how many characters it read, those of no one
 script left out (spaces, digits, punctuation, accents apart: Unicode's Common and Inherited); `share`, the fraction of
 them of its own script ([`script_scripts`](@ref)); `confidence`, their mean confidence, Tesseract's 100 + 5 × its
 certainty, as a fraction, each character of another script counted as 0, as each model of tessdata_best also reads
@@ -52,17 +52,18 @@ end
 
 """
 The names of the models of the scripts of tessdata_best that `identify_script` reads with, as `"script/Latin"`, from
-Seshat's Artifacts.toml: all but those of Cherokee and Canadian Aboriginal Syllabics, and Vietnamese, a language.
+Seshat's Artifacts.toml: all but those of Cherokee and Canadian Aboriginal Syllabics, of Fraktur, a typeface, and of
+Vietnamese, a language.
 """
 tesseract_scripts() = sort!([replace(chopprefix(name, "tesseract-"), "-" => "/")
 	for name in keys(Pkg.Artifacts.load_artifacts_toml(ARTIFACTS_TOML))
 	if startswith(name, "tesseract-script-") &&
-		name ∉ ("tesseract-script-Cherokee", "tesseract-script-Canadian_Aboriginal", "tesseract-script-Vietnamese")])
+		name ∉ ("tesseract-script-Cherokee", "tesseract-script-Canadian_Aboriginal", "tesseract-script-Fraktur",
+			"tesseract-script-Vietnamese")])
 
 """
-The name of the writing system of the model of a script of tessdata_best: `"Latin"` for `"script/Latin"`, and for
-`"script/Fraktur"`, a typeface of the Latin script which tessdata_best keeps among its scripts; `"Han and Kana"` for
-`"script/Japanese"`; `"Han (Traditional), vertical"` for `"script/HanT_vert"`.
+The name of the writing system of the model of a script of tessdata_best: `"Latin"` for `"script/Latin"`, `"Han and
+Kana"` for `"script/Japanese"`, `"Han (Traditional), vertical"` for `"script/HanT_vert"`.
 """
 function script_name(model::AbstractString)
 	name = chopprefix(model, "script/")
@@ -74,23 +75,21 @@ end
 
 """
 The scripts of Unicode (`unicode_script`) the model of a script of tessdata_best writes in: `["Han", "Hiragana",
-"Katakana"]` for `"script/Japanese"`, `["Latin"]` for `"script/Fraktur"`; for the others, that of its name.
+"Katakana"]` for `"script/Japanese"`; for the others, that of its name.
 """
 function script_scripts(model::AbstractString)
 	name = chopsuffix(chopprefix(model, "script/"), "_vert")
-	name == "Fraktur" ? ["Latin"] : name in ("HanS", "HanT") ? ["Han"] :
+	name in ("HanS", "HanT") ? ["Han"] :
 		name == "Japanese" ? ["Han", "Hiragana", "Katakana"] : [String(name)]
 end
 
-const SCRIPT_MODEL_NAMES = Dict("Fraktur" => "Latin",
-	"HanS" => "Han (Simplified)", "HanT" => "Han (Traditional)", "Japanese" => "Han and Kana")
+const SCRIPT_MODEL_NAMES = Dict("HanS" => "Han (Simplified)", "HanT" => "Han (Traditional)", "Japanese" => "Han and Kana")
 
 # The code of ISO 15924 (Codes for the representation of names of scripts, its registry kept by the Unicode Consortium,
 # https://www.unicode.org/iso15924/) of the script of each model of a script of tessdata_best, its vertical model's alike:
-# Latf, Latin's Fraktur variant, for Fraktur; Jpan, Han with
-# Hiragana and Katakana, for Japanese
+# Jpan, Han with Hiragana and Katakana, for Japanese
 const SCRIPT_CODES = Dict("Arabic" => "Arab", "Armenian" => "Armn", "Bengali" => "Beng",
-	"Cyrillic" => "Cyrl", "Devanagari" => "Deva", "Ethiopic" => "Ethi", "Fraktur" => "Latf",
+	"Cyrillic" => "Cyrl", "Devanagari" => "Deva", "Ethiopic" => "Ethi",
 	"Georgian" => "Geor", "Greek" => "Grek", "Gujarati" => "Gujr", "Gurmukhi" => "Guru", "HanS" => "Hans", "HanT" => "Hant",
 	"Hangul" => "Hang", "Hebrew" => "Hebr", "Japanese" => "Jpan", "Kannada" => "Knda", "Khmer" => "Khmr", "Lao" => "Laoo",
 	"Latin" => "Latn", "Malayalam" => "Mlym", "Myanmar" => "Mymr", "Oriya" => "Orya", "Sinhala" => "Sinh", "Syriac" => "Syrc",
@@ -151,7 +150,7 @@ Tesseract measures a model's confidence in a line, each character of another scr
 ([`ScriptReading`](@ref)). For the Arabic script, the language the letters read by its model point to
 ([`ScriptIdentification`](@ref)). The models of the scripts not yet installed are
 downloaded the first time, about 440 MB in all. It names the writing system, not the style of the hand or type (Naskh
-or Nastaliq, Textualis or Cursiva, roman or Fraktur), nor its language, but for the Arabic script.
+or Nastaliq, Textualis or Cursiva, roman or blackletter), nor its language, but for the Arabic script.
 """
 function identify_script(image::Array{UInt8, 3}; lines::Union{Nothing, AbstractVector{TextLine}} = nothing, count::Integer = 8,
 		scripts::Union{Nothing, AbstractVector{<:AbstractString}} = nothing, segmenter::Union{Nothing, AbstractSegmenter} = nothing)
