@@ -1062,7 +1062,11 @@ Kraken's settings except for the number of lines in a batch.
   bias of zero. With \texttt{resize = :new}, as \texttt{-{}-resize new}, the model keeps only its outputs for the
   characters found in the training texts, in its own order, and the rows of the output layer for them; the characters
   it lacks get new outputs after them, in the order they first appear in the training lines. Kraken makes the alphabet
-  smaller only when a training text has a character the model lacks; \texttt{:new} always does.
+  smaller only when a training text has a character the model lacks; \texttt{:new} always does. With
+  \texttt{resize = :reset}, as PyLaia's training with a new alphabet (\texttt{-{}-train.pretrain}), the model gets
+  the outputs of the characters of the training texts alone, the blank first, and its output layer is drawn anew, every
+  row included: weights by Xavier uniform, biases between 0 and 1. A PyLaia model starts the outputs it is given from
+  its own (see \emph{Fine-tuning PyLaia models}, below).
 \item \textbf{Batches.} The lines are shuffled at each pass through them (each \emph{epoch}) and taken
   \texttt{batch\_size} at a time (by default as many as the computer has processor cores, see below). The lines of a
   batch are padded with zeros to the width of the widest for the convolutions, and the LSTMs read each only up to its
@@ -1070,22 +1074,28 @@ Kraken's settings except for the number of lines in a batch.
 \item \textbf{Distortion.} With \texttt{augment = true}, as \texttt{-{}-augment}, each training line is distorted a
   little at random before each step, as Kraken 7.2 distorts it (see below). The validation lines are not distorted.
 \item \textbf{Loss.} The measure of the mistakes is PyTorch's CTC loss on the output (after a log-softmax), added up
-  over the lines of the batch. A line whose text cannot fit its width counts as zero. It is calculated in single
+  over the lines of the batch (\texttt{loss = :sum}). \texttt{loss = :line\_mean} takes the mean of the lines'
+  losses, as PyLaia does, and \texttt{:label\_mean} the mean of each line's loss divided by its number of characters,
+  as PyTorch's reduction \texttt{mean}, which Kraken uses for PP-OCRv6. A mean takes steps of the same size whatever
+  the number of lines in a batch, where the sum's grow with it. The report gives each line's loss whatever the choice.
+  A line whose text cannot fit its width counts as zero. It is calculated in single
   precision, in the same steps as PyTorch, forwards and backwards.
 \item \textbf{Gradient.} Which way to change each weight, calculated by the backward pass of each layer, written in
   Seshat (the default), or by automatic differentiation (see below), each line of a batch on one of Julia's threads.
   Dropout is as the model describes it: CATMuS Medieval switches off a tenth of the channels, whole, after each
   convolution and after each of its first two LSTMs, and half of the values before its output layer. Which parts are
   switched off comes from a random seed drawn for each line, so a step can be repeated exactly.
-\item \textbf{Step.} The gradient is cut down to a length (\emph{norm}) of at most 1, and the weights are changed by a
+\item \textbf{Step.} The gradient is cut down to a length (\emph{norm}) of at most \texttt{clip}, 1 by default, as
+  PyTorch's \texttt{clip\_grad\_norm\_} (\texttt{clip = nothing} leaves it as it is), and the weights are changed by a
   step of the optimiser at a constant learning rate (the size of the steps): by default AdamW at 0.001, with betas
   (its two memory factors) of 0.9 and 0.999 and no weight decay, or any rule of Optimisers.jl.
 \item \textbf{Validation and stopping.} After each epoch, the accuracy is measured on the validation lines, as Kraken
   measures it. The \emph{character accuracy} is 1 minus the character error rate: the number of characters to change
   to turn the text read on each line into the line's text, added up over the lines and divided by the number of
   characters of the texts. The \emph{word accuracy} is the same, counted in words. \texttt{report} gives both for every
-  epoch. Training stops when the character accuracy has not improved for 10 epochs, and the model of the best epoch is
-  returned. The word accuracy is below 0 when there are more words to add, remove or change than there are words in the
+  epoch. Training stops when the character accuracy has not improved for \texttt{lag} epochs, 10 by default, and the
+  model of the best epoch is returned; \texttt{epochs} trains for that many instead, and \texttt{min\_epochs} for at
+  least that many. The word accuracy is below 0 when there are more words to add, remove or change than there are words in the
   transcriptions.
 \end{itemize}
 
@@ -1302,6 +1312,83 @@ included, gets a wrong gradient: 204 of its 235 tensors in training. \texttt{ket
 therefore trains it with wrong gradients; on MPS it does not. To check Seshat against PyTorch on the processor, the
 gradient of each batch normalisation's output is laid out as its input before its backward pass.
 
+\nmsub{Fine-tuning PyLaia models}
+PyLaia (\nmcite{tarride2024}{Tarride et al., 2024}) is Teklia's library for reading lines, built on PyTorch, whose
+models are published as a folder of three files: \texttt{model}, the description of the network; \texttt{weights.ckpt},
+a checkpoint of PyTorch Lightning with its weights; and \texttt{syms.txt}, its characters. \fn{load\_model} reads such a
+folder, without Python, as a \fn{PyLaiaRecogniser}, for example Teklia's Himanis
+(\href{https://huggingface.co/Teklia/pylaia-himanis}{\color{pblue}huggingface.co/Teklia/pylaia-himanis}, MIT). Its
+network, PyLaia's \texttt{LaiaCRNN} (\nmcite{puigcerver2017}{Puigcerver, 2017}), has blocks of a convolution, a batch
+normalisation, a LeakyReLU and a max pooling; the columns of the last block made into one vector each, as they are
+(\texttt{none}) or by their mean or maximum over the rows; bidirectional LSTMs; and an output layer. It reads a line
+scaled to the height of the model (128 rows for Himanis). \fn{fine\_tune} trains it with PyLaia 1.1.2's settings
+(\texttt{pylaia-htr-train-ctc}), not Kraken's:
+\begin{itemize}
+\item \textbf{Optimiser.} RMSprop at a learning rate of $5 \times 10^{-4}$, with a smoothing of 0.99, an $\epsilon$ of
+  $10^{-8}$ and no momentum: \texttt{Optimisers.RMSProp(5e-4, 0.99, 1e-8)}, whose step is PyTorch's. No schedule.
+\item \textbf{Batches, loss and stopping.} Batches of 8 lines; the loss of a batch the mean of its lines'
+  (\texttt{loss = :line\_mean}); no cutting down of the gradient (\texttt{clip = nothing}); training stops when the
+  character accuracy has not improved for 20 epochs (\texttt{lag = 20}).
+\item \textbf{Lines.} Each line is cut and scaled as the model reads it, and the lines of a batch padded with white to the
+  widest, as PyLaia pads them.
+\item \textbf{Dropout.} PyLaia's, at the rates the model's description gives: before each convolution
+  (\texttt{cnn\_dropout}), before each layer of LSTM (\texttt{rnn\_dropout}) and before the output layer
+  (\texttt{lin\_dropout}). Himanis switches off half the values before each of its three LSTMs and before its output
+  layer, and none before its convolutions.
+\item \textbf{Batch normalisation.} As for PP-OCRv6, the batch normalisations keep the means and variances they were
+  trained with, their weights and biases trained, where PyLaia's training updates them from each batch. A line is read
+  with each folded into its convolution, and trained with it kept apart, its gradient carried back to the convolution's
+  weight and the normalisation's weight and bias.
+\item \textbf{New characters.} With \texttt{resize = :union} or \texttt{:new}, an output added starts from the mean of
+  the rows and biases of the model's characters (all its outputs but the blank), plus a row drawn as Kraken draws one;
+  PyLaia itself adds none. A PyLaia model gives an output it does not see on a line a value far below 0, about $-42$ on
+  average for Himanis, so that an output drawn as Kraken draws it, whose value starts near 0, would be read at every
+  point of every line. On the line of the package's tests of Himanis, with the text ``sicut ait ps. Quoniam apud te est
+  fons vite. ideo'', a tilde over the \emph{p} of \emph{ps}, which Himanis lacks, four epochs of training on that line
+  alone gave:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{34mm} >{\raggedleft\arraybackslash}p{34mm}@{}}
+New output started & Loss, epochs 1 and 4 & Accuracy, epochs 1 and 4 \\ \midrule
+As Kraken starts it & 824 and 210 & 0.02 and 0.08 \\
+From the mean of the model's & 60.5 and 25.0 & 0.88 and 0.90 \\
+\end{valuetable}
+  From the mean, the new output is at most $1.9 \times 10^{-7}$ likely anywhere on the line before training, and the
+  line reads as it did.
+\item \textbf{The gradient.} By Seshat's own backward pass only (\texttt{backend = NoAutoDiff()}): Enzyme fails on the
+  folded convolution, and \fn{fine\_tune} says so when asked for it.
+\end{itemize}
+\textbf{Why a patience of 20.} PyLaia's documentation gives no reason for its default of 20 epochs; what follows is a
+likely reading, not its authors'.
+\begin{itemize}
+\item \textbf{Why a long patience suits PyLaia's own training.} PyLaia mostly trains models from scratch, at one fixed
+  learning rate: its scheduler of the learning rate is off by default, so the rate is never lowered to leave a plateau.
+  In that setting the validation error often stalls for several epochs and then falls again, and a short patience
+  would stop the training at the first plateau. A dropout of 0.5 makes each epoch's result noisy, which also argues
+  for waiting longer. On a graphics card an epoch takes seconds, so 20 more epochs cost little. Kraken's default is 10.
+\item \textbf{Why it is generous for fine-tuning.} When a model is fine-tuned, most of the gain comes early. Himanis
+  fine-tuned on 542 lines of a 15th-century cartulary (London, British Library, Cotton Nero E VI, from CATMuS
+  Medieval), validated on 42 others, went from a character error rate of 37.4\% before training to 9.0\% at epoch 3
+  and 4.3\% at epoch 20, then moved between 3.7\% and 4.5\%. PyLaia, as Seshat, counts any strictly lower error as an
+  improvement, with no least step. On 42 validation lines (3,611 characters), one character is 0.028\%, so the gains
+  that set the count of epochs back to zero after epoch 20 were mostly of a few characters: of its eight new bests
+  (epochs 24, 26, 30, 36, 38, 54, 62 and 63), seven were 1 to 3 characters better than the one before, and one, at
+  epoch 38, 9 characters. Each such gain buys another 20 epochs, here of about 2.5 minutes each on the processor: the
+  best was epoch 63, at 3.74\%, and the training, which would have gone on to at least epoch 83, was stopped by hand at
+  epoch 66, after 2.7 hours. The model of epoch 63 read 210 held-out lines of the manuscript with a character error
+  rate of 4.35\%.
+\item \textbf{What to choose.} \texttt{lag} is a keyword of \fn{fine\_tune}: \texttt{lag = 5} to \texttt{10} fits
+  fine-tuning better. With \texttt{lag = 10} this training would have stopped at epoch 48 with the model of epoch 38
+  (3.88\%), 18 epochs earlier than it was stopped, for 5 characters of the validation lines; with \texttt{lag = 5}, at
+  epoch 35 with that of epoch 30 (4.15\%). A larger validation set also helps: each character then weighs less, and
+  noise passes less often for progress.
+\end{itemize}
+Every one of these is a default: the keywords below choose otherwise. A fine-tuned PyLaia model is saved as a PyLaia
+folder, which PyLaia reads and trains further (see \emph{Saving a fine-tuned model}, below). \fn{model\_specification}
+reads a PyLaia folder, or an ONNX file Seshat saved a model to, without its weights: the architecture
+\texttt{"LaiaCRNN"}, grey lines, the height its convolutions take (0, any height, for a folder whose sequencer pools
+the height, which \fn{load\_model} then cannot read without being told it: \fn{load\_pylaia}\texttt{(folder; height)}),
+and its characters. \fn{fine\_tune}\texttt{(source; model = folder)} thus fine-tunes a PyLaia model in one call, and
+\fn{save\_best\_model} saves the best model of its training as a folder.
+
 \nmsub{What is not carried over from Kraken}
 Gradient accumulation (adding up the gradients of several batches before a step), which a larger batch also gives, is
 not in \fn{fine\_tune}. Texts written from right to left are put in order as Kraken does (see above). \texttt{ketos train -i}
@@ -1310,9 +1397,67 @@ loads the model, trains it with PyTorch Lightning, on a graphics card when there
 \texttt{-{}-weights-format coreml}). \fn{fine\_tune} does the same in one function, on the processor's threads, and
 returns the best model with a report of its epochs, which \fn{save\_model} saves in either format.
 
+\nmsub{The options of \fn{fine\_tune}}
+Every keyword of \fn{fine\_tune}\texttt{(model, pages)} for a reading model trained with the CTC loss. Where the
+defaults differ, they are given for a model Kraken runs in VGSL (as CATMuS Medieval), for PP-OCRv6 and for PyLaia, in
+that order.
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{27mm}>{\raggedright\arraybackslash}p{38mm}>{\raggedright\arraybackslash}p{\dimexpr\linewidth-71mm\relax}@{}}
+\toprule
+\textbf{Keyword} & \textbf{Default} & \textbf{What it chooses} \\
+\midrule
+\endhead
+\multicolumn{3}{@{}l}{\textit{Lines}} \\
+\texttt{validation} & none & Pages or lines on which the accuracy is measured after each epoch \\
+\texttt{partition} & 0.9 & Without \texttt{validation}, the share of the lines trained on; the rest validates \\
+\texttt{normalisation} & the model's (NFD for CATMuS Medieval) & The Unicode form of the texts: \texttt{:NFD}, \texttt{:NFC}, \texttt{:NFKD}, \texttt{:NFKC} or \texttt{nothing}; also spelt \texttt{normalization} \\
+\texttt{reorder} & \texttt{true} & The texts put in the order of the columns, for scripts written from right to left \\
+\texttt{base\_direction} & \texttt{nothing} & The direction of a line whose characters do not settle it: \texttt{:L}, \texttt{:R}, or that of its first strong character \\
+\texttt{resize} & \texttt{:fail} & Characters the model lacks: an error (\texttt{:fail}), added (\texttt{:union}), the alphabet of the texts (\texttt{:new}), or an output layer drawn anew (\texttt{:reset}) \\
+\texttt{augment} & \texttt{false} & Each training line distorted at random before each step \\
+\multicolumn{3}{@{}l}{\textit{Steps}} \\
+\texttt{batch\_size} & \texttt{:auto} (the cores); 64; 8 & The lines of a step \\
+\texttt{optimiser} & AdamW at 0.001; \texttt{KrakenMuon(5e-4)}; RMSprop at $5\times10^{-4}$ & Any rule of Optimisers.jl, its learning rate, decay and memory included \\
+\texttt{learning\_rate} & the rule's & Another learning rate for the same rule \\
+\texttt{loss} & \texttt{:sum}; \texttt{:label\_mean}; \texttt{:line\_mean} & How the losses of the lines of a batch are put together \\
+\texttt{clip} & 1.0; 1.0; \texttt{nothing} & The longest gradient, or \texttt{nothing} \\
+\texttt{freeze\_backbone} & 0 & Steps over which only the output layer is trained \\
+\texttt{backend} & \texttt{NoAutoDiff()} & The gradient by Seshat's backward pass, or by \texttt{AutoEnzyme()} or \texttt{AutoMooncake()}, not for PyLaia or guided training \\
+\texttt{gtc} & \texttt{false} & PP-OCRv6 only: guided training of CTC with an attention decoder \\
+\multicolumn{3}{@{}l}{\textit{Learning rate over the training}} \\
+\texttt{warmup} & 0; 1,000; 0 & Steps over which the learning rate rises to its full size \\
+\texttt{schedule} & \texttt{:constant}; \texttt{:cosine}; \texttt{:constant} & \texttt{:constant}, \texttt{:cosine}, \texttt{:exponential}, \texttt{:step}, \texttt{:reduce\_on\_plateau}, \texttt{:one\_cycle}, or a function of the step \\
+\texttt{cosine\_epochs}, \texttt{cosine\_minimum} & 10 and $10^{-6}$ & The length and floor of the cosine \\
+\texttt{gamma}, \texttt{step\_size} & 0.1 and 10 & The factor of \texttt{:exponential} and \texttt{:step}, and the epochs between the steps of \texttt{:step} \\
+\texttt{plateau\_factor}, \texttt{plateau\_patience} & 0.1 and 5 & The factor of \texttt{:reduce\_on\_plateau}, and the epochs without progress it waits \\
+\multicolumn{3}{@{}l}{\textit{Length of the training}} \\
+\texttt{epochs} & \texttt{nothing}; 100; \texttt{nothing} & A number of epochs, or \texttt{nothing}, to stop when the accuracy stops improving \\
+\texttt{lag} & 10; 10; 20 & Epochs without a better accuracy before stopping \\
+\texttt{min\_epochs} & 0 & Epochs trained before stopping is allowed \\
+\multicolumn{3}{@{}l}{\textit{Running and recording}} \\
+\texttt{rng} & Julia's default & The random draws: shuffling, validation lines, dropout, distortion and new outputs \\
+\texttt{verbose} & \texttt{true} & A line printed for each epoch \\
+\texttt{on\_epoch} & \texttt{nothing} & A function called after each epoch, such as \fn{training\_progress}\texttt{(folder)} \\
+\texttt{label}, \texttt{languages} & \texttt{"fine-tuned"} and \texttt{""} & The label and languages kept in the model's record \\
+\bottomrule
+\end{longtable}
+}
+\noindent \fn{fine\_tune}\texttt{(source)}, in one call (see \emph{Saving a fine-tuned model}, below), takes all of these
+and its own: \texttt{model} (\texttt{:catmus\_medieval}), the model to start from, a published model by its name, a
+model file, or the folder of a PaddlePaddle or PyLaia model; \texttt{validation} and
+\texttt{held\_out} (0.1 each), the shares of the lines drawn for validation and for the test; \texttt{seed} (1), the
+draw; \texttt{sets}, the sets chosen by hand in place of the draw; \texttt{preset} (\texttt{:few\_pages}, or
+\texttt{:kraken} for the model's own defaults); \texttt{resize} (\texttt{:union}); \texttt{output}, the folder of its
+files; and \texttt{top} (10), the lines read better and worse listed in the test. A model of Tesseract has a
+\fn{fine\_tune} of its own (see \emph{Models of other kinds}), with fewer keywords: \texttt{validation},
+\texttt{epochs}, \texttt{lag}, \texttt{min\_epochs}, \texttt{partition}, \texttt{learning\_rate}, \texttt{momentum},
+\texttt{adam\_beta}, \texttt{normalisation} (\texttt{:NFC}), \texttt{resize} (\texttt{:fail} or \texttt{:union}),
+\texttt{exact}, \texttt{rng}, \texttt{verbose} and \texttt{on\_epoch}.
+
 \nmsection{Saving a fine-tuned model}
-\fn{save\_model} saves a reading model in the format its file name ends with, and both Kraken 7.2 and \fn{load\_model}
-read either format.
+\fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
+\fn{load\_model} read, or a PyLaia model as a folder, which PyLaia and \fn{load\_model} read, or as an ONNX file,
+which ONNX Runtime runs and \fn{load\_model} reads.
 \begin{itemize}
 \item \textbf{As \texttt{.safetensors}}, Kraken 7.2's default, it writes the groups of weights (\emph{tensors}) of each
   layer laid out as PyTorch lays them out and named as Kraken names them
@@ -1325,6 +1470,32 @@ read either format.
 \item \textbf{As \texttt{.mlmodel}}, for a model read from a Core ML file, it writes that file, field by field: the
   weights of each layer, the number of outputs, the alphabet, the VGSL code and Kraken's metadata, as they now are. A
   model saved unchanged gives back the very same file, byte for byte.
+\item \textbf{As a folder, for a PyLaia model}, it writes the three files PyLaia publishes a model in, without Python
+  or PyTorch: \texttt{model}, the settings of its network as PyLaia writes them with PyTorch's \texttt{torch.save}, its
+  number of outputs as it now is; \texttt{weights.ckpt}, a checkpoint of PyTorch Lightning in PyTorch's ZIP format,
+  its tensors named and laid out as PyLaia's (\texttt{model.conv.0.conv.weight}, \ldots), the epoch and step of the
+  model's training as they were read, no state of an optimiser, and the two entries of Lightning's callbacks
+  (\texttt{ModelCheckpoint}, \texttt{EarlyStopping}) that PyLaia's training from a checkpoint reads; and
+  \texttt{syms.txt}, each output and its number, \texttt{<ctc>} the blank and \texttt{<space>} the space. The two
+  biases of each direction of an LSTM are written as for safetensors, and the number of batches each batch
+  normalisation has counted as it was read. PyLaia 1.1.2 reads the folder with \texttt{pylaia-htr-decode-ctc}, and
+  trains the model further with \texttt{pylaia-htr-train-ctc}, from a new alphabet (\texttt{-{}-train.pretrain}) or
+  from its own (\texttt{-{}-train.resume}). A file of the folder of another name, such as a language model, is left as
+  it is. Himanis saved unchanged gives back the tensors of Teklia's checkpoint, value for value; Teklia's file also
+  holds the state of its optimiser, which Seshat does not write, so Seshat's is half its size (21 against 43~MB).
+\item \textbf{As \texttt{.onnx}, for a PyLaia model}, it writes the model's network as an ONNX graph (opset 17), which
+  ONNX Runtime and the other runtimes of ONNX run without Python, PyTorch or Seshat. The graph takes \texttt{image}, the
+  lines (lines, 1, height, width), each as the network takes it, its grey values inverted and scaled, $1 - x/255$, and
+  padded to the widest, and \texttt{widths}, the width of each line before the padding; it gives
+  \texttt{log\_probabilities} (steps, lines, labels), read with CTC, label 0 the blank, and \texttt{lengths}, the steps
+  of each line. Before each convolution the graph sets the columns of each line past its width to zero, as the padding
+  of a line read alone has them, so that a line reads the same in any batch, whatever it is padded with. PyLaia, which
+  reads lines in batches, lets the padding into its convolutions, so that a line can read slightly differently with
+  others than alone. Each batch normalisation is a node of its own, which a runtime may fold into its convolution. The
+  file's metadata hold the labels, as \texttt{syms.txt} has them, and what Seshat needs to read the model back: its
+  settings, height and name, and the epoch, step and counts of its batch normalisations. \fn{load\_model} reads the
+  file as the model it was saved from, so that saved again as a folder it gives the same three files. Himanis as ONNX
+  is 21~MB.
 \end{itemize}
 
 The model \fn{fine\_tune} returns carries the metadata Kraken gives a model it has trained: \texttt{metrics}, the
@@ -1342,9 +1513,11 @@ A fine-tuning of many epochs can take hours, and can be followed, or stopped, wh
 function \fn{fine\_tune} calls after each epoch with the report so far and, when the epoch is the best so far, its
 model. \fn{training\_progress}\texttt{(folder)} gives one that writes, after each epoch, \texttt{progress.json}, the
 epochs so far with their loss, error rates, learning rate and time, and, after each best epoch, its model as
-\texttt{best.safetensors}, each written under another name first and then renamed, so that it is never read half
+\texttt{best.safetensors} (a PyLaia model as the folder \texttt{best}), each written under another name first and then renamed, so that it is never read half
 written. A training run in another Julia process can then be followed from its files, and stopping it keeps the model
-of its best epoch so far. Before training, \fn{missing\_characters}\texttt{(model, pages)} lists the characters of the
+of its best epoch so far. \fn{best\_model\_path}\texttt{(folder)} gives that model, whichever of the two it is, for
+\fn{load\_model}, and \fn{save\_best\_model}\texttt{(folder, models, name)} saves it into \texttt{models} under
+\texttt{name}, a PyLaia model as a folder of that name. Before training, \fn{missing\_characters}\texttt{(model, pages)} lists the characters of the
 training texts the model has no output for, which \texttt{resize} decides what to do with.
 
 \textbf{In one call.} \fn{fine\_tune}\texttt{(source)}, given a folder of ALTO or PAGE files, or the example document by
@@ -1352,7 +1525,7 @@ its name, runs the whole fine-tuning in four steps, each printed with its time, 
 the base model read; the transcribed lines of every page cut out and drawn at random, with \texttt{seed}, into a share
 \texttt{validation} (a tenth by default), a share \texttt{held\_out} (a tenth) kept out of the training, and the rest to
 train on (\fn{draw\_lines}), the draw written to \texttt{lines.json}; the training, its progress written as above and its best model saved
-as \texttt{model.safetensors}; and the base and fine-tuned models on the held-out lines, with their error rates and the
+as \texttt{model.safetensors}, or a PyLaia model as the folder \texttt{model}; and the base and fine-tuned models on the held-out lines, with their error rates and the
 lines read better and worse, written to \texttt{test.json}. The lines of all the pages are drawn together, so no page is
 kept out whole. A held-out line comes
 from a page trained on, in the same hand and ink, so the test measures how well the model reads more of these pages,
@@ -1823,6 +1996,35 @@ and 10 (Kraken's), against 3. Seshat's model added more spaces (13, against 5); 
 such as \emph{m} for \emph{i}, \emph{l} for \emph{h} and \emph{g} for \emph{t}, reading 20 lines of folio 230r worse
 than the published model and 10 better. Seshat took 105 minutes, Kraken 38.5.
 
+\nmsub{Fine-tuning PyLaia models}
+Himanis's loss and gradient on the line of the package's tests, with the text ``sicut ait ps quoniam apud te est fons
+vite ideo'', were compared with PyLaia 1.1.2's on PyTorch 1.13.1 (\texttt{LaiaCRNN} without its dropout, PyLaia's
+\texttt{CTCLoss}): the loss 15.4538765 against PyTorch's 15.4538784; the gradient of each of its 38 groups of weights,
+by PyTorch's names, within 0.00015 of the length of the group's gradient in its first convolution blocks, and within a
+few ten-millionths in its LSTMs and output layer. Two steps of RMSprop at PyLaia's settings give PyTorch's weights to
+within $10^{-7}$. On a small network of random weights, with each of PyLaia's three ways of making the columns into
+vectors and with tanh and LeakyReLU, the gradient of each of its 19 groups of weights agrees with central differences
+of the loss along a random direction, all 114 of them.
+
+\textbf{Saving.} Himanis saved by Seshat as it was read holds the 50 tensors of Teklia's checkpoint, value for value,
+the counts of its batch normalisations (326,249) included, with its settings and symbols; read back, it reads the line
+of the tests as before, and saved again it gives the same three files, byte for byte. PyLaia 1.1.2's
+\texttt{pylaia-htr-decode-ctc}, on 20 held-out lines of Nero E VI scaled as Himanis reads them, read the same symbols
+as Seshat on every line, from Himanis saved by Seshat and from a copy fine-tuned by Seshat for two epochs on 8 of the
+lines, with 11 characters added. \texttt{pylaia-htr-train-ctc} trained each a further epoch from Seshat's checkpoint:
+Himanis from a new alphabet of 53 characters (\texttt{-{}-train.pretrain}), and the copy from its own
+(\texttt{-{}-train.resume}), Lightning taking up its training at the epoch and step Seshat wrote, 133 and 326,249.
+
+\textbf{Saving as ONNX.} Himanis and the copy fine-tuned with 11 characters added, saved as ONNX, pass the full check
+of the \texttt{onnx} package (1.23.2). ONNX Runtime 1.32.0 reads 4 of the held-out lines of Nero E VI, 1,197 to 2,106
+columns wide, in as many steps as Seshat, each probability within $1.1 \times 10^{-5}$ of Seshat's, and the same
+symbols; read together, each padded to the widest with black, they give what each gives alone, to the last digit. On
+the line of the tests, its 302 steps give Seshat's likeliest labels, each probability within $9 \times 10^{-6}$. Small
+networks with each of PyLaia's three ways of making the columns into vectors (6 rows pooled to 4 by their average and
+by their maximum, or kept), a convolution of stride 2 along the width and ReLU, tanh and LeakyReLU, read lines 20, 31
+and 45 columns wide together within $10^{-7}$ of Seshat's probabilities. Read back by Seshat, each model holds the same
+tensors and gives the same outputs, and saved as a folder it gives the same three files as the model it came from.
+
 \nmsub{What the check does not cover}
 \begin{itemize}
 \item \textbf{Other processors.} The images and outlines follow the arithmetic of Pillow, NumPy and GEOS as built for
@@ -1834,6 +2036,8 @@ than the published model and 10 better. Seshat took 105 minutes, Kraken 38.5.
   slightly.
 \item \textbf{Other models.} Reading was compared with CATMuS Medieval, PP-OCRv6 [Medium] and CATMuS-Print [Large], and finding the
   lines with BLLA. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
+  PyLaia's training was compared with Himanis on one line, its saving on 20 lines and as ONNX on 4, with no other
+  PyLaia model. ONNX files were run with ONNX Runtime alone, on its processor (CPU), and not with other runtimes.
   The gradient of group normalisation was compared on a small network that Kraken built, not on a
   trained model that has it.
 \item \textbf{Whole trainings.} The gradient and two steps of the optimiser were compared with PyTorch step for step,
@@ -2294,10 +2498,12 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{ouyang2025}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao, X., Shi, J., Wu, F., Chu, P., Liu, M., Li, Z., Xu, C., Zhang, B., Shi, B., Tu, Z. and He, C. (2025). OmniDocBench: benchmarking diverse PDF document parsing with comprehensive annotations. \emph{2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 24838--24848. \nmdoi{10.1109/cvpr52734.2025.02313}}
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
+\nmref{puigcerver2017}{Puigcerver, J. (2017). Are multidimensional recurrent layers really necessary for handwritten text recognition? \emph{2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR)}, 67--72. \nmdoi{10.1109/ICDAR.2017.20}}
 \nmref{sanchez2016}{Sánchez, J. A., Romero, V., Toselli, A. H. and Vidal, E. (2016). ICFHR2016 competition on handwritten text recognition on the READ dataset. \emph{2016 15th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 630--635. \nmdoi{10.1109/ICFHR.2016.0120}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
+\nmref{tarride2024}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C. (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 14808, 387--404. arXiv:2404.18722. \href{https://doi.org/10.48550/arXiv.2404.18722}{\color{pblue}doi:10.48550/arXiv.2404.18722}}
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}
 \nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}
 \nmref{torresaguilar2025}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER. arXiv:2503.22714. \href{https://doi.org/10.48550/arXiv.2503.22714}{\color{pblue}doi:10.48550/arXiv.2503.22714}}

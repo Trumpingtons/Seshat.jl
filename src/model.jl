@@ -179,7 +179,8 @@ Convolutions, max-pooling, reshape, group normalisation, bidirectional LSTMs, dr
 another kind of layer is an error. A model of Tesseract (.traineddata) is loaded as [`load_tesseract`](@ref) loads it,
 a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.yaml`, as NDLOCR-Lite's, as a
 [`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
-[`load_paddleocr`](@ref) loads it, and a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it.
+[`load_paddleocr`](@ref) loads it, a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
+and the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it.
 """
 function load_model(path::AbstractString)
 	# A model of Tesseract, which Tesseract reads and runs
@@ -191,8 +192,12 @@ function load_model(path::AbstractString)
 	# NDLkotenOCR's folder model-ver2, as its archive holds it
 	is_ndlkotenocr_folder(path) && return load_ndlkotenocr(path)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
+	# A PyLaia model's folder, as PyLaia publishes them
+	is_pylaia_folder(path) && return load_pylaia(path)
 	# A folder of PARSeq networks, as NDLOCR-Lite's
 	isdir(path) && return load_parseq_folder(path)
+	# A PyLaia model Seshat wrote as ONNX
+	is_pylaia_onnx(path) && return load_pylaia_onnx(path)
 	# An ONNX file of PARSeq, whose characters are given apart
 	endswith(lowercase(path), ".onnx") &&
 		throw(ArgumentError("$(path) is an ONNX file: load a PARSeq model with load_parseq(path; characters), or NDLOCR-Lite's with load_model(:ndlocr_lite)."))
@@ -316,18 +321,26 @@ along the line, dropouts and the output layer, the lines run together, a step at
 (`lstm_lines`), each step of an LSTM layer one product for all of them, as PyTorch reads a batch.
 """
 function network_outputs(model::LineRecogniser, inputs::AbstractVector)
-	layers = model.layers
+	outputs = lines_together(model.layers, inputs)
+	outputs === nothing ? invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) : outputs
+end
+
+"""
+The probabilities of the network `layers` on each of `inputs` (each a matrix, height by width), read together as
+`network_outputs` of a `LineRecogniser` reads them, or `nothing` when they cannot be: a single line, a network without
+LSTM layers along the line, or one whose layers before them leave more than one row.
+"""
+function lines_together(layers::AbstractVector, inputs::AbstractVector)
 	first_lstm = findfirst(layer -> layer isa BidirectionalLSTM, layers)
 	together = length(inputs) > 1 && first_lstm !== nothing &&
 		all(layer -> (layer isa BidirectionalLSTM && !layer.vertical) || layer isa Dropout || layer isa Linear, layers[first_lstm:end])
-	together || return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)
+	together || return nothing
 	features = Vector{Array{Float32, 4}}(undef, length(inputs))
 	Threads.@threads :dynamic for i in eachindex(inputs)
 		line = inputs[i]
 		features[i] = run_layers(layers[1:first_lstm - 1], reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1))
 	end
-	all(f -> size(f, 2) == 1 && size(f, 4) == 1, features) ||
-		return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)
+	all(f -> size(f, 2) == 1 && size(f, 4) == 1, features) || return nothing
 	# the lines one below the other, each from the first column, zeros after its end
 	lengths = [size(f, 1) for f in features]
 	x = zeros(Float32, maximum(lengths), length(features), size(features[1], 3), 1)

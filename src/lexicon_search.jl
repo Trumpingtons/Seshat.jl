@@ -13,7 +13,9 @@ the node each character leads to; `ends`, whether a word ends at each node), eac
 each label's text as the model writes it (`texts`), its characters in that form (`labels`), the other characters it
 may stand for in the lexicon (`variants`: its compatibility form, as `ſ` for `s` and `ﬁ` for `fi`; `lowered`: those
 in lower case, for a capital at the start of a word), and its kind (`kinds`: space, letter, digit, joiner or other);
-`ratio`; the beam's `width` and the most labels tried at each step (`candidates`); and a description.
+`ratio`; the beam's `width` and the most labels tried at each step (`candidates`); a language model of characters
+(`language`, or `nothing`), each label's characters in its Unicode form (`language_labels`), the weight of its
+logarithms (`language_weight`) and what each character read adds (`insertion_bonus`); and a description.
 """
 struct LexiconSearch
 	children::Vector{Dict{Char, Int32}}
@@ -26,6 +28,10 @@ struct LexiconSearch
 	ratio::Float32
 	width::Int
 	candidates::Int
+	language::Union{Nothing, CharacterLanguageModel}
+	language_labels::Vector{Vector{Char}}
+	language_weight::Float64
+	insertion_bonus::Float64
 	description::String
 end
 
@@ -52,18 +58,28 @@ function label_kind(characters::Vector{Char})
 end
 
 """
-	LexiconSearch(labels, lexicon; form = :NFC, ratio = 2.25, width = 16, candidates = 10)
+	LexiconSearch(labels, lexicon; form = :NFC, ratio = 2.25, width = 16, candidates = 10, language_model = nothing,
+		language_weight = 1.0, insertion_bonus = 0.0)
 
 `lexicon` made ready for the beam search of a model whose output labels are `labels` (the blank, `""`, first): its
 words in the Unicode form `form`, or, for a model that declares none (`nothing`), in NFC or else NFD, whichever its
 labels write (a model may write é as e and a combining acute accent), each cut at the characters that are not letters (an apostrophe, a hyphen), the
 pieces left being words; the words with a digit left out, as numbers are matched apart, and the words with a character
-no label writes left out and counted.
+no label writes left out and counted. With `lexicon` `nothing`, a search without a lexicon, `ratio` 1. With a
+`CharacterLanguageModel` (`language_model`), each character read adds `language_weight` times the logarithm of its
+probability after those before it on the line, and `insertion_bonus`, and the end of the line the logarithm of its
+probability, weighted the same way.
 """
-function LexiconSearch(labels::AbstractVector{<:AbstractString}, lexicon::Lexicon; form::Union{Nothing, Symbol} = :NFC,
-		ratio::Real = 2.25, width::Integer = 16, candidates::Integer = 10)
+function LexiconSearch(labels::AbstractVector{<:AbstractString}, lexicon::Union{Nothing, Lexicon};
+		form::Union{Nothing, Symbol} = :NFC, ratio::Real = 2.25, width::Integer = 16, candidates::Integer = 10,
+		language_model::Union{Nothing, CharacterLanguageModel} = nothing, language_weight::Real = 1.0,
+		insertion_bonus::Real = 0.0)
 	ratio >= 1 || throw(ArgumentError("ratio is at least 1, not $(ratio)."))
 	width >= 1 && candidates >= 1 || throw(ArgumentError("width and candidates are at least 1."))
+	language_weight >= 0 || throw(ArgumentError("language_weight is at least 0, not $(language_weight)."))
+	lexicon === nothing && language_model === nothing && throw(ArgumentError("A search needs a lexicon or a language model."))
+	# Without a lexicon, no word is outside it
+	lexicon === nothing && (ratio = 1)
 	normal(text) = collect(Base.Unicode.normalize(text, something(form, :NFC)))
 	label_characters = [normal(label) for label in labels]
 	kinds = label_kind.(label_characters)
@@ -84,7 +100,7 @@ function LexiconSearch(labels::AbstractVector{<:AbstractString}, lexicon::Lexico
 	ends = falses(1)
 	left_out = 0
 	added = 0
-	for word in lexicon_words(lexicon)
+	for word in (lexicon === nothing ? String[] : lexicon_words(lexicon))
 		characters = normal(word)
 		any(c -> Base.Unicode.category_abbrev(c) == "Nd", characters) && continue
 		pieces = split(String(characters), !word_character; keepempty = false)
@@ -113,11 +129,37 @@ function LexiconSearch(labels::AbstractVector{<:AbstractString}, lexicon::Lexico
 		end
 		added += 1
 	end
-	description = "beam search with the lexicon $(lexicon.name) ($(added) word$(added == 1 ? "" : "s")" *
+	words = lexicon === nothing ? nothing : "the lexicon $(lexicon.name) ($(added) word$(added == 1 ? "" : "s")" *
 		(left_out > 0 ? ", $(left_out) the model's characters cannot write)" : ")")
+	language = language_model === nothing ? nothing :
+		"the language model $(language_model.name) (characters, order $(language_model.order), weight $(language_weight)" *
+		(insertion_bonus == 0 ? ")" : ", insertion bonus $(insertion_bonus))")
+	description = "beam search with " * join(filter(!isnothing, [words, language]), " and ")
+	language_labels = language_model === nothing ? Vector{Char}[] :
+		[collect(replace(Base.Unicode.normalize(String(label), language_model.form), r"\s" => " ")) for label in labels]
 	LexiconSearch(children, ends, String.(labels), label_characters, variants, lowered, kinds, Float32(ratio), width,
-		candidates, description)
+		candidates, language_model, language_labels, Float64(language_weight), Float64(insertion_bonus), description)
 end
+
+"""
+What reading the label `label` after the characters `context` adds to a path's score, and the context after it: for
+each of its characters, the language model's logarithm of its probability, weighted, and the insertion bonus; nothing
+without a language model.
+"""
+function language_step(search::LexiconSearch, context::String, label::Int)
+	model = search.language
+	model === nothing && return 0.0, context
+	score = 0.0
+	for c in search.language_labels[label + 1]
+		score += search.language_weight * character_log_probability(model, context, c) + search.insertion_bonus
+		context = language_context(model, context, c)
+	end
+	score, context
+end
+
+# What the end of the line adds to the score of a path whose characters end with `context`
+language_end(search::LexiconSearch, context::String) = search.language === nothing ? 0.0 :
+	search.language_weight * character_log_probability(search.language, context, LINE_END)
 
 # A character read by the beam search, and those read before it
 struct SearchCharacter
@@ -137,8 +179,8 @@ const IN_SPACE, IN_LEAD, IN_WORD, IN_JOIN, IN_TRAIL, IN_NUMBER, IN_OUT, IN_OUT_T
 
 # A path of the beam: its score, the score of the steps of the word it is in (unscaled; outside the lexicon, of the
 # punctuation after its letters), where it is in that word (and
-# the node of the lexicon's trie in a word of the lexicon), its last label, whether its last step was the blank, and
-# its characters
+# the node of the lexicon's trie in a word of the lexicon), its last label, whether its last step was the blank, its
+# characters, and those the language model reads the next character after (its context)
 struct SearchPath
 	score::Float64
 	word_score::Float64
@@ -148,6 +190,7 @@ struct SearchPath
 	blank::Bool
 	text::UInt64
 	characters::Union{Nothing, SearchCharacter}
+	context::String
 end
 
 # The trie's node after the characters `characters` from `node`, 0 if they leave it
@@ -197,14 +240,17 @@ log_probability(column::AbstractVector{Float32}, k::Integer) = log(max(Float64(c
 
 The characters of the best path through `probabilities` (labels, steps; the blank first) with the lexicon of `search`:
 a path's score is the sum of the logarithms of the probabilities of its steps, those of a word that does not match the
-lexicon counted `search.ratio` times; each character with the steps it spans and its greatest probability, as greedy
-decoding gives them. With a `ratio` of 1, the lexicon counts for nothing and the path is that of greedy decoding.
+lexicon counted `search.ratio` times, and, with a language model of characters, the weighted logarithms of the
+probabilities of its characters and of the end of the line, with the insertion bonus of each character; each character
+with the steps it spans and its greatest probability, as greedy decoding gives them. With a `ratio` of 1 and no
+language model, or a language weight and insertion bonus of 0, the path is that of greedy decoding.
 """
 function lexicon_beam_search(search::LexiconSearch, probabilities::AbstractMatrix{Float32})
 	count, steps = size(probabilities)
 	count == length(search.labels) || throw(ArgumentError("The model's outputs have $(count) labels, the lexicon's search $(length(search.labels))."))
 	ratio = Float64(search.ratio)
-	paths = [SearchPath(0.0, 0.0, Int32(0), IN_SPACE, 0, true, UInt64(0), nothing)]
+	paths = [SearchPath(0.0, 0.0, Int32(0), IN_SPACE, 0, true, UInt64(0), nothing,
+		search.language === nothing ? "" : string(LINE_START))]
 	order = collect(1:count)
 	tried = min(search.candidates + 1, count)
 	for t in 1:steps
@@ -219,22 +265,24 @@ function lexicon_beam_search(search::LexiconSearch, probabilities::AbstractMatri
 			inword = path.phase != IN_SPACE
 			# The blank
 			keep!(next, SearchPath(path.score + weight * blank, path.word_score + (inword ? blank : 0.0), path.node,
-				path.phase, path.last, true, path.text, path.characters))
+				path.phase, path.last, true, path.text, path.characters, path.context))
 			# The last label again, the same character
 			if !path.blank && path.last != 0
 				c = path.characters
 				p = column[path.last + 1]
 				again = log_probability(column, path.last + 1)
 				keep!(next, SearchPath(path.score + weight * again, path.word_score + (inword ? again : 0.0),
-					path.node, path.phase, path.last, false, path.text, SearchCharacter(c.label, c.first, t, max(c.confidence, p), c.prev)))
+					path.node, path.phase, path.last, false, path.text, SearchCharacter(c.label, c.first, t, max(c.confidence, p), c.prev),
+					path.context))
 			end
 			# A new character
 			for label in candidates
 				(label == path.last && !path.blank) && continue
 				character = SearchCharacter(label, t, t, column[label + 1], path.characters)
 				text = path.text * 0x100000001b3 + UInt64(label)
+				language, context = language_step(search, path.context, label)
 				for (node, phase, score, word_score) in search_steps(search, path, label, log_probability(column, label + 1), ratio)
-					keep!(next, SearchPath(score, word_score, node, phase, label, false, text, character))
+					keep!(next, SearchPath(score + language, word_score, node, phase, label, false, text, character, context))
 				end
 			end
 		end
@@ -244,8 +292,10 @@ function lexicon_beam_search(search::LexiconSearch, probabilities::AbstractMatri
 			resize!(paths, search.width)
 		end
 	end
-	# A word left unfinished at the end of the line does not match the lexicon; one cut by a hyphen there does
-	final(path) = unfinished(search, path; broken = false) ? path.score + (ratio - 1) * path.word_score : path.score
+	# A word left unfinished at the end of the line does not match the lexicon; one cut by a hyphen there does; the
+	# language model reads the end of the line
+	final(path) = (unfinished(search, path; broken = false) ? path.score + (ratio - 1) * path.word_score : path.score) +
+		language_end(search, path.context)
 	best = paths[argmax(final.(paths))]
 	characters = Character[]
 	c = best.characters
@@ -347,16 +397,23 @@ function unspaced_pair(search::LexiconSearch, path::SearchPath, characters::Vect
 end
 
 """
-	lexicon_decoding(model, lexicon) -> nothing or LexiconSearch
+	lexicon_decoding(model, lexicon; language_model = nothing, language_weight = 1.0, insertion_bonus = 0.0)
+		-> nothing or LexiconSearch
 
-How a model trained with CTC decodes with `lexicon`: `:model` or `nothing`, greedily, as these models hold no lexicon;
-a `Lexicon`, by the beam search with it, its words in the model's Unicode form.
+How a model trained with CTC decodes with `lexicon` and `language_model`: with neither (`lexicon` `:model` or
+`nothing`, as these models hold no lexicon), greedily; with a `Lexicon`, a `CharacterLanguageModel` or both, by the
+beam search with them, the lexicon's words in the model's Unicode form.
 """
-function lexicon_decoding(model::AbstractRecogniser, lexicon)
-	(lexicon === :model || lexicon === nothing) && return nothing
-	lexicon isa Lexicon || throw(ArgumentError("lexicon is :model, nothing or a Lexicon, not $(repr(lexicon))."))
-	ctc_trained(model) || throw(ArgumentError("$(nameof(typeof(model))) is not trained with CTC: it reads without a lexicon (lexicon = nothing)."))
-	LexiconSearch(labels(model), lexicon; form = default_normalisation(model))
+function lexicon_decoding(model::AbstractRecogniser, lexicon; language_model = nothing, language_weight::Real = 1.0,
+		insertion_bonus::Real = 0.0)
+	lexicon === :model && (lexicon = nothing)
+	lexicon === nothing || lexicon isa Lexicon || throw(ArgumentError("lexicon is :model, nothing or a Lexicon, not $(repr(lexicon))."))
+	language_model === nothing || language_model isa CharacterLanguageModel ||
+		throw(ArgumentError("language_model is nothing or a CharacterLanguageModel, not $(repr(language_model))."))
+	lexicon === nothing && language_model === nothing && return nothing
+	ctc_trained(model) || throw(ArgumentError("$(nameof(typeof(model))) is not trained with CTC: it reads without a lexicon or a language model of characters (lexicon = nothing, language_model = nothing)."))
+	LexiconSearch(labels(model), lexicon; form = default_normalisation(model), language_model, language_weight,
+		insertion_bonus)
 end
 
 """
@@ -369,3 +426,4 @@ with CTC, so that it can be decoded by a beam search with a lexicon: Kraken's mo
 ctc_trained(model::AbstractRecogniser) = false
 ctc_trained(model::LineRecogniser) = true
 ctc_trained(model::PPOCRRecogniser) = true
+ctc_trained(model::PyLaiaRecogniser) = true

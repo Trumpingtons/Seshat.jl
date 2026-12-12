@@ -536,7 +536,7 @@ end
 	fine_tune(name::Symbol; ...)
 
 Fine-tuning in one call, as the Fine-Tune a Recognition Model panel runs it: the recognition model `model` (a published model by its
-name, or a model file) trained further on the transcribed lines of `source`, a folder of ALTO or PAGE files (or one
+name, a model file, or the folder of a PaddlePaddle or PyLaia model) trained further on the transcribed lines of `source`, a folder of ALTO or PAGE files (or one
 such file), or of the example document `name` (`:leipzig_ms758`, downloaded into `folder` the first time with its
 authoritative transcription), then tested against the model it started from.
 
@@ -551,9 +551,10 @@ authoritative transcription), then tested against the model it started from.
   `held_out`, none is held out.
 - Step 3: [`fine_tune`](@ref) on the training and validation lines, its progress written to `output`
   ([`training_progress`](@ref)) as it runs, and the model of the best epoch saved there as `model.safetensors`, which
-  [`load_model`](@ref) and Kraken read. `preset = :few_pages` trains as the panel's Few Pages: 10 epochs in batches of
-  8 lines, the learning rate rising over the first epoch and falling along a cosine; `:kraken` with the base model's own
-  settings, Kraken's (see `fine_tune`). `resize = :union` adds a label for each character the model has none for; the
+  [`load_model`](@ref) and Kraken read, or a PyLaia model as the folder `model`, which `load_model` and PyLaia read.
+  `preset = :few_pages` trains as the panel's Few Pages: 10 epochs in batches of 8 lines, the learning rate rising over
+  the first epoch and falling along a cosine; `:kraken` with the base model's own settings, Kraken's, or PyLaia's for a
+  PyLaia model (see `fine_tune`). `resize = :union` adds a label for each character the model has none for; the
   other keywords (`epochs`, `batch_size`, `learning_rate`, `augment`, `gtc`, `normalisation`, `label`...) are `fine_tune`'s,
   and override the preset's.
 - Step 4: the base and fine-tuned models read the held-out lines, each at its own width: their character and word error
@@ -565,6 +566,7 @@ authoritative transcription), then tested against the model it started from.
 ```julia
 result = fine_tune(:leipzig_ms758)
 result = fine_tune("~/pages/truth"; model = :ppocr_medium, epochs = 20, held_out = 0.2)
+result = fine_tune("~/pages/truth"; model = "~/models/himanis")  # a PyLaia model's folder, saved as the folder model
 tuned, report, test = result
 # pages chosen by hand: 230r validates, 230v and 231r are held out, the others train
 fine_tune(:leipzig_ms758; sets = (validation = ["UBL_Ms758_230r"], held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
@@ -626,7 +628,7 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 			rethrow()
 		end
 		progress(result[2], nothing; state = "finished")
-		file = joinpath(output, "model.safetensors")
+		file = joinpath(output, saved_name(result[1], "model"))
 		save_model(file, result[1])
 		println("Saved to ", file)
 		result

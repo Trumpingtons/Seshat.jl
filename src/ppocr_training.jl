@@ -293,20 +293,27 @@ The gradient of the folded convolution of `layer`, as [`keep_folded!`](@ref) kee
 normalisation: the folded weight is the weight times the scale `s` of each output, and the folded bias the
 normalisation's bias less its mean times `s`. One pass over the weights of each output, its sum in double precision.
 """
-function unfold!(g::ConvNorm, layer::ConvNorm)
-	s, root = norm_scale(layer.norm)
-	G = reshape(g.weight, :, length(s))
-	W = reshape(layer.weight, :, length(s))
-	db = g.norm.bias
+unfold!(g::ConvNorm, layer::ConvNorm) = (unfold!(g.weight, g.norm, layer.weight, layer.norm); g)
+
+"""
+The gradient of a folded convolution, `G` (in the layout of `weight`, the weight of the convolution, before the scale of
+the batch normalisation `norm`) and that of its bias in `gnorm.bias`, carried back in place to the weight of the
+convolution (`G`) and the weight of the batch normalisation (`gnorm.weight`), as [`unfold!`](@ref) of a `ConvNorm`.
+"""
+function unfold!(G4::Array{Float32, 4}, gnorm::BatchNorm, weight::Array{Float32, 4}, norm::BatchNorm)
+	s, root = norm_scale(norm)
+	G = reshape(G4, :, length(s))
+	W = reshape(weight, :, length(s))
+	db = gnorm.bias
 	@inbounds for o in eachindex(s)
 		products = 0.0
 		@simd for i in axes(G, 1)
 			products += Float64(G[i, o]) * Float64(W[i, o])
 			G[i, o] *= s[o]
 		end
-		g.norm.weight[o] += (Float32(products) - layer.norm.mean[o] * db[o]) / root[o]
+		gnorm.weight[o] += (Float32(products) - norm.mean[o] * db[o]) / root[o]
 	end
-	g
+	G4
 end
 
 """The gradient of a folded full convolution (outputs, place by place of the kernel) in the layout of the weight of `layer`."""
@@ -751,7 +758,8 @@ end
 
 The path in `folder` to save the recognition model `model` to under `name`, with [`save_model`](@ref): `name.safetensors`;
 for PaddlePaddle's PP-OCRv6 recognition model ([`load_paddleocr`](@ref)), `name/model.safetensors`, in a folder of
-its own, as PaddlePaddle keeps a model, its two configuration files beside its weights.
+its own, as PaddlePaddle keeps a model, its two configuration files beside its weights; for a PyLaia model, the folder
+`name`, as PyLaia publishes a model.
 
 ```julia
 file = model_save_path(expanduser("~/.pollis/models/atr"), "my-model", tuned)
@@ -821,4 +829,4 @@ default_warmup(model::PPOCRRecogniser) = 1000
 default_schedule(model::PPOCRRecogniser) = :cosine
 default_epochs(model::PPOCRRecogniser) = 100
 default_batch_size(model::PPOCRRecogniser) = 64
-loss_reduction(model::PPOCRRecogniser) = :mean
+loss_reduction(model::PPOCRRecogniser) = :label_mean

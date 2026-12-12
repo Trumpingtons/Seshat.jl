@@ -865,10 +865,8 @@ of its outline, cut to the page; as NDLkotenOCR cuts it (`reading = :ndlkotenocr
 down) on each side, turned a quarter to the left (OpenCV's `ROTATE_90_COUNTERCLOCKWISE`), its bands blue, green, red.
 """
 function line_cut(model::TrOCRRecogniser, image::Array{UInt8, 3}, line::TextLine)
-	xs, ys = first.(line.boundary), last.(line.boundary)
-	x0, x1 = clamp(minimum(xs), 0, size(image, 2)), clamp(maximum(xs), 0, size(image, 2))
-	y0, y1 = clamp(minimum(ys), 0, size(image, 3)), clamp(maximum(ys), 0, size(image, 3))
-	model.reading == :ndlkotenocr || return image[:, x0 + 1:x1, y0 + 1:y1]
+	model.reading == :ndlkotenocr || return outline_box_cut(image, line)
+	x0, x1, y0, y1 = outline_box(image, line)
 	shift = (x1 - x0) ÷ 10
 	bands = size(image, 1) == 3 ? [3, 2, 1] : collect(1:size(image, 1))
 	reverse(permutedims(image[bands, x0 + shift + 1:x1 - shift, y0 + 1:y1], (1, 3, 2)); dims = 3)

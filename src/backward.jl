@@ -80,17 +80,22 @@ gradients of its weights added to `grad` (of the same type), and the gradient wi
 """
 function layer_backward!(grad::Convolution, layer::Convolution, saved, dy::Array{Float32, 4}, first_layer::Bool)
 	x, y, dims = saved
-	if layer.activation === :relu
-		dz = dy .* (y .> 0f0)
-	elseif layer.activation === :tanh
-		dz = dy .* (1f0 .- y .^ 2)
-	else
-		# :linear, and :sigmoid, which activate leaves as it is
-		dz = dy
-	end
+	dz = activation_gradient(layer.activation, y, dy)
 	grad.weight .+= NNlib.∇conv_filter(x, dz, dims)
 	grad.bias .+= vec(sum(dz; dims = (1, 2, 4)))
 	first_layer ? nothing : NNlib.∇conv_data(dz, layer.weight, dims)
+end
+
+"""
+The gradient with respect to the input of the activation `activation`, from its output `y` and `dy`, the gradient with
+respect to that output: of ReLU, tanh and LeakyReLU (whose output is above 0 where its input is); `dy` itself for
+`:linear`, and `:sigmoid`, which `activate` leaves as it is.
+"""
+function activation_gradient(activation::Symbol, y::Array{Float32, 4}, dy::Array{Float32, 4})
+	activation === :relu && return dy .* (y .> 0f0)
+	activation === :tanh && return dy .* (1f0 .- y .^ 2)
+	activation === :leaky_relu && return dy .* ifelse.(y .> 0f0, 1f0, LEAKY_SLOPE)
+	dy
 end
 
 # PyTorch's backward pass of group normalisation (GroupNormBackwardKernelImpl): for each channel, the sums of dy x and dy

@@ -412,13 +412,16 @@ end
 """
 Whether `backend` differentiates every layer of `layers`: group normalisation only by Seshat's own backward pass,
 since its moments are PyTorch's sums, in an order of PyTorch's, which no automatic differentiation is given a rule for;
-and PP-OCRv6 only by Seshat's own too, whose forward pass folds its batch normalisations into its convolutions.
+and PP-OCRv6 and PyLaia's models only by Seshat's own too, whose forward passes fold their batch normalisations into
+their convolutions.
 """
 function check_backend(layers, backend::ADTypes.AbstractADType)
 	backend isa ADTypes.NoAutoDiff || !any(layer -> layer isa GroupNorm, layers) ||
 		throw(ArgumentError("A model with group normalisation is trained with Seshat's own backward pass, backend = NoAutoDiff()."))
 	backend isa ADTypes.NoAutoDiff || !any(layer -> layer isa PPOCRBody, layers) ||
 		throw(ArgumentError("PP-OCRv6 is trained with Seshat's own backward pass, backend = NoAutoDiff()."))
+	backend isa ADTypes.NoAutoDiff || !any(layer -> layer isa PyLaiaConvolution, layers) ||
+		throw(ArgumentError("A PyLaia model is trained with Seshat's own backward pass, backend = NoAutoDiff()."))
 end
 
 """

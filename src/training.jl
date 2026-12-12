@@ -169,17 +169,24 @@ end
 """
 `model` with an output label for each of `characters` (strings) after its last, in their order, as Kraken's `--resize
 union` adds them: a row of the output layer for each, drawn from PyTorch's Xavier uniform distribution with `rng`, and
-a bias of 0.
+a bias of 0 ([`new_labels`](@ref) gives them for a kind of model).
 """
 function add_labels(model::AbstractRecogniser, characters::Vector{String}, rng)
 	isempty(characters) && return model
 	output = network_layers(model)[end]
 	output isa Linear || throw(ArgumentError("The last layer of the model is not an output layer to add labels to."))
-	rows = new_label_rows(model, rng, length(characters), size(output.weight, 2))
+	rows, biases = new_labels(model, output, rng, length(characters))
 	layers = copy(network_layers(model))
-	layers[end] = Linear(vcat(output.weight, rows), vcat(output.bias, zeros(Float32, length(characters))))
+	layers[end] = Linear(vcat(output.weight, rows), vcat(output.bias, biases))
 	with_layers(model, layers, vcat(labels(model), characters))
 end
+
+"""
+The rows and biases of `k` labels added to `output`, the output layer of `model`: rows drawn as Kraken draws them
+([`new_label_rows`](@ref)) and biases of 0.
+"""
+new_labels(model::AbstractRecogniser, output::Linear, rng, k::Int) =
+	new_label_rows(model, rng, k, size(output.weight, 2)), zeros(Float32, k)
 
 """
 The weights of `k` labels added to the output layer of `model`, of `inputs` inputs, as Kraken draws them: Glorot's
@@ -204,6 +211,21 @@ function keep_labels(model::AbstractRecogniser, keep::Vector{Int})
 	with_layers(model, layers, labels(model)[keep])
 end
 
+"""
+`model` with the output labels of the blank and of `characters` (strings), in that order, and an output layer drawn
+anew, as PyLaia's pretraining with a new alphabet draws it: its weights from PyTorch's Xavier uniform distribution, its
+biases uniform between 0 and 1, with `rng`.
+"""
+function reset_labels(model::AbstractRecogniser, characters::Vector{String}, rng)
+	output = network_layers(model)[end]
+	output isa Linear || throw(ArgumentError("The last layer of the model is not an output layer to draw anew."))
+	first(labels(model)) == "" || throw(ArgumentError("The blank is not the first label of the model, which resize = :reset keeps first."))
+	k = length(characters) + 1
+	layers = copy(network_layers(model))
+	layers[end] = Linear(new_label_rows(model, rng, k, size(output.weight, 2)), rand(rng, Float32, k))
+	with_layers(model, layers, vcat("", characters))
+end
+
 """The VGSL specification `vgsl` with an output layer of `labels` labels."""
 output_labels(vgsl::AbstractString, labels::Int) =
 	replace(vgsl, r"O(\{\w+\})?1c\d+" => s -> replace(s, r"\d+$" => string(labels)))
@@ -222,6 +244,10 @@ function weights(layers; like = layers)
 			for d in (layer.forward, layer.backward)
 				push!(out, (d.input, 1), (d.recurrent, 1), (d.bias, 2))
 			end
+		elseif layer isa PyLaiaConvolution
+			# the weights and biases of its batch normalisation, not its running mean and variance
+			push!(out, (layer.weight, 1))
+			reference.norm === nothing ? push!(out, (layer.bias, 1)) : push!(out, (layer.norm.weight, 1), (layer.norm.bias, 1))
 		elseif layer isa PPOCRBody
 			for (p, q) in zip(ppocr_parameters(layer), ppocr_parameters(reference))
 				q.trainable && push!(out, (p.array, 1))
@@ -248,6 +274,9 @@ function weight_groups(layers)
 			for _ in 1:2
 				push!(out, :decay, :decay, :no_decay)
 			end
+		elseif layer isa PyLaiaConvolution
+			push!(out, :decay)
+			layer.norm === nothing ? push!(out, :no_decay) : push!(out, :no_decay, :no_decay)
 		elseif layer isa PPOCRBody
 			for p in ppocr_parameters(layer)
 				p.trainable && push!(out, p.group)
@@ -438,7 +467,11 @@ default_optimiser(model::AbstractRecogniser) = kraken_adamw()
 default_warmup(model::AbstractRecogniser) = 0
 default_schedule(model::AbstractRecogniser) = :constant
 default_epochs(model::AbstractRecogniser) = nothing
+default_lag(model::AbstractRecogniser) = 10
 loss_reduction(model::AbstractRecogniser) = :sum
+
+"""The norm the gradient of a step is clipped to by default (PyTorch's `clip_grad_norm_`), Kraken's 1, or `nothing`, not clipped."""
+gradient_limit(model::AbstractRecogniser) = 1.0
 
 """A line `x` as `model`'s network takes it, distorted at random as Kraken's training distorts it (`augment`)."""
 augment_input(model::AbstractRecogniser, rng, x) = Augmentation.augment(rng, x)
@@ -488,8 +521,8 @@ trains it otherwise:
   all the training lines; with `schedule = :constant` it is the learning rate at every step, with no warmup, as in
   Kraken. `cosine_epochs` is not used.
 - `epochs = 100` and `batch_size = 64`.
-- The CTC loss of a batch is the mean, over its lines, of each line's loss divided by its number of labels (PyTorch's
-  `mean`, where a Kraken model's loss is the sum).
+- `loss = :label_mean`: the CTC loss of a batch is the mean, over its lines, of each line's loss divided by its number
+  of labels (PyTorch's `mean`, where a Kraken model's loss is the sum).
 - A line wider than 2,560 columns, or whose labels, with a blank between each two the same, are more than its columns
   ÷ 8, is left out of the training and the validation; Kraken puts another line of the training data in its place.
 - Each line runs through the network at its own width, where Kraken pads the lines of a batch to the widest and masks
@@ -502,6 +535,21 @@ trains it otherwise:
   one), is added to the CTC loss, its weights trained with the rest by the same optimiser (Muon for its weight matrices
   but the last), and the model returned is without it. While the backbone is frozen, the decoder is trained, and does not
   change the backbone. The report gives the mean of its loss over the batches of each epoch.
+
+Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
+
+- `optimiser = Optimisers.RMSProp(5e-4, 0.99, 1e-8)`, PyTorch's RMSprop at PyLaia's learning rate, and `batch_size = 8`.
+- `loss = :line_mean`: the CTC loss of a batch is the mean of its lines' losses; `clip = nothing`: the gradient is not
+  clipped.
+- `lag = 20`: training stops when the accuracy has not improved for 20 epochs.
+- Each line is cut and scaled as the model reads it, and padded with zeros (white) to the widest of its batch, as
+  PyLaia pads it.
+- Dropout is PyLaia's: before each convolution, before each layer of the LSTM and before the output layer, at the
+  model's rates.
+- The batch normalisations keep their running means and variances, their weights and biases trained, where PyLaia's
+  training updates them from each batch.
+- With `resize = :union` or `:new`, a label added starts from the mean of the rows and biases of the model's
+  characters, plus a row drawn as Kraken draws one, so that it starts as unlikely as they do; PyLaia itself adds none.
 
 - `batch_size = :auto`: the lines of each step of training, padded to the widest, run on Julia's threads; `:auto` is the
   number of the computer's cores (`Sys.CPU_THREADS`), so that a batch keeps every core busy when Julia runs a thread on
@@ -539,7 +587,13 @@ trains it otherwise:
   ParameterSchedulers.jl, which composes a warmup of its own; with it, `learning_rate` and `warmup` are not given.
 - `freeze_backbone = 0`: the number of steps over which only the output layer is trained (ketos's `--freeze-backbone`):
   the other layers, the backbone, keep their weights and take no step, and their optimiser state starts when they do.
-- `epochs = nothing`: training stops when the accuracy has not improved for `lag = 10` epochs, after at least
+- `loss = :sum`: the CTC loss of a batch, whose gradient each step takes, is the sum of its lines' losses, as Kraken's;
+  `:line_mean`, their mean, as PyLaia's; `:label_mean`, the mean of each line's loss divided by its number of labels,
+  as PyTorch's reduction `mean`. A mean takes steps of the same size whatever the size of the batch; the sum's grow
+  with it. The losses of the report are each line's whatever the choice.
+- `clip = 1.0`: the norm, over all the weights trained, that the gradient of each step is scaled down to when it is
+  larger, as Kraken's (PyTorch's `clip_grad_norm_`); `nothing` leaves it as it is.
+- `epochs = nothing`: training stops when the accuracy has not improved for `lag = 10` epochs (20 for a PyLaia model), after at least
   `min_epochs = 0`; a number of epochs trains for that many.
 - `normalisation`, or `normalization`: the Unicode normalisation of the texts (`:NFD`, `:NFC`, `:NFKD`, `:NFKC` or `nothing`); by default the
   model's own, from its training, as CATMuS Medieval's NFD.
@@ -552,7 +606,10 @@ trains it otherwise:
   (ketos's `--resize union`); `:new` keeps only the labels of the characters of the training texts, removing the
   model's others and their rows of the output layer, and adds a label for each character it has none for, in the order
   the characters first appear in the training lines (ketos's `--resize new`, which narrows the alphabet only when a
-  training text has a character the model has no label for; `:new` always does).
+  training text has a character the model has no label for; `:new` always does); `:reset` gives the model the labels
+  of the characters of the training texts and draws its output layer anew, every label's row too, as PyLaia's
+  pretraining with a new alphabet (`--train.pretrain`), its weights from PyTorch's Xavier uniform distribution and its
+  biases uniform between 0 and 1.
 - `augment = false`: each training line distorted at random before each step (ketos's `--augment`), as Kraken 7.2's
   augmentation distorts it: half the lines are left as they are; the others get up to 3 of 13 distortions, each drawn
   with its probability: a warp (an affine map, a perspective, a rotation of up to 2 degrees or an elastic warp), the ink
@@ -582,7 +639,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		batch_size::Union{Int, Symbol} = default_batch_size(model), optimiser::Optimisers.AbstractRule = default_optimiser(model),
 		learning_rate::Union{Nothing, Real} = nothing, warmup::Int = default_warmup(model), schedule = default_schedule(model), cosine_epochs::Int = 10,
 		cosine_minimum::Real = 1e-6, gamma::Real = 0.1, step_size::Int = 10, plateau_factor::Real = 0.1,
-		plateau_patience::Int = 5, freeze_backbone::Int = 0, epochs::Union{Nothing, Int} = default_epochs(model), lag::Int = 10, min_epochs::Int = 0, partition::Real = 0.9,
+		plateau_patience::Int = 5, freeze_backbone::Int = 0, epochs::Union{Nothing, Int} = default_epochs(model), lag::Int = default_lag(model), min_epochs::Int = 0, partition::Real = 0.9,
+		loss::Symbol = loss_reduction(model), clip::Union{Nothing, Real} = gradient_limit(model),
 		normalisation = default_normalisation(model), normalization = normalisation, reorder::Bool = true,
 		base_direction::Union{Nothing, Symbol} = nothing, resize::Symbol = :fail, augment::Bool = false,
 		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, gtc::Bool = false,
@@ -590,7 +648,10 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
 	batch_size isa Int && batch_size >= 1 ||
 		throw(ArgumentError("batch_size is a number of lines (1 or more) or :auto, not $(repr(batch_size))."))
-	resize in (:fail, :union, :new) || throw(ArgumentError("resize is :fail, :union or :new, not $(repr(resize))."))
+	loss in (:sum, :line_mean, :label_mean) ||
+		throw(ArgumentError("loss is :sum, :line_mean or :label_mean, not $(repr(loss))."))
+	clip === nothing || clip > 0 || throw(ArgumentError("clip is a norm greater than 0, or nothing, not $(repr(clip))."))
+	resize in (:fail, :union, :new, :reset) || throw(ArgumentError("resize is :fail, :union, :new or :reset, not $(repr(resize))."))
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	# a schedule of the caller's: a function of the step, numbered from 1, giving its learning rate
 	scheduled = !(schedule isa Symbol)
@@ -637,7 +698,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	missing_characters = sort(unique(string(c) for text in failing for c in text if !(string(c) in codes)))
 	removed_characters = String[]
 	resize === :fail && !isempty(failing) && throw(ArgumentError("The training texts have characters the model has no " *
-		"label for: " * join(missing_characters, " ") * ". Use resize = :union or :new to add them."))
+		"label for: " * join(missing_characters, " ") * ". Use resize = :union, :new or :reset to add them."))
 	tuned = deepcopy(model)
 	if resize === :new
 		# Kraken's merge of the model's codec with that of the training texts: the model's labels of their characters
@@ -648,10 +709,18 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		removed_characters = [code for code in labels(model) if !isempty(code) && !(code in characters)]
 		missing_characters = [c for c in alphabet if !(c in codes)]
 		tuned = keep_labels(tuned, keep)
+	elseif resize === :reset
+		# PyLaia's pretraining with a new alphabet: the characters of the training texts, in their order of first
+		# appearance, and an output layer drawn anew
+		alphabet = unique(string(c) for line in train for c in line.text)
+		characters = Set(alphabet)
+		removed_characters = [code for code in labels(model) if !isempty(code) && !(code in characters)]
+		missing_characters = [c for c in alphabet if !(c in codes)]
+		tuned = reset_labels(tuned, alphabet, rng)
 	elseif !isempty(failing)
 		missing_characters = sort([c for c in Set(string(c) for line in train for c in line.text) if !(c in codes)])
 	end
-	tuned = add_labels(tuned, missing_characters, rng)
+	resize === :reset || (tuned = add_labels(tuned, missing_characters, rng))
 	# the steps of KrakenMuon's cosine, Lightning's estimate: the epochs times the batches of an epoch, of all the lines,
 	# since Kraken puts another line in place of one it leaves out
 	total_steps = muon && epochs !== nothing ? epochs * cld(length(train), batch_size) : 0
@@ -663,7 +732,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	train, targets, valid = train[fits], targets[fits], valid[valid_fits]
 	isempty(train) && throw(ArgumentError("No lines to train on."))
 	isempty(valid) && throw(ArgumentError("No lines to validate on."))
-	reduction = loss_reduction(tuned)
+	limit = clip === nothing ? nothing : Float64(clip)
 	layers = Tuple(network_layers(tuned))
 	# guided training: the body with a decoder, its weights after the body's
 	gtc && (layers = with_decoder(layers, length(labels(tuned)), rng))
@@ -698,15 +767,16 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			augment && (lines = [augment_input(tuned, rng, x) for x in lines])
 			seeds = [rand(rng, UInt64) for _ in batch]
 			frozen = steps < freeze_backbone
-			# PyTorch's reduction `mean`: each line's loss over the length of its text, averaged over the batch
-			scales = reduction === :mean ? [1.0f0 / Float32(length(batch) * max(1, length(targets[i]))) for i in batch] :
-				ones(Float32, length(batch))
+			# PyTorch's reduction `mean`: each line's loss over the length of its text, averaged over the batch; PyLaia's
+			# mean of the lines' losses; Kraken's sum
+			scales = loss === :label_mean ? [1.0f0 / Float32(length(batch) * max(1, length(targets[i]))) for i in batch] :
+				loss === :line_mean ? fill(1.0f0 / Float32(length(batch)), length(batch)) : ones(Float32, length(batch))
 			# Kraken's loss of guided training: the mean over the characters of the batch, each line's end counted
 			characters = gtc ? sum(length(targets[i]) + 1 for i in batch) : 0
 			guide_scales = fill(gtc ? 1.0f0 / Float32(characters) : 0.0f0, length(batch))
-			loss, gradient = batch_gradient(layers, padded_lines(lines), [input_width(x) for x in lines], targets[batch], seeds;
+			batch_loss, gradient = batch_gradient(layers, padded_lines(lines), [input_width(x) for x in lines], targets[batch], seeds;
 				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales)
-			total += loss
+			total += batch_loss
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1
 			gradients = [g for (g, _) in weights(gradient; like = layers)]
@@ -714,7 +784,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			scheduled && (rate = Float64(schedule(steps + 1)))
 			muon && (rate = base * muon_factor(schedule, warmup, total_steps, Float64(cosine_minimum) / base, steps))
 			used = rate
-			clip!(gradients[active], parameters[active], 1.0)
+			limit === nothing || clip!(gradients[active], parameters[active], limit)
 			step!(state, parameters, gradients; rule = step_rule(optimiser, base, rate, momentum), active)
 			# Kraken's warmup sets the learning rate of the next step after each step
 			!muon && warmup > 0 && steps < warmup && (rate = min(1.0, (steps + 1) / warmup) * base)
@@ -788,12 +858,16 @@ so far (each epoch with its mean loss, character and word error rates on the val
 seconds; the best epoch; the lines trained and validated on, and those left out; the characters added and removed; for
 a layout model, each epoch's mean IU, pixel accuracy, frequency-weighted IU and baseline precision, recall and F1, the
 pages trained and validated on, and its classes, with those added and removed),
-with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors`. Stopping the
+with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors` (a PyLaia
+model as the folder `best`, [`saved_name`](@ref)). Stopping the
 training keeps the model of the best epoch so far. Each file is written under another name, then put in place, so
 that it is never read half written. Once `fine_tune` returns, `progress(report, nothing; state = "finished")` marks the
 training finished; `state = "failed"` with a `message` says why it stopped.
 """
 training_progress(folder::AbstractString) = (mkpath(folder); TrainingProgress(abspath(folder), nothing))
+
+"""The name `model` is saved under in a folder, from `stem`: a safetensors file, or a folder for a PyLaia model."""
+saved_name(model, stem::AbstractString) = stem * ".safetensors"
 
 """The progress of a training kept in a folder ([`training_progress`](@ref)): the report of its last epoch."""
 mutable struct TrainingProgress
@@ -804,9 +878,9 @@ end
 function (progress::TrainingProgress)(report, best; state::AbstractString = "training", message::AbstractString = "")
 	report === nothing || (progress.report = report)
 	if best !== nothing
-		part = joinpath(progress.folder, ".best.safetensors")
+		part = joinpath(progress.folder, "." * saved_name(best, "best"))
 		save_model(part, best)
-		mv(part, joinpath(progress.folder, "best.safetensors"); force = true)
+		mv(part, joinpath(progress.folder, saved_name(best, "best")); force = true)
 	end
 	summary = Dict{String, Any}("state" => state, "message" => message)
 	r = progress.report

@@ -1,7 +1,8 @@
 # PyTorch's files of weights, as `torch.save` writes them (`pytorch_model.bin`, `.pth`): a ZIP archive of the pickle
 # `data.pkl`, which holds the dictionary of tensors, and one file of values for each storage (`data/0`, `data/1`, ...),
 # stored without compression. Read without Python or PyTorch: the archive's central directory, then the pickle, run
-# by a machine of the opcodes `torch.save` writes (protocol 2 and later), whose tensors come from their storages.
+# by a machine of the opcodes `torch.save` writes (protocol 2 and later), whose tensors come from their storages. And
+# written as `torch.save` writes them: the pickle of the object, of protocol 2, its tensors as storages of their own.
 
 """A function or class a pickle names (`GLOBAL`), by its module and name, as `collections` `OrderedDict`."""
 struct PickleGlobal
@@ -19,6 +20,21 @@ end
 struct PickleObject
 	callable::Any
 	arguments::Any
+end
+
+"""A tensor of 64-bit integers of a pickle of PyTorch (a `LongStorage`): its shape and its values in PyTorch's order."""
+struct LongTensor
+	shape::Vector{Int}
+	values::Vector{Int64}
+end
+
+"""
+A dictionary of a pickle with its entries in order: Python's `dict`, or with `ordered`, `collections.OrderedDict`, as a
+`state_dict` is, written in that order.
+"""
+struct PickleDict
+	entries::Vector{Pair{Any, Any}}
+	ordered::Bool
 end
 
 """
@@ -80,9 +96,11 @@ end
 """
 The object of the pickle `bytes` (opcodes of protocols 2 to 5), each persistent identifier given to `persistent`, each
 call (`REDUCE`, `NEWOBJ`) to `call` with the callable and its arguments: lists, tuples and dictionaries as Julia's,
-texts as `String`, `GLOBAL` as [`PickleGlobal`](@ref), `None` as `nothing`.
+texts as `String`, `GLOBAL` as [`PickleGlobal`](@ref), `None` as `nothing`. With `stop`, the place in `bytes` just after
+the pickle's end, where the next starts, is put in it.
 """
-function read_pickle(bytes::AbstractVector{UInt8}, persistent, call, source::AbstractString)
+function read_pickle(bytes::AbstractVector{UInt8}, persistent, call, source::AbstractString;
+		stop::Union{Nothing, Base.RefValue{Int}} = nothing)
 	stack = Any[]
 	marks = Int[]
 	memo = Dict{Int, Any}()
@@ -99,6 +117,7 @@ function read_pickle(bytes::AbstractVector{UInt8}, persistent, call, source::Abs
 		elseif op == 0x95                 # FRAME
 			i += 8
 		elseif op == UInt8('.')           # STOP
+			stop === nothing || (stop[] = i)
 			return pop!(stack)
 		elseif op == UInt8('}')           # EMPTY_DICT
 			push!(stack, Dict{Any, Any}())
@@ -184,7 +203,7 @@ function read_pickle(bytes::AbstractVector{UInt8}, persistent, call, source::Abs
 				v = (v << 8) | bytes[i + k - 1]
 			end
 			i += n
-			push!(stack, Int(v))
+			push!(stack, typemin(Int) <= v <= typemax(Int) ? Int(v) : v)
 		elseif op == UInt8('G')           # BINFLOAT, big-endian
 			push!(stack, ntoh(reinterpret(Float64, bytes[i:i + 7])[1]))
 			i += 8
@@ -215,31 +234,26 @@ function read_pickle(bytes::AbstractVector{UInt8}, persistent, call, source::Abs
 end
 
 """
-    read_pytorch(path) -> Dict{String, Tensor}
-
-The tensors of 32-bit floats of the PyTorch file `path`, as `torch.save` writes a dictionary of them (a model's
-`state_dict`, as `pytorch_model.bin`), by name, each with its shape and its values in PyTorch's order, as
-`read_safetensors` gives them; tensors of other types, as a model's buffers of positions, are left out. Read without
-Python or PyTorch.
+How a pickle of PyTorch's rebuilds its tensors: `_rebuild_tensor_v2` with the values of its storage, whose bytes
+`storage_bytes` gives by its key, a tensor of 32-bit floats as a `Tensor` in PyTorch's order and one of another type as
+a `PickleObject` of its kind, but one of 64-bit integers, as a `LongTensor`, its storage contiguous; a parameter as its
+tensor; an `OrderedDict` as a dictionary; any other call kept as it is.
 """
-function read_pytorch(path::AbstractString)
-	bytes = read(path)
-	entries = stored_zip_entries(bytes, path)
-	pickle = findfirst(k -> endswith(k, "/data.pkl") || k == "data.pkl", collect(keys(entries)))
-	pickle === nothing && error("$(path) is not a PyTorch file: it has no data.pkl stored in it.")
-	name = collect(keys(entries))[pickle]
-	prefix = name[1:end - length("data.pkl")]
-	persistent(id) = id isa Tuple && length(id) >= 3 && id[1] == "storage" ?
-		PickleStorage(string(id[3]), id[2] isa PickleGlobal ? id[2].name : string(id[2])) : id
+function tensor_call(storage_bytes, path::AbstractString)
 	function call(callable, arguments)
 		if callable isa PickleGlobal && callable.mod == "torch._utils" && callable.name == "_rebuild_tensor_v2"
 			storage, offset, shape, stride = arguments[1], Int(arguments[2]), Int.(collect(arguments[3])), Int.(collect(arguments[4]))
-			storage.kind == "FloatStorage" || return PickleObject(callable, storage.kind)
-			range = get(entries, prefix * "data/" * storage.key, nothing)
-			range === nothing && error("$(path) has no stored file of its storage $(storage.key).")
-			values = ltoh.(reinterpret(Float32, view(bytes, range)))
 			n = prod(shape; init = 1)
 			contiguous = [prod(shape[d + 1:end]; init = 1) for d in eachindex(shape)]
+			if storage.kind == "LongStorage" && all(d -> shape[d] == 1 || stride[d] == contiguous[d], eachindex(shape))
+				bytes = storage_bytes(storage.key)
+				bytes === nothing && error("$(path) has no stored values of its storage $(storage.key).")
+				return LongTensor(shape, ltoh.(reinterpret(Int64, bytes))[offset + 1:offset + n])
+			end
+			storage.kind == "FloatStorage" || return PickleObject(callable, storage.kind)
+			bytes = storage_bytes(storage.key)
+			bytes === nothing && error("$(path) has no stored values of its storage $(storage.key).")
+			values = ltoh.(reinterpret(Float32, bytes))
 			all(d -> shape[d] == 1 || stride[d] == contiguous[d], eachindex(shape)) && return Tensor(shape, values[offset + 1:offset + n])
 			# PyTorch's order, rows first: the values as their strides place them
 			out = Vector{Float32}(undef, n)
@@ -260,7 +274,242 @@ function read_pytorch(path::AbstractString)
 		end
 		PickleObject(callable, arguments)
 	end
-	object = read_pickle(view(bytes, entries[name]), persistent, call, path)
+end
+
+# A persistent identifier of a storage, ("storage", its kind, its key, ...), as the storage it names
+persistent_storage(id) = id isa Tuple && length(id) >= 3 && id[1] == "storage" ?
+	PickleStorage(string(id[3]), id[2] isa PickleGlobal ? id[2].name : string(id[2])) : id
+
+# The number of bytes of a value of each kind of storage of PyTorch's legacy format
+const STORAGE_SIZES = Dict("FloatStorage" => 4, "DoubleStorage" => 8, "HalfStorage" => 2, "BFloat16Storage" => 2,
+	"LongStorage" => 8, "IntStorage" => 4, "ShortStorage" => 2, "CharStorage" => 1, "ByteStorage" => 1, "BoolStorage" => 1)
+
+"""
+	read_pytorch_object(path) -> Any
+
+The object `torch.save` wrote to `path`, in either of its formats: a ZIP archive (PyTorch 1.6 and later), or the
+legacy format of earlier versions, as PyTorch Lightning's checkpoints of PyLaia are written: its magic number, the
+version of its protocol and the sizes of the system that wrote it, each a pickle, then the pickle of the object, the
+pickle of the keys of its storages, and the values of each storage, its number of values first (8 bytes), in that
+order. Read without Python or PyTorch, no code of the file run: its tensors of 32-bit floats as `Tensor`, the objects
+of other classes as `PickleObject`.
+"""
+function read_pytorch_object(path::AbstractString)
+	bytes = read(path)
+	length(bytes) >= 2 && bytes[1] == 0x50 && bytes[2] == 0x4b && return zip_pytorch_object(bytes, path)
+	legacy_pytorch_object(bytes, path)
+end
+
+function zip_pytorch_object(bytes::Vector{UInt8}, path::AbstractString)
+	entries = stored_zip_entries(bytes, path)
+	pickle = findfirst(k -> endswith(k, "/data.pkl") || k == "data.pkl", collect(keys(entries)))
+	pickle === nothing && error("$(path) is not a PyTorch file: it has no data.pkl stored in it.")
+	name = collect(keys(entries))[pickle]
+	prefix = name[1:end - length("data.pkl")]
+	storage_bytes(key) = (range = get(entries, prefix * "data/" * key, nothing); range === nothing ? nothing : view(bytes, range))
+	read_pickle(view(bytes, entries[name]), persistent_storage, tensor_call(storage_bytes, path), path)
+end
+
+# The magic number with which PyTorch's legacy format starts
+const LEGACY_MAGIC = 0x1950a86a20f9469cfc6c
+
+function legacy_pytorch_object(bytes::Vector{UInt8}, path::AbstractString)
+	# the pickle that starts at `start`, and the place just after it
+	# a call kept as it is, an OrderedDict made a dictionary, which the pickle then fills
+	kept(callable, arguments) = callable isa PickleGlobal && callable.mod == "collections" && callable.name == "OrderedDict" ?
+		Dict{Any, Any}() : PickleObject(callable, arguments)
+	function pickle_at(start, persistent = identity, call = kept)
+		stop = Ref(0)
+		object = read_pickle(view(bytes, start:length(bytes)), persistent, call, path; stop)
+		object, start + stop[] - 1
+	end
+	magic, next = try
+		pickle_at(1)
+	catch
+		error("$(path) is not a PyTorch file: it is neither a ZIP archive nor in PyTorch's legacy format.")
+	end
+	magic == LEGACY_MAGIC || error("$(path) is not a PyTorch file: it does not start with the magic number of PyTorch's legacy format.")
+	protocol, next = pickle_at(next)
+	protocol == 1001 || error("$(path) is of version $(protocol) of PyTorch's legacy format, which Seshat does not read.")
+	system, next = pickle_at(next)
+	system isa AbstractDict && get(system, "little_endian", true) === true ||
+		error("$(path) was written on a big-endian system, which Seshat does not read.")
+	# the object read once for the kinds of its storages, then again with their values
+	kinds = Dict{String, String}()
+	record(id) = (storage = persistent_storage(id); storage isa PickleStorage && (kinds[storage.key] = storage.kind); storage)
+	object_start = next
+	_, next = pickle_at(object_start, record)
+	object_bytes = object_start:next - 1
+	storage_keys, i = pickle_at(next)
+	ranges = Dict{String, UnitRange{Int}}()
+	for key in string.(storage_keys)
+		count = Int(ltoh(reinterpret(Int64, view(bytes, i:i + 7))[1]))
+		size = get(STORAGE_SIZES, get(kinds, key, ""), 0)
+		size == 0 && error("$(path) has a storage ($(key)) of a kind Seshat does not read.")
+		ranges[key] = i + 8:i + 7 + count * size
+		i += 8 + count * size
+	end
+	storage_bytes(key) = (range = get(ranges, key, nothing); range === nothing ? nothing : view(bytes, range))
+	read_pickle(view(bytes, object_bytes), persistent_storage, tensor_call(storage_bytes, path), path)
+end
+
+"""
+    read_pytorch(path) -> Dict{String, Tensor}
+
+The tensors of 32-bit floats of the PyTorch file `path`, as `torch.save` writes a dictionary of them (a model's
+`state_dict`, as `pytorch_model.bin`), by name, each with its shape and its values in PyTorch's order, as
+`read_safetensors` gives them; tensors of other types, as a model's buffers of positions, are left out. Read without
+Python or PyTorch, in either of `torch.save`'s formats ([`read_pytorch_object`](@ref)).
+"""
+function read_pytorch(path::AbstractString)
+	object = read_pytorch_object(path)
 	object isa AbstractDict || error("$(path) does not hold a dictionary of tensors.")
 	Dict{String, Tensor}(String(k) => v for (k, v) in object if v isa Tensor)
+end
+
+"""
+The pickle of `object`, of protocol 2, as `torch.save` writes it: `nothing`, booleans, integers, floats, texts, tuples,
+vectors (lists), dictionaries ([`PickleDict`](@ref), or any `AbstractDict` as a `dict`), classes and functions
+([`PickleGlobal`](@ref)), calls ([`PickleObject`](@ref)), and tensors (`Tensor`, of 32-bit floats, and
+[`LongTensor`](@ref)), each a call of `torch._utils._rebuild_tensor_v2` on a storage of its own, whose key and bytes are
+pushed to `storages`.
+"""
+function pickle_bytes(object, storages::Vector{Pair{String, Vector{UInt8}}})
+	io = IOBuffer()
+	write(io, 0x80, 0x02)
+	pickle_value!(io, object, storages)
+	write(io, UInt8('.'))
+	take!(io)
+end
+
+pickle_text!(io::IO, text::AbstractString) =
+	(bytes = codeunits(String(text)); write(io, UInt8('X'), htol(UInt32(length(bytes))), bytes))
+pickle_global!(io::IO, mod::AbstractString, name::AbstractString) = write(io, UInt8('c'), mod, '\n', name, '\n')
+pickle_items!(io::IO, items, storages) = foreach(x -> pickle_value!(io, x, storages), items)
+
+function pickle_value!(io::IO, x, storages)
+	if x === nothing
+		write(io, UInt8('N'))
+	elseif x isa Bool
+		write(io, x ? 0x88 : 0x89)
+	elseif x isa Integer
+		if typemin(Int32) <= x <= typemax(Int32)
+			write(io, UInt8('J'), htol(Int32(x)))
+		else
+			# LONG1: 8 bytes, two's complement
+			write(io, 0x8a, 0x08, htol(Int64(x)))
+		end
+	elseif x isa AbstractFloat
+		write(io, UInt8('G'), hton(Float64(x)))
+	elseif x isa AbstractString
+		pickle_text!(io, x)
+	elseif x isa Tuple
+		if isempty(x)
+			write(io, UInt8(')'))
+		else
+			write(io, UInt8('('))
+			pickle_items!(io, x, storages)
+			write(io, UInt8('t'))
+		end
+	elseif x isa Union{Tensor, LongTensor}
+		key = string(length(storages))
+		push!(storages, key => collect(reinterpret(UInt8, htol.(x.values))))
+		pickle_global!(io, "torch._utils", "_rebuild_tensor_v2")
+		write(io, UInt8('('))
+		# the persistent identifier of the storage: ("storage", its class, its key, its device, its number of values)
+		write(io, UInt8('('))
+		pickle_text!(io, "storage")
+		pickle_global!(io, "torch", x isa LongTensor ? "LongStorage" : "FloatStorage")
+		pickle_items!(io, (key, "cpu", length(x.values)), storages)
+		write(io, UInt8('t'), UInt8('Q'))
+		strides = Tuple(prod(x.shape[d + 1:end]; init = 1) for d in eachindex(x.shape))
+		pickle_items!(io, (0, Tuple(x.shape), strides, false, PickleDict(Pair{Any, Any}[], true)), storages)
+		write(io, UInt8('t'), UInt8('R'))
+	elseif x isa AbstractVector
+		write(io, UInt8(']'))
+		isempty(x) && return
+		write(io, UInt8('('))
+		pickle_items!(io, x, storages)
+		write(io, UInt8('e'))
+	elseif x isa Union{PickleDict, AbstractDict}
+		entries = x isa PickleDict ? x.entries : collect(x)
+		if x isa PickleDict && x.ordered
+			pickle_global!(io, "collections", "OrderedDict")
+			write(io, UInt8(')'), UInt8('R'))
+		else
+			write(io, UInt8('}'))
+		end
+		isempty(entries) && return
+		write(io, UInt8('('))
+		for (k, v) in entries
+			pickle_value!(io, k, storages)
+			pickle_value!(io, v, storages)
+		end
+		write(io, UInt8('u'))
+	elseif x isa PickleGlobal
+		pickle_global!(io, x.mod, x.name)
+	elseif x isa PickleObject
+		pickle_value!(io, x.callable, storages)
+		pickle_value!(io, x.arguments isa Tuple ? x.arguments : (x.arguments,), storages)
+		write(io, UInt8('R'))
+	else
+		throw(ArgumentError("Seshat does not write a $(typeof(x)) in a pickle."))
+	end
+end
+
+# The CRC-32 of ZIP (the reflected polynomial 0xedb88320), by a table of the 256 bytes
+const CRC32_TABLE = map(0:255) do n
+	c = UInt32(n)
+	for _ in 1:8
+		c = isodd(c) ? 0xedb88320 ⊻ (c >> 1) : c >> 1
+	end
+	c
+end
+
+function zip_crc32(bytes::AbstractVector{UInt8})
+	c = 0xffffffff
+	@inbounds for b in bytes
+		c = CRC32_TABLE[(c ⊻ b) & 0xff + 1] ⊻ (c >> 8)
+	end
+	c ⊻ 0xffffffff
+end
+
+"""
+	save_pytorch_object(path, object) -> path
+
+`object` written to `path` as `torch.save` writes it (PyTorch 1.6 and later): a ZIP archive of `archive/data.pkl`, its
+pickle ([`pickle_bytes`](@ref)), the values of each of its storages (`archive/data/0`, `archive/data/1`, ...) and
+`archive/version`, stored without compression, the data of each file starting at a multiple of 64 bytes, as PyTorch
+aligns them. PyTorch and [`read_pytorch_object`](@ref) read it.
+"""
+function save_pytorch_object(path::AbstractString, object)
+	storages = Pair{String, Vector{UInt8}}[]
+	pickle = pickle_bytes(object, storages)
+	files = vcat(["archive/data.pkl" => pickle], ["archive/data/" * key => bytes for (key, bytes) in storages],
+		["archive/version" => Vector{UInt8}("3\n")])
+	sum(length ∘ last, files) + 128 * length(files) < typemax(UInt32) ||
+		throw(ArgumentError("The object is too large for a ZIP archive without ZIP64, which Seshat does not write."))
+	io = IOBuffer()
+	headers = Tuple{String, UInt32, UInt32, UInt32}[]
+	for (name, bytes) in files
+		offset = position(io)
+		# the local header (30 bytes), the name, then an extra field ("FB" and its length) padded up to a multiple of 64
+		padding = mod(-(offset + 30 + ncodeunits(name) + 4), 64)
+		crc = zip_crc32(bytes)
+		write(io, htol(0x04034b50), htol(UInt16(20)), htol(UInt16(0)), htol(UInt16(0)), htol(UInt16(0)), htol(UInt16(0x21)),
+			htol(crc), htol(UInt32(length(bytes))), htol(UInt32(length(bytes))), htol(UInt16(ncodeunits(name))),
+			htol(UInt16(4 + padding)), name, UInt8('F'), UInt8('B'), htol(UInt16(padding)), fill(UInt8('Z'), padding), bytes)
+		push!(headers, (name, crc, UInt32(length(bytes)), UInt32(offset)))
+	end
+	directory = position(io)
+	for (name, crc, size, offset) in headers
+		write(io, htol(0x02014b50), htol(UInt16(20)), htol(UInt16(20)), htol(UInt16(0)), htol(UInt16(0)), htol(UInt16(0)),
+			htol(UInt16(0x21)), htol(crc), htol(size), htol(size), htol(UInt16(ncodeunits(name))), htol(UInt16(0)),
+			htol(UInt16(0)), htol(UInt16(0)), htol(UInt16(0)), htol(UInt32(0)), htol(offset), name)
+	end
+	directory_size = position(io) - directory
+	write(io, htol(0x06054b50), htol(UInt16(0)), htol(UInt16(0)), htol(UInt16(length(files))), htol(UInt16(length(files))),
+		htol(UInt32(directory_size)), htol(UInt32(directory)), htol(UInt16(0)))
+	write(path, take!(io))
+	path
 end

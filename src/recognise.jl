@@ -78,6 +78,19 @@ width): by default along its baseline within its outline, as Kraken cuts it (`cu
 """
 line_cut(model::AbstractRecogniser, image::Array{UInt8, 3}, line::TextLine) = cut_line(image, line.baseline, line.boundary)
 
+"""The box of the outline of `line` on `image`, cut to the page: x from `x0` to less than `x1`, y from `y0` to less than `y1`, from 0."""
+function outline_box(image::Array{UInt8, 3}, line::TextLine)
+	xs, ys = first.(line.boundary), last.(line.boundary)
+	(clamp(minimum(xs), 0, size(image, 2)), clamp(maximum(xs), 0, size(image, 2)),
+		clamp(minimum(ys), 0, size(image, 3)), clamp(maximum(ys), 0, size(image, 3)))
+end
+
+"""The pixels of `image` in the box of the outline of `line` ([`outline_box`](@ref)), as TrOCR and PyLaia cut a line."""
+function outline_box_cut(image::Array{UInt8, 3}, line::TextLine)
+	x0, x1, y0, y1 = outline_box(image, line)
+	image[:, x0 + 1:x1, y0 + 1:y1]
+end
+
 """
 `line` of `image` cut out (`line_cut`) and prepared for the network of `model`, `(; cut, input)`, or `nothing` where
 Kraken emits an empty record: a line without a boundary, one it cannot cut (outside the image, or a baseline shorter
@@ -116,8 +129,9 @@ function logical_order(characters::Vector{Character}, base_direction::Union{Noth
 end
 
 """
-	recognise(model, image, lines; lexicon = :model, reorder = true, base_direction = nothing, colours = true,
-		red_share = 0.5) -> Vector{Prediction}
+	recognise(model, image, lines; lexicon = :model, language_model = nothing, language_weight = 1.0,
+		insertion_bonus = 0.0, reorder = true, base_direction = nothing, colours = true, red_share = 0.5)
+		-> Vector{Prediction}
 	recognise(model, page::Page; ...) -> Vector{Prediction}
 	recognise(model, path; ...) -> Vector{Prediction}
 
@@ -125,8 +139,10 @@ The text of each of `lines` (text lines with their baselines and boundaries) of 
 `model`, any `AbstractRecogniser`: each line cut out along its baseline and boundary, prepared for the network
 (`line_image`, `network_input`), read by it (`network_output`) and decoded (`decode`); with a model in Kraken's format, as Kraken
 reads it, decoded greedily. `lexicon` is a `Lexicon` whose words the reading prefers, decoded by a beam search with it
-(`LexiconSearch`) by a model trained with CTC; `:model` or `nothing`, none, as these models hold none; each
-prediction records the decoding. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
+(`LexiconSearch`) by a model trained with CTC; `:model` or `nothing`, none, as these models hold none.
+`language_model` is a `CharacterLanguageModel`, whose probability of each character after those before it on the line
+the beam search adds, `language_weight` times its logarithm, and `insertion_bonus` for each character read, as PyLaia
+decodes with a language model of characters; `nothing`, none. Each prediction records the decoding. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
 Unicode Bidirectional Algorithm, as `kraken ocr` does by default (`--reorder`), which a line of Hebrew, Syriac or
 Arabic needs, the network reading it from left to right; a line of a left-to-right script alone is the same in both
 orders. `base_direction` is the direction of a line where its characters do not settle it (`--base-dir`): `:L`, `:R`,
@@ -138,10 +154,10 @@ prediction. With a `page` or the `path`
 of its ALTO or PAGE file, the lines of that page, on its image. The lines are read on Julia's threads.
 """
 function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
-		reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
+		language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
-	search = lexicon_decoding(model, lexicon)
+	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus)
 	decoding = search === nothing ? "greedy" : search.description
 	predictions = Vector{Prediction}(undef, length(lines))
 	prepared = Vector{Any}(undef, length(lines))

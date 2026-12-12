@@ -11,10 +11,10 @@ Reading historical manuscripts and printed books in Julia, without Python:
   manuscripts, CATMuS-Print for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 for Chinese, NDLOCR-Lite, NDLkotenOCR and NDLkotenOCR-Lite
   for Japanese, or Tesseract.
 - **Authoritative transcription:** it cuts an unbroken transcription into a page's lines.
-- **Evaluation:** it measures the text read against an authoritative transcription by character and word error rates.
+- **Evaluation:** it measures character and word error rates against an authoritative transcription.
 - **Fine-tuning:** it trains a recognition or layout model further on transcribed pages.
 
-It reads and writes [Kraken](https://kraken.re) 7.2's model files, giving Kraken's lines and text.
+It reads and writes [Kraken](https://kraken.re) 7.2's and PyLaia's models, giving Kraken's lines and text.
 
 ## Installation
 
@@ -40,16 +40,16 @@ for p in recognise(model, image, s.lines)
     println(p.id, ": ", p.text)
 end
 
-tuned, report = fine_tune(model, ["folio_12r.gt.xml", "folio_1v.xml"]; validation = ["folio_2r.xml"])
+tuned, report = fine_tune(model, ["folio_12r.xml", "folio_1v.xml"]; validation = ["folio_2r.xml"])
 save_model("my_model.mlmodel", tuned)
 
-result = fine_tune("ground_truth")
-layout = fine_tune_layout("ground_truth")
+result = fine_tune("transcribed_pages")
+layout = fine_tune_layout("transcribed_pages")
 ```
 
 ## Documentation
 
-The [vignette](vignette/Seshat.tex) describes each function and its checks against Kraken and PyTorch.
+The [vignette](vignette/Seshat.tex) describes each function and its checks.
 
 ## Licence
 

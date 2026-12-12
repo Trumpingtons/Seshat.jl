@@ -57,10 +57,11 @@ export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
 export TrOCRRecogniser, load_trocr, load_ndlkotenocr
+export PyLaiaRecogniser, load_pylaia
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
-export Lexicon, lexicon_words, LexiconSearch
+export Lexicon, lexicon_words, LexiconSearch, CharacterLanguageModel, write_arpa, character_log_probability
 export identify_script, ScriptIdentification, ScriptReading
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 export transcription_words, word_frequencies, show_word_frequencies, concordance, show_concordance, uncertain_lines, show_uncertain_lines
@@ -72,7 +73,7 @@ export NoAutoDiff, AutoEnzyme, AutoMooncake
 # the workflow of Steps 1 to 5 of Pollis's Transcribe a Document panel, from a REPL
 export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
 # the steps of the Fine-Tune panels: the pages and the base model, a training in a process of its own, the test, the best model saved
-export layout_pages, load_base_segmenter, show_kinds, save_best_model, TrainingRun, start_training, show_training, stop_training,
+export layout_pages, load_base_segmenter, show_kinds, best_model_path, save_best_model, TrainingRun, start_training, show_training, stop_training,
 	line_pages, load_base_recogniser, compare_recognition_models
 
 include("interface.jl")
@@ -130,8 +131,12 @@ include("paddleocr.jl")
 include("paddledet.jl")
 include("parseq.jl")
 include("trocr.jl")
+include("pylaia.jl")
+include("pylaia_training.jl")
+include("pylaia_onnx.jl")
 include("rtmdet.jl")
 include("xycut.jl")
+include("character_model.jl")
 include("lexicon_search.jl")
 include("opencv.jl")
 include("doclayout.jl")

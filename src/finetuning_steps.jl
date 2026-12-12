@@ -27,7 +27,7 @@ end
 """
 	load_base_recogniser(file; name = basename(file)) -> model
 
-The recognition model of `file`, a .safetensors or .mlmodel file or the folder of a PaddlePaddle model, to fine-tune:
+The recognition model of `file`, a .safetensors or .mlmodel file or the folder of a PaddlePaddle or PyLaia model, to fine-tune:
 an error when the file holds a model that finds lines or regions; else the model, read by [`load_model`](@ref). Prints
 its architecture, calling it `name`.
 
@@ -119,21 +119,39 @@ model_save_path(folder::AbstractString, name::AbstractString, model::BaselineSeg
 load_trained(file::AbstractString) = model_specification(file).task == "segmentation" ? load_segmenter(file) : load_model(file)
 
 """
+	best_model_path(run_folder) -> String
+
+The model of the best epoch of a training whose progress `run_folder` keeps ([`training_progress`](@ref)):
+`best.safetensors`, or the folder `best` for a PyLaia model, which [`load_model`](@ref) reads; an error when
+`run_folder` holds neither.
+
+```julia
+tuned_model = load_model(best_model_path(run_folder))
+```
+"""
+function best_model_path(run_folder::AbstractString)
+	folder = expanduser(run_folder)
+	file = joinpath(folder, "best.safetensors")
+	isfile(file) && return file
+	is_pylaia_folder(joinpath(folder, "best")) && return joinpath(folder, "best")
+	throw(ArgumentError("$(run_folder) holds no model of a training's best epoch (best.safetensors, or best for a PyLaia model): train first."))
+end
+
+"""
 	save_best_model(run_folder, folder, name) -> String
 
 Saves the model of the best epoch of a training whose progress `run_folder` keeps ([`training_progress`](@ref)),
-`best.safetensors`, into `folder`, made when it is not there, under `name`, where [`model_save_path`](@ref) puts it:
-`name.safetensors`, or a folder `name` for a model fine-tuned from PaddlePaddle's PP-OCRv6_medium_rec, in its format.
-A model of that name already in `folder` is an error. Returns the path it is saved to.
+`best.safetensors` or, for a PyLaia model, the folder `best` ([`best_model_path`](@ref)), into `folder`, made when it
+is not there, under `name`, where [`model_save_path`](@ref) puts it: `name.safetensors`, or a folder `name` for a model
+fine-tuned from PaddlePaddle's PP-OCRv6_medium_rec, in its format, or for a PyLaia model, as PyLaia publishes it. A
+model of that name already in `folder` is an error. Returns the path it is saved to.
 
 ```julia
 tuned_file = save_best_model(run_folder, "~/models", "leipzig-layout")
 ```
 """
 function save_best_model(run_folder::AbstractString, folder::AbstractString, name::AbstractString)
-	best = joinpath(expanduser(run_folder), "best.safetensors")
-	ispath(best) || throw(ArgumentError("$(run_folder) holds no best.safetensors, the model of a training's best epoch: train first."))
-	model = load_trained(best)
+	model = load_trained(best_model_path(run_folder))
 	folder = mkpath(expanduser(folder))
 	file = model_save_path(folder, name, model)
 	ispath(file) && throw(ArgumentError("$(relpath(file, folder)) is already in $(folder): give the model another name."))
@@ -160,7 +178,7 @@ Base.show(io::IO, training::TrainingRun) =
 const TRAINING_RUNS = Dict{String, TrainingRun}()
 
 """The files a training keeps in its folder, removed before another starts there."""
-const TRAINING_FILES = ("progress.json", "best.safetensors", "training.log")
+const TRAINING_FILES = ("progress.json", "best.safetensors", "best", "training.log")
 
 # The script of the training's own process: the base model, read as its task says, fine-tuned on the job's training data,
 # its progress kept in the folder after each epoch
@@ -168,7 +186,7 @@ const TRAINING_SCRIPT = """
 using Seshat, Serialization, Random
 Base.exit_on_sigint(false)  # stop_training interrupts the training, which keeps the model of its best epoch so far
 job = deserialize(joinpath(@__DIR__, "training.jls"))
-progress = training_progress(@__DIR__)  # progress.json after each epoch, and best.safetensors, the best model so far
+progress = training_progress(@__DIR__)  # progress.json after each epoch, and best.safetensors (best for a PyLaia model), the best model so far
 try
 	model = model_specification(job.base).task == "segmentation" ? load_segmenter(job.base) : load_model(job.base)
 	fine_tune(model, job.data; validation = job.validation, job.keywords..., rng = Xoshiro(1), on_epoch = progress)
@@ -187,7 +205,8 @@ Starts [`fine_tune`](@ref) of the model of `base` (a model file, or a published 
 [`choose_lines`](@ref)) or the training pages of a line detection model ([`choose_pages`](@ref)), validated on `validation`, in
 a Julia process of its own, of the active project, with `threads` threads, so that the REPL stays free. The `keywords`
 are `fine_tune`'s (`epochs`, `lag`, `learning_rate`, `resize`, `merge`...). Its progress is kept in `folder`
-([`training_progress`](@ref)): `progress.json` after each epoch and `best.safetensors`, the model of the best epoch so
+([`training_progress`](@ref)): `progress.json` after each epoch and `best.safetensors` (the folder `best` for a
+PyLaia model, [`best_model_path`](@ref)), the model of the best epoch so
 far; what it prints goes to `training.log` there, which [`show_training`](@ref) shows. Those files of an earlier
 training in `folder` are removed first; a training still running there is an error. [`stop_training`](@ref) stops it.
 
@@ -243,7 +262,7 @@ show_training(training::TrainingRun; kwargs...) = show_training(training.folder;
 	stop_training(training::TrainingRun; wait = 60) -> Bool
 
 Stops the training of `folder` ([`start_training`](@ref)) at its next step, as Ctrl+C would: the model of its best
-epoch so far stays in `best.safetensors` there. A process still running after `wait` seconds is killed. Returns whether
+epoch so far stays there ([`best_model_path`](@ref)). A process still running after `wait` seconds is killed. Returns whether
 a training was running.
 """
 function stop_training(folder::AbstractString; wait::Real = 60)
@@ -259,7 +278,8 @@ function stop_training(folder::AbstractString; wait::Real = 60)
 		timedwait(() -> !process_running(training.process), 10.0) === :ok || kill(training.process, Base.SIGKILL)
 		Base.wait(training.process)
 	end
-	println("Stopped; the model of the best epoch so far is ", joinpath(training.folder, "best.safetensors"))
+	best = try best_model_path(training.folder) catch; nothing end
+	println(best === nothing ? "Stopped, before the end of its first epoch: no model is kept" : "Stopped; the model of the best epoch so far is $(best)")
 	true
 end
 
@@ -278,7 +298,7 @@ lines read better and worse after the fine-tuning. Gives the rates, as `compare_
 line, with its page, its number, its text, what each model read and the character errors of each.
 
 ```julia
-compare_recognition_models(base_model, load_model("fine-tuning/best.safetensors"), drawn_lines.held_out; output = "fine-tuning")
+compare_recognition_models(base_model, load_model(best_model_path("fine-tuning")), drawn_lines.held_out; output = "fine-tuning")
 ```
 """
 function compare_recognition_models(base::AbstractRecogniser, tuned::AbstractRecogniser, held_out::AbstractVector;
