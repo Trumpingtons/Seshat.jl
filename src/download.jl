@@ -4,11 +4,13 @@
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
 # that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian,
-# CASIA-HWDB2, PaddleOCR-VL-1.8, BiblIA_01, BiblIAlong02 and the models of tessdata_best but Latin and English
-# the first time they are used, or by download_models. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR
-# Medieval Base, and BiblIA_01 and BiblIAlong02, have no archive: their files are downloaded from where they were published, at the
-# commit or the record MODELS names, checked against their checksums, and packed on the computer into the folder of
-# their artifact, of the tree hash its entry in Artifacts.toml gives.
+# CASIA-HWDB2, PaddleOCR-VL-1.8 and the models of tessdata_best but Latin and English the first time they are used, or
+# by download_models. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, have no archive: their
+# files are downloaded from where they were published, at the commit MODELS names, checked against their checksums,
+# and packed on the computer into the folder of their artifact, of the tree hash its entry in Artifacts.toml gives.
+# BiblIA_01 and BiblIAlong02 are not artifacts: each is downloaded from where it was published, the first time it is
+# used, into Seshat's folder of models (models_folder), and checked against its checksum. Every download from where a
+# model was published first prints the model's licence (licence_notice).
 
 """
 A published model: where it was published, its file name and its SHA-256 checksum; and where it comes from, which
@@ -453,7 +455,9 @@ function artifact_notice(name::AbstractString)
 	end
 	haskey(ARTIFACT_NOTES, name) && println(io, "\n", ARTIFACT_NOTES[name])
 	println(io, "\nLicence: ", licence, " (", address, ")", text === nothing ? "" : ", whose text is in LICENSE.txt",
-		". Its authors are named where it was published.\n\nPacked as an artifact of Seshat.jl (https://github.com/Trumpingtons/Seshat.jl).")
+		". Its authors are named where it was published.", haskey(LICENCE_NOTES, name) ? " " * LICENCE_NOTES[name] : "",
+		name in FOLDER_MODELS ? "\n\nDownloaded by Seshat.jl (https://github.com/Trumpingtons/Seshat.jl)." :
+			"\n\nPacked as an artifact of Seshat.jl (https://github.com/Trumpingtons/Seshat.jl).")
 	String(take!(io))
 end
 
@@ -494,8 +498,76 @@ function earlier_model_folders()
 	folders = String[]
 	named = strip(get(ENV, "SESHAT_MODELS", ""))
 	isempty(named) || push!(folders, String(named))
-	push!(folders, joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgId(@__MODULE__).uuid), "models"))
+	push!(folders, scratch_models())
 	filter(isdir, folders)
+end
+
+# The folder `models` of Seshat's scratch space
+scratch_models() = joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgId(@__MODULE__).uuid), "models")
+
+# The published models that are not artifacts, by the folder of their files: downloaded from where they were published
+# into Seshat's folder of models
+const FOLDER_MODELS = ("biblia", "biblialong02")
+
+"""
+	models_folder() -> String
+
+The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01 and BiblIAlong02, each
+in a folder of its own: the one the environment variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its
+Pollis Cabinet, or else the folder `models` of Seshat's scratch space.
+"""
+function models_folder()
+	named = strip(get(ENV, "SESHAT_MODELS", ""))
+	isempty(named) ? scratch_models() : String(named)
+end
+
+# What the licence notice of a model adds: the licence of the BiblIA dataset, which its authors trained their models on
+const LICENCE_NOTES = Dict(
+	"biblia" => "The BiblIA dataset (https://doi.org/10.5281/zenodo.5167263), on which BiblIA_01 was trained, is " *
+		"published under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/), for non-commercial use only.",
+	"biblialong02" => "CC BY-NC-SA 4.0 covers both the BiblIA dataset (https://doi.org/10.5281/zenodo.5167263) and the " *
+		"weights of BiblIAlong02: they are for non-commercial use only, and what is made from them, such as a model " *
+		"trained further, is to be shared under the same licence.")
+
+"""
+	licence_notice(name) -> String
+
+The notice Seshat prints before it downloads the model of the artifact or folder `name` from where it was published:
+the model, where it comes from and its licence, with what `LICENCE_NOTES` adds; as a warning for a licence that forbids
+commercial use.
+"""
+function licence_notice(name::AbstractString)
+	title, licence = artifact_description(name)
+	address = first(artifact_licence(name))
+	files = artifact_files(name)
+	text = "Seshat downloads $(title), from where it was published: $(first(files).url)" *
+		(length(files) > 1 ? " and $(length(files) - 1) more files" : "") *
+		". Its licence is $(licence) ($(address)); its authors are named where it was published." *
+		(haskey(LICENCE_NOTES, name) ? " " * LICENCE_NOTES[name] : "")
+	occursin("NC", licence) ? @warn(text) : @info(text)
+	text
+end
+
+"""
+The file of the published model `model`, one of those that are not artifacts, in its folder of Seshat's folder of
+models (`models_folder`); downloaded from where it was published, with its licence printed (`licence_notice`) and a
+NOTICE.md beside it, when it is not there, and checked against its SHA-256 checksum.
+"""
+function folder_model(model::PublishedModel)
+	file = joinpath(models_folder(), model.folder, model.file)
+	isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256 && return file
+	licence_notice(model.folder)
+	mkpath(dirname(file))
+	part = file * ".part"
+	Downloads.download(model.url, part)
+	sum = bytes2hex(open(SHA.sha256, part))
+	if sum != model.sha256
+		rm(part)
+		error("The file $(model.file), from $(model.url), has the SHA-256 checksum $(sum), not $(model.sha256).")
+	end
+	mv(part, file; force = true)
+	write(joinpath(dirname(file), "NOTICE.md"), artifact_notice(model.folder))
+	file
 end
 
 """
@@ -565,9 +637,11 @@ has_archive(name::AbstractString) = haskey(Pkg.Artifacts.artifact_meta(name, ART
 
 """
 Install the artifact `name`, of the tree hash `hash`, from its files where they were published (`artifact_files`),
-each downloaded and checked against its SHA-256 checksum, then packed with its NOTICE.md and licence.
+each downloaded and checked against its SHA-256 checksum, then packed with its NOTICE.md and licence, its licence
+printed first (`licence_notice`).
 """
 function download_published(name::AbstractString, hash::Base.SHA1)
+	licence_notice(name)
 	mktempdir() do temp
 		sources = Dict{String, String}()
 		for f in artifact_files(name)
@@ -588,8 +662,8 @@ end
 The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`, `"tesseract-lat"`), installed when
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
-checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, BiblIA_01 and
-BiblIAlong02, which have no archive, their files downloaded from where they were published (`download_published`).
+checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which have
+no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
@@ -604,7 +678,8 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
-is asked for: a file, `:catmus_medieval`, `:biblia`, `:biblialong02`, `:default_segmentation` (also by its earlier names `:blla` and
+is asked for, or, for BiblIA_01 and BiblIAlong02, in Seshat's folder of models ([`models_folder`](@ref)), downloaded the
+first time with their licence printed: a file, `:catmus_medieval`, `:biblia`, `:biblialong02`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
 `:ndlkotenocr_lite_recognition`, `:ndlkotenocr_lite_characters`), of PaddlePaddle's PP-OCRv6_medium_rec
@@ -631,6 +706,7 @@ function model_path(name::Symbol)
 	name == :ndlkotenocr_archive &&
 		throw(ArgumentError("Seshat keeps the files of NDLkotenOCR's archive it reads, not the archive: model_path(:ndlkotenocr) is their folder."))
 	model = MODELS[name]
+	model.folder in FOLDER_MODELS && return folder_model(model)
 	joinpath(model_artifact(model.folder), model.file)
 end
 
@@ -647,15 +723,17 @@ end
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
-(65 MB), NewsEye Austrian (70 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first time they are
-used, and any of those
-installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
-those of Latin and English coming with Seshat. The folders of their artifacts.
+(65 MB), NewsEye Austrian (70 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
+time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
+`tesseract` (`["grc", "script/Greek"]`), those of Latin and English coming with Seshat. The folders of their artifacts,
+then those of BiblIA_01 and BiblIAlong02 in Seshat's folder of models. The licence of each model downloaded from where
+it was published is printed before it is downloaded.
 """
 function download_models(; tesseract::AbstractVector{<:AbstractString} = String[])
 	names = sort!([name for name in keys(TOML.parsefile(ARTIFACTS_TOML)) if !startswith(name, "tesseract-")])
 	append!(names, tesseract_artifact.(tesseract))
-	[model_artifact(name) for name in names]
+	vcat([model_artifact(name) for name in names],
+		[dirname(folder_model(model)) for model in sort!([m for m in values(MODELS) if m.folder in FOLDER_MODELS]; by = m -> m.folder)])
 end
 
 """
@@ -664,13 +742,15 @@ end
 Install the model `name` (as [`load_model`](@ref) names it, `:catmus_medieval`, or the name of its artifact,
 `"tesseract-grc"`) from `source`, copied otherwise than by Seshat, as for a computer without the internet: its archive
 from the release models-1 of Seshat's GitHub repository, `<artifact>.tar.gz`, checked against its SHA-256 checksum;
-for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, BiblIA_01 and BiblIAlong02, which have no archive, a folder of
-their files as they were published (`config.json`, `model.safetensors`, `tokenizer.json`; `BiblIA_01.mlmodel`;
-`BiblIAlong02_se3_2_tl.mlmodel`), each checked against its SHA-256 checksum. The
-folder made is checked against its tree hash. The folder of the model's artifact.
+for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which have no archive, a folder of their files as they were
+published (`config.json`, `model.safetensors`, `tokenizer.json`), each checked against its SHA-256 checksum. The
+folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01 and BiblIAlong02,
+which are not artifacts, its file (`BiblIA_01.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a folder that holds it,
+checked against its SHA-256 checksum and copied into its folder of Seshat's folder of models, which is returned.
 """
 function install_model(name::Union{Symbol, AbstractString}, source::AbstractString)
 	artifact = name isa Symbol ? artifact_name(name) : String(name)
+	artifact in FOLDER_MODELS && return install_folder_model(artifact, source)
 	hash = Pkg.Artifacts.artifact_hash(artifact, ARTIFACTS_TOML)
 	hash === nothing && throw(ArgumentError("Seshat has no model whose artifact is $(repr(artifact))."))
 	Pkg.Artifacts.artifact_exists(hash) && return Pkg.Artifacts.artifact_path(hash)
@@ -680,6 +760,19 @@ function install_model(name::Union{Symbol, AbstractString}, source::AbstractStri
 	sources = earlier_copy(artifact, source)
 	sources === nothing && throw(ArgumentError("$(source) does not hold the files of $(artifact) as they were published."))
 	install_files(artifact, hash, sources)
+end
+
+# install_model for a model that is not an artifact, of the folder `folder`, from its file or a folder that holds it
+function install_folder_model(folder::AbstractString, source::AbstractString)
+	model = only(m for m in values(MODELS) if m.folder == folder)
+	file = isdir(source) ? joinpath(source, model.file) : source
+	(isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256) ||
+		throw(ArgumentError("$(source) is not, and does not hold, the file $(model.file) as it was published."))
+	target = joinpath(models_folder(), model.folder)
+	mkpath(target)
+	abspath(file) == abspath(joinpath(target, model.file)) || cp(file, joinpath(target, model.file); force = true)
+	write(joinpath(target, "NOTICE.md"), artifact_notice(model.folder))
+	target
 end
 
 """
@@ -722,6 +815,7 @@ BiblIAlong02, Daniel Stökl Ben Ezra's model of medieval Hebrew manuscripts from
 CC BY-NC-SA 4.0, for non-commercial use only, which finds toplines and takes binarised pages, binarised by `segment`
 with [`nlbin`](@ref), downloaded the first time; or `:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
 PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref); or `:pp_doclayoutv4`, PaddlePaddle's
-PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat but BiblIAlong02.
+PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat but BiblIAlong02, downloaded the first time into Seshat's folder
+of models ([`models_folder`](@ref)), its licence printed.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

@@ -9,7 +9,7 @@
 # published files. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
-# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; PyTorch's legacy format, the fine-tuning and saving of PyLaia's models, as folders and as ONNX, and with SESHAT_TEST_PYLAIA a PyLaia model, its gradient and its saving, in pylaia.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; Kraken's binarisation, nlbin, in nlbin.jl; with SESHAT_TEST_BIBLIA=true, BiblIA_01 on a drawn line of Hebrew and BiblIAlong02's toplines on a drawn page in biblia.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
+# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; PyTorch's legacy format, the fine-tuning and saving of PyLaia's models, as folders and as ONNX, and with SESHAT_TEST_PYLAIA a PyLaia model, its gradient and its saving, in pylaia.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; Kraken's binarisation, nlbin, in nlbin.jl; the licences printed before a model is downloaded from where it was published in licences.jl; with SESHAT_TEST_BIBLIA=true, BiblIA_01 on a drawn line of Hebrew and BiblIAlong02's toplines on a drawn page in biblia.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
 # the example in workflow.jl. The kernels' types and allocations are tested in performance/runtests.jl, in an environment
 # of its own.
 using Seshat, Test, JSON, Random
@@ -663,6 +663,7 @@ end
 	include("doclayout.jl")
 	include("finetuning_steps.jl")
 	include("nlbin.jl")
+	include("licences.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
 	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
 	# TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR, downloads of 2.3 GB, 1.3 GB and 397 MB

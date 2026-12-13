@@ -174,18 +174,28 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
   under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), under the Apache 2.0 licence;
-  BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence; BiblIAlong02 (5 MB), under the
-  Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence, for non-commercial use only; and the
+  and the
   other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
   TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
-  SHA-256 checksum, and packed into their folder on the computer. BiblIA\_01 has none either: its one file is
-  downloaded from its record on Zenodo in the same way, and BiblIAlong02's from the repository of Sofer Mahir on
-  GitHub, at the commit Seshat names.
+  SHA-256 checksum, and packed into their folder on the computer.
+\item \textbf{Not artifacts}: BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence, and
+  BiblIAlong02 (5 MB), under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence (CC BY-NC-SA 4.0),
+  for non-commercial use only. Each is downloaded the first time it is used from where it was published, BiblIA\_01 from
+  its record on Zenodo and BiblIAlong02 from the repository of Sofer Mahir on GitHub at the commit Seshat names, checked
+  against its checksum and kept, with a \texttt{NOTICE.md}, in a folder of its own in Seshat's folder of models
+  (\fn{models\_folder}): the folder named by \texttt{SESHAT\_MODELS}, \texttt{models/atr} of the Pollis Cabinet in
+  Pollis, or else Seshat's scratch space in the depot.
 \end{itemize}
+Before Seshat downloads a model from where it was published, it prints the model, where it comes from and its licence.
+For BiblIAlong02 this is a warning: CC BY-NC-SA 4.0 covers both the BiblIA dataset (\nmcite{stoklbenezra2021}{Stökl Ben
+Ezra et al., 2021}) and the weights of the model, which are for non-commercial use only, and what is made from them,
+such as a model trained further, is to be shared under the same licence. For BiblIA\_01, whose own licence allows any
+use with attribution and the same licence for what is made from it, the notice adds that the BiblIA dataset it was
+trained on is under CC BY-NC-SA 4.0.
 An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
 \fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
 lose its connection, and \fn{download\_models(tesseract = ["grc", "script/Greek"])} also the Tesseract models
-named. \fn{install\_model} installs a model from its archive, or the three largest from a folder of their files, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
+named, and BiblIA\_01 and BiblIAlong02. \fn{install\_model} installs a model from its archive, the three largest from a folder of their files, or BiblIA\_01 and BiblIAlong02 from their file, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
 or folder that \fn{load\_model} and \fn{load\_segmenter} read. Where the depot is, and so where the models are, is the
 same on macOS, Linux and Windows (\texttt{.julia} in the home folder) unless \texttt{JULIA\_DEPOT\_PATH} says otherwise.
 Julia's \texttt{Pkg.gc()} removes an artifact only once no environment on the computer has had, for a week, a version of Seshat
@@ -894,7 +904,8 @@ counts 6,311.
 \nmsub{Medieval Hebrew: BiblIAlong02}
 \fn{load\_segmenter(:biblialong02)} reads BiblIAlong02, Daniel Stökl Ben Ezra's line-finding model of medieval Hebrew
 manuscripts, from the repository of Sofer Mahir on GitHub (\texttt{dstoekl/\allowbreak sofer\_mahir}, under CC
-BY-NC-SA 4.0, for non-commercial use only), installed the first time it is used. It takes pages in black and white,
+BY-NC-SA 4.0, which covers the BiblIA dataset and the model's weights: for non-commercial use only), downloaded the
+first time it is used, its licence printed (see Where the models are kept). It takes pages in black and white,
 which \fn{segment} binarises with \fn{nlbin}, and finds toplines, of one kind, and blocks of text of the kind
 \texttt{Main}:
 {\small\begin{verbatim}
