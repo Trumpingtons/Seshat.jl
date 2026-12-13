@@ -24,7 +24,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
 | Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
-| NewsEye Austrian (PyLaia) | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-newseye-austrian) |
+| NewsEye Austrian (PyLaia), with a language model of characters estimated by Seshat.jl | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-newseye-austrian) |
 | CASIA-HWDB2 (PyLaia), with its language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-casia-hwdb2) |
 | NDLkotenOCR (four files of `model-ver2.zip`) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr_cli) |
 | tessdata_best, each language and script | Apache 2.0 | [Tesseract](https://github.com/tesseract-ocr/tessdata_best/tree/e12c65a915945e4c28e237a9b52bc4a8f39a0cec) |
@@ -158,7 +158,11 @@ and Himanis, which `load_model(:himanis)` installs, a PyLaia model with its lang
 ([huggingface.co/Teklia/pylaia-himanis](https://huggingface.co/Teklia/pylaia-himanis)), with the language model of
 HOME-Alcar ([huggingface.co/Teklia/pylaia-home-alcar](https://huggingface.co/Teklia/pylaia-home-alcar)), and Teklia's
 PyLaia models NewsEye Austrian, which `load_model(:newseye_austrian)` installs
-([huggingface.co/Teklia/pylaia-newseye-austrian](https://huggingface.co/Teklia/pylaia-newseye-austrian)), and
+([huggingface.co/Teklia/pylaia-newseye-austrian](https://huggingface.co/Teklia/pylaia-newseye-austrian)), with a
+language model of characters that Seshat.jl estimated from the text of the training lines of
+[Teklia/NewsEye-Austrian-line](https://huggingface.co/datasets/Teklia/NewsEye-Austrian-line) (MIT), the lines of the
+NewsEye / READ OCR training dataset from Austrian Newspapers (19th C.) by Guenter Muehlberger and Guenter Hackl
+([doi:10.5281/zenodo.3387369](https://doi.org/10.5281/zenodo.3387369), CC BY 4.0), and
 CASIA-HWDB2, which `load_model(:casia_hwdb2)` installs, with its language model of characters
 ([huggingface.co/Teklia/pylaia-casia-hwdb2](https://huggingface.co/Teklia/pylaia-casia-hwdb2)).
 The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,

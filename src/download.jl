@@ -261,6 +261,14 @@ const MODELS = Dict(
 		"syms.txt",
 		"4be2ed2b22391f004b0f1b2763b5b7f6caa31d8881f598cdd018c9cb23f79ef8",
 		"pylaia-newseye-austrian-characters", "", "", String[], "pylaia-newseye-austrian"),
+	# NewsEye Austrian's language model of characters, which Teklia gives results with but has not published: six-grams
+	# Seshat estimated (CharacterLanguageModel(texts; order = 6)) from the text of the 51,588 training lines of
+	# Teklia/NewsEye-Austrian-line, published by Seshat on its release models-1, in NewsEye Austrian's folder
+	:newseye_austrian_language_model => PublishedModel(
+		"https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/newseye-austrian-language-model.arpa",
+		"language_model.arpa",
+		"2980ea712ca6a7db25e0b21493f487e47b4d4365ca3053aedda9f426d3b587b0",
+		"pylaia-newseye-austrian-language-model", "", "", String[], "pylaia-newseye-austrian"),
 	# CASIA-HWDB2 (huggingface.co/Teklia/pylaia-casia-hwdb2, Teklia, MIT), at the commit 96011bc of 10 September 2024: a
 	# PyLaia model of modern Chinese handwriting, trained on CASIA-HWDB2, its network (model, weights.ckpt), its
 	# characters (syms.txt) and its language model of characters, six-grams in the ARPA format from the text of its
@@ -358,7 +366,7 @@ const MODEL_ARTIFACTS = Dict(
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
 	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
-	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia", "MIT"),
+	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia, with a language model of characters estimated by Seshat.jl", "MIT"),
 	"pylaia-casia-hwdb2" => ("CASIA-HWDB2, a PyLaia model by Teklia, with its language model of characters", "MIT"),
 	"ndlkotenocr" => ("NDLkotenOCR's recognition model, by the National Diet Library: four of the files of its archive model-ver2.zip", "CC BY 4.0"))
 
@@ -385,6 +393,14 @@ artifact_description(name::AbstractString) = startswith(name, "tesseract-") ?
 	("The model $(chopsuffix(tesseract_file(name), ".traineddata")) of tessdata_best, Tesseract's most accurate models", "Apache 2.0") :
 	MODEL_ARTIFACTS[name]
 
+# What the NOTICE.md of an artifact adds about a file that is not its authors': NewsEye Austrian's language model
+const ARTIFACT_NOTES = Dict("pylaia-newseye-austrian" => "`language_model.arpa` is not Teklia's, which Teklia gives " *
+	"results with but has not published: six-grams of characters that Seshat.jl estimated by interpolated modified " *
+	"Kneser-Ney smoothing (`CharacterLanguageModel(texts; order = 6)`) from the text of the 51,588 training lines of " *
+	"Teklia/NewsEye-Austrian-line (https://huggingface.co/datasets/Teklia/NewsEye-Austrian-line, MIT), the lines of the " *
+	"NewsEye / READ OCR training dataset from Austrian Newspapers (19th C.) by Guenter Muehlberger and Guenter Hackl " *
+	"(https://doi.org/10.5281/zenodo.3387369, CC BY 4.0), under the MIT licence of Seshat.jl.")
+
 """The text of the NOTICE.md of the artifact `name`: what it holds, where each of its files was published, its licence."""
 function artifact_notice(name::AbstractString)
 	title, licence = artifact_description(name)
@@ -394,6 +410,7 @@ function artifact_notice(name::AbstractString)
 	for f in artifact_files(name)
 		println(io, "- `", f.path, "`, ", name == "ndlkotenocr" ? "from the archive " : "from ", f.url)
 	end
+	haskey(ARTIFACT_NOTES, name) && println(io, "\n", ARTIFACT_NOTES[name])
 	println(io, "\nLicence: ", licence, " (", address, ")", text === nothing ? "" : ", whose text is in LICENSE.txt",
 		". Its authors are named where it was published.\n\nPacked as an artifact of Seshat.jl (https://github.com/Trumpingtons/Seshat.jl).")
 	String(take!(io))
@@ -553,7 +570,8 @@ is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its e
 `:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
 `:trocr_medieval_base_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
 `:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`), NewsEye Austrian
-(`:newseye_austrian_model`, `:newseye_austrian_weights`, `:newseye_austrian_characters`) or CASIA-HWDB2
+(`:newseye_austrian_model`, `:newseye_austrian_weights`, `:newseye_austrian_characters`,
+`:newseye_austrian_language_model`) or CASIA-HWDB2
 (`:casia_hwdb2_model`, `:casia_hwdb2_weights`, `:casia_hwdb2_characters`, `:casia_hwdb2_language_model`,
 `:casia_hwdb2_tokens`, `:casia_hwdb2_lexicon`); or the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
@@ -584,7 +602,7 @@ end
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2 (65 MB) and NewsEye Austrian
-(43 MB), which are otherwise downloaded the first time they are used, and any of those
+(70 MB), which are otherwise downloaded the first time they are used, and any of those
 installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
 those of Latin and English coming with Seshat. The folders of their artifacts.
 """
@@ -635,7 +653,8 @@ modern Chinese handwriting, which reads lines scaled to 128 rows, the height it 
 Base, NDLkotenOCR, Himanis, NewsEye Austrian and CASIA-HWDB2, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
-`CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`.
+`CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the
+text of its training lines, `CharacterLanguageModel(model_path(:newseye_austrian_language_model))`.
 """
 function load_model(name::Symbol)
 	# A PyLaia model by its published name, not by the folder of its artifact
