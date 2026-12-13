@@ -1,0 +1,1534 @@
+{
+ "versions": {
+  "scikit-learn": "1.10.0",
+  "beautifulsoup4": "4.15.0",
+  "numpy": "2.5.5"
+ },
+ "documents": {
+  "report": {
+   "pages": [
+    {
+     "width": 1240,
+     "blocks": [
+      {
+       "label": "doc_title",
+       "box": [
+        100,
+        80,
+        1140,
+        140
+       ],
+       "text": "A Report on Harvests"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        170,
+        600,
+        206
+       ],
+       "text": "1 Introduction"
+      },
+      {
+       "label": "text",
+       "box": [
+        100,
+        220,
+        1140,
+        400
+       ],
+       "text": "Some text.\nMore text."
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        420,
+        500,
+        448
+       ],
+       "text": "1.1 Data"
+      },
+      {
+       "label": "table",
+       "box": [
+        100,
+        460,
+        1100,
+        1500
+       ],
+       "text": "<table><tr><td>Year</td><td>Harvest</td><td>Note</td></tr><tr><td>1801</td><td>12</td><td>dry</td></tr><tr><td>1802</td><td>15</td><td>wet &amp; cold</td></tr></table>"
+      },
+      {
+       "label": "footer",
+       "box": [
+        100,
+        1600,
+        1140,
+        1630
+       ],
+       "text": "Report"
+      },
+      {
+       "label": "number",
+       "box": [
+        600,
+        1650,
+        640,
+        1680
+       ],
+       "text": "1"
+      }
+     ]
+    },
+    {
+     "width": 1240,
+     "blocks": [
+      {
+       "label": "header",
+       "box": [
+        100,
+        30,
+        1140,
+        60
+       ],
+       "text": "A Report on Harvests"
+      },
+      {
+       "label": "number",
+       "box": [
+        1150,
+        30,
+        1190,
+        60
+       ],
+       "text": "2"
+      },
+      {
+       "label": "table",
+       "box": [
+        105,
+        80,
+        1095,
+        700
+       ],
+       "text": "<table><tr><td>Ｙｅａｒ</td><td>Har vest</td><td>Note</td></tr><tr><td>1803</td><td>9</td><td>&quot;poor&quot;</td></tr><tr><td>1804</td><td>11</td><td>it&#x27;s &lt;fine&gt;</td></tr></table>"
+      },
+      {
+       "label": "text",
+       "box": [
+        100,
+        720,
+        1140,
+        800
+       ],
+       "text": "After the table."
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        820,
+        520,
+        856
+       ],
+       "text": "2 Results"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        870,
+        520,
+        898
+       ],
+       "text": "2.1 Tables"
+      },
+      {
+       "label": "table",
+       "box": [
+        100,
+        910,
+        1100,
+        1500
+       ],
+       "text": "<table><tr><td>A</td><td>B</td><td>C</td><td>D</td></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td></tr></table>"
+      },
+      {
+       "label": "vision_footnote",
+       "box": [
+        100,
+        1510,
+        1100,
+        1540
+       ],
+       "text": "Source: archive."
+      },
+      {
+       "label": "number",
+       "box": [
+        600,
+        1650,
+        640,
+        1680
+       ],
+       "text": "2"
+      }
+     ]
+    },
+    {
+     "width": 1240,
+     "blocks": [
+      {
+       "label": "table",
+       "box": [
+        100,
+        60,
+        1100,
+        500
+       ],
+       "text": "<table><tr><td>5</td><td colspan=\"2\">6 and 7</td><td>8</td></tr><tr><td>9</td><td>10</td><td>11</td><td>12</td></tr></table>"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        520,
+        400,
+        548
+       ],
+       "text": "Conclusion:"
+      },
+      {
+       "label": "text",
+       "box": [
+        100,
+        560,
+        1140,
+        590
+       ],
+       "text": "It rained."
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        600,
+        700,
+        660
+       ],
+       "text": "A Note on Sources\nand Methods"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        700,
+        520,
+        728
+       ],
+       "text": "References"
+      },
+      {
+       "label": "text",
+       "box": [
+        100,
+        740,
+        1140,
+        770
+       ],
+       "text": "Smith (1801)."
+      }
+     ]
+    }
+   ],
+   "paddlex": [
+    {
+     "texts": [
+      "A Report on Harvests",
+      "1 Introduction",
+      "Some text.\nMore text.",
+      "1.1 Data",
+      "<table><tr><td>Year</td><td>Harvest</td><td>Note</td></tr><tr><td>1801</td><td>12</td><td>dry</td></tr><tr><td>1802</td><td>15</td><td>wet &amp; cold</td></tr><tr><td>1803</td><td>9</td><td>\"poor\"</td></tr><tr><td>1804</td><td>11</td><td>it's &lt;fine&gt;</td></tr></table>",
+      "Report",
+      "1"
+     ],
+     "levels": [
+      null,
+      1,
+      null,
+      2,
+      null,
+      null,
+      null
+     ],
+     "joined": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "# A Report on Harvests\n\n## 1 Introduction\n\nSome text.\n\nMore text.\n\n### 1.1 Data\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Year</td><td style='text-align: center; word-wrap: break-word;'>Harvest</td><td style='text-align: center; word-wrap: break-word;'>Note</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>1801</td><td style='text-align: center; word-wrap: break-word;'>12</td><td style='text-align: center; word-wrap: break-word;'>dry</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>1802</td><td style='text-align: center; word-wrap: break-word;'>15</td><td style='text-align: center; word-wrap: break-word;'>wet &amp; cold</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>1803</td><td style='text-align: center; word-wrap: break-word;'>9</td><td style='text-align: center; word-wrap: break-word;'>\"poor\"</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>1804</td><td style='text-align: center; word-wrap: break-word;'>11</td><td style='text-align: center; word-wrap: break-word;'>it's &lt;fine&gt;</td></tr></table>"
+    },
+    {
+     "texts": [
+      "A Report on Harvests",
+      "2",
+      "",
+      "After the table.",
+      "2 Results",
+      "2.1 Tables",
+      "<table><tr><td>A</td><td>B</td><td>C</td><td>D</td></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td></tr><tr><td>5</td><td colspan=\"2\">6 and 7</td><td>8</td></tr><tr><td>9</td><td>10</td><td>11</td><td>12</td></tr></table>",
+      "Source: archive.",
+      "2"
+     ],
+     "levels": [
+      null,
+      null,
+      null,
+      null,
+      1,
+      2,
+      null,
+      null,
+      null
+     ],
+     "joined": [
+      null,
+      null,
+      [
+       1,
+       5
+      ],
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "\n\n\nAfter the table.\n\n## 2 Results\n\n### 2.1 Tables\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>A</td><td style='text-align: center; word-wrap: break-word;'>B</td><td style='text-align: center; word-wrap: break-word;'>C</td><td style='text-align: center; word-wrap: break-word;'>D</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>1</td><td style='text-align: center; word-wrap: break-word;'>2</td><td style='text-align: center; word-wrap: break-word;'>3</td><td style='text-align: center; word-wrap: break-word;'>4</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>5</td><td colspan=\"2\">6 and 7</td><td style='text-align: center; word-wrap: break-word;'>8</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>9</td><td style='text-align: center; word-wrap: break-word;'>10</td><td style='text-align: center; word-wrap: break-word;'>11</td><td style='text-align: center; word-wrap: break-word;'>12</td></tr></table>\n\nSource: archive."
+    },
+    {
+     "texts": [
+      "",
+      "Conclusion:",
+      "It rained.",
+      "A Note on Sources\nand Methods",
+      "References",
+      "Smith (1801)."
+     ],
+     "levels": [
+      null,
+      1,
+      null,
+      2,
+      1,
+      null
+     ],
+     "joined": [
+      [
+       2,
+       7
+      ],
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "\n\n\n## Conclusion:\n\nIt rained.\n\n### A Note on Sources and Methods\n\n## References\n\nSmith (1801)."
+    }
+   ]
+  },
+  "chain": {
+   "pages": [
+    {
+     "width": 1000,
+     "blocks": [
+      {
+       "label": "text",
+       "box": [
+        50,
+        50,
+        950,
+        100
+       ],
+       "text": "Counts by region."
+      },
+      {
+       "label": "table",
+       "box": [
+        50,
+        120,
+        950,
+        900
+       ],
+       "text": "<table><tr><td>Region</td><td>Count</td></tr><tr><td rowspan=\"2\">North</td><td>1</td></tr><tr><td>2</td></tr></table>"
+      }
+     ]
+    },
+    {
+     "width": 1000,
+     "blocks": [
+      {
+       "label": "table",
+       "box": [
+        52,
+        40,
+        948,
+        900
+       ],
+       "text": "<table><tr><td>Region</td><td>Count</td></tr><tr><td>South</td><td>3</td></tr></table>"
+      }
+     ]
+    },
+    {
+     "width": 1000,
+     "blocks": [
+      {
+       "label": "header_image",
+       "box": [
+        50,
+        5,
+        200,
+        30
+       ],
+       "text": ""
+      },
+      {
+       "label": "table",
+       "box": [
+        55,
+        40,
+        945,
+        400
+       ],
+       "text": "<table><tr><td>Region</td><td>Count</td></tr><tr><td>East</td><td>4</td></tr></table>"
+      },
+      {
+       "label": "footnote",
+       "box": [
+        50,
+        420,
+        950,
+        450
+       ],
+       "text": "Counts of 1850."
+      }
+     ]
+    }
+   ],
+   "paddlex": [
+    {
+     "texts": [
+      "Counts by region.",
+      "<table><tr><td>Region</td><td>Count</td></tr><tr><td rowspan=\"2\">North</td><td>1</td></tr><tr><td>2</td></tr><tr><td>South</td><td>3</td></tr><tr><td>East</td><td>4</td></tr></table>"
+     ],
+     "levels": [
+      null,
+      null
+     ],
+     "joined": [
+      null,
+      null
+     ],
+     "markdown": "Counts by region.\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Region</td><td style='text-align: center; word-wrap: break-word;'>Count</td></tr><tr><td rowspan=\"2\">North</td><td style='text-align: center; word-wrap: break-word;'>1</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>2</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>South</td><td style='text-align: center; word-wrap: break-word;'>3</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>East</td><td style='text-align: center; word-wrap: break-word;'>4</td></tr></table>"
+    },
+    {
+     "texts": [
+      ""
+     ],
+     "levels": [
+      null
+     ],
+     "joined": [
+      [
+       1,
+       2
+      ]
+     ],
+     "markdown": "\n"
+    },
+    {
+     "texts": [
+      "",
+      "",
+      "Counts of 1850."
+     ],
+     "levels": [
+      null,
+      null,
+      null
+     ],
+     "joined": [
+      null,
+      [
+       1,
+       2
+      ],
+      null
+     ],
+     "markdown": "\n"
+    }
+   ]
+  },
+  "apart": {
+   "pages": [
+    {
+     "width": 1200,
+     "blocks": [
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        40,
+        700,
+        80
+       ],
+       "text": "I. Background"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        90,
+        500,
+        120
+       ],
+       "text": "A. Sources"
+      },
+      {
+       "label": "table",
+       "box": [
+        100,
+        130,
+        1100,
+        600
+       ],
+       "text": "<table><tr><td>a</td><td>b</td></tr></table>"
+      },
+      {
+       "label": "text",
+       "box": [
+        100,
+        620,
+        1100,
+        700
+       ],
+       "text": "A table followed by text."
+      }
+     ]
+    },
+    {
+     "width": 1200,
+     "blocks": [
+      {
+       "label": "table",
+       "box": [
+        100,
+        40,
+        1100,
+        300
+       ],
+       "text": "<table><tr><td>c</td><td>d</td></tr></table>"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        320,
+        400,
+        344
+       ],
+       "text": "(1) Wills"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        360,
+        600,
+        400
+       ],
+       "text": "第一章 总论"
+      },
+      {
+       "label": "table",
+       "box": [
+        300,
+        420,
+        900,
+        900
+       ],
+       "text": "<table><tr><td>e</td><td>f</td></tr></table>"
+      }
+     ]
+    },
+    {
+     "width": 1200,
+     "blocks": [
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        40,
+        700,
+        80
+       ],
+       "text": "II. Findings"
+      },
+      {
+       "label": "table",
+       "box": [
+        100,
+        100,
+        1100,
+        500
+       ],
+       "text": "<table><tr><td>g</td><td>h</td></tr></table>"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        520,
+        500,
+        550
+       ],
+       "text": "B. Prices"
+      },
+      {
+       "label": "table",
+       "box": [
+        100,
+        560,
+        1100,
+        900
+       ],
+       "text": "<table><tr><td>1</td><td>2</td><td>3</td></tr></table>"
+      }
+     ]
+    },
+    {
+     "width": 1200,
+     "blocks": [
+      {
+       "label": "table",
+       "box": [
+        100,
+        40,
+        1100,
+        300
+       ],
+       "text": "<table><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr><tr><td colspan=\"5\">all</td></tr></table>"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        50,
+        320,
+        80,
+        920
+       ],
+       "text": "ACKNOWLEDGMENTS"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        320,
+        900,
+        372
+       ],
+       "text": "An Untitled Part"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        380,
+        300,
+        398
+       ],
+       "text": "a small heading"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        400,
+        600,
+        440
+       ],
+       "text": "3. Last words"
+      },
+      {
+       "label": "paragraph_title",
+       "box": [
+        100,
+        450,
+        600,
+        474
+       ],
+       "text": "3.1.2 Very last"
+      }
+     ]
+    }
+   ],
+   "paddlex": [
+    {
+     "texts": [
+      "I. Background",
+      "A. Sources",
+      "<table><tr><td>a</td><td>b</td></tr></table>",
+      "A table followed by text."
+     ],
+     "levels": [
+      1,
+      2,
+      null,
+      null
+     ],
+     "joined": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "## I. Background\n\n### A. Sources\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>a</td><td style='text-align: center; word-wrap: break-word;'>b</td></tr></table>\n\nA table followed by text."
+    },
+    {
+     "texts": [
+      "<table><tr><td>c</td><td>d</td></tr></table>",
+      "(1) Wills",
+      "第一章 总论",
+      "<table><tr><td>e</td><td>f</td></tr></table>"
+     ],
+     "levels": [
+      null,
+      4,
+      4,
+      null
+     ],
+     "joined": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>c</td><td style='text-align: center; word-wrap: break-word;'>d</td></tr></table>\n\n##### (1) Wills\n\n##### 第一章 总论\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>e</td><td style='text-align: center; word-wrap: break-word;'>f</td></tr></table>"
+    },
+    {
+     "texts": [
+      "II. Findings",
+      "<table><tr><td>g</td><td>h</td></tr></table>",
+      "B. Prices",
+      "<table><tr><td>1</td><td>2</td><td>3</td></tr></table>"
+     ],
+     "levels": [
+      1,
+      null,
+      2,
+      null
+     ],
+     "joined": [
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "## II. Findings\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>g</td><td style='text-align: center; word-wrap: break-word;'>h</td></tr></table>\n\n### B. Prices\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>1</td><td style='text-align: center; word-wrap: break-word;'>2</td><td style='text-align: center; word-wrap: break-word;'>3</td></tr></table>"
+    },
+    {
+     "texts": [
+      "<table><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td></tr><tr><td colspan=\"5\">all</td></tr></table>",
+      "ACKNOWLEDGMENTS",
+      "An Untitled Part",
+      "a small heading",
+      "3. Last words",
+      "3.1.2 Very last"
+     ],
+     "levels": [
+      null,
+      1,
+      1,
+      2,
+      5,
+      7
+     ],
+     "joined": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "markdown": "\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>1</td><td style='text-align: center; word-wrap: break-word;'>2</td><td style='text-align: center; word-wrap: break-word;'>3</td><td style='text-align: center; word-wrap: break-word;'>4</td><td style='text-align: center; word-wrap: break-word;'>5</td></tr><tr><td colspan=\"5\">all</td></tr></table>\n\n## ACKNOWLEDGMENTS\n\n## An Untitled Part\n\n### a small heading\n\n###### 3. Last words\n\n######## 3.1.2 Very last"
+    }
+   ]
+  }
+ },
+ "heights": [
+  {
+   "heights": [
+    30
+   ],
+   "levels": [
+    [
+     30,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    30,
+    30
+   ],
+   "levels": [
+    [
+     30,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    20,
+    30
+   ],
+   "levels": [
+    [
+     20,
+     2
+    ],
+    [
+     30,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    10,
+    20,
+    30
+   ],
+   "levels": [
+    [
+     10,
+     3
+    ],
+    [
+     20,
+     2
+    ],
+    [
+     30,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    10,
+    11,
+    12,
+    30,
+    31,
+    50
+   ],
+   "levels": [
+    [
+     10,
+     4
+    ],
+    [
+     11,
+     3
+    ],
+    [
+     12,
+     3
+    ],
+    [
+     30,
+     2
+    ],
+    [
+     31,
+     2
+    ],
+    [
+     50,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    40,
+    40,
+    40,
+    22,
+    22,
+    18,
+    18,
+    18,
+    30,
+    12,
+    12,
+    56
+   ],
+   "levels": [
+    [
+     12,
+     4
+    ],
+    [
+     18,
+     3
+    ],
+    [
+     22,
+     3
+    ],
+    [
+     30,
+     3
+    ],
+    [
+     40,
+     2
+    ],
+    [
+     56,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    14,
+    14,
+    15,
+    15,
+    16,
+    16,
+    28,
+    28,
+    29,
+    44
+   ],
+   "levels": [
+    [
+     14,
+     4
+    ],
+    [
+     15,
+     4
+    ],
+    [
+     16,
+     3
+    ],
+    [
+     28,
+     2
+    ],
+    [
+     29,
+     2
+    ],
+    [
+     44,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    24,
+    36,
+    28,
+    36,
+    30,
+    60,
+    28,
+    36,
+    28,
+    28,
+    52,
+    24,
+    18,
+    18,
+    22
+   ],
+   "levels": [
+    [
+     18,
+     4
+    ],
+    [
+     22,
+     4
+    ],
+    [
+     24,
+     3
+    ],
+    [
+     28,
+     3
+    ],
+    [
+     30,
+     3
+    ],
+    [
+     36,
+     2
+    ],
+    [
+     52,
+     1
+    ],
+    [
+     60,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24,
+    15,
+    29,
+    20,
+    11,
+    25,
+    16,
+    30,
+    21,
+    12,
+    26,
+    17,
+    31,
+    22,
+    13,
+    27,
+    18,
+    32,
+    23,
+    14,
+    28,
+    19,
+    10,
+    24
+   ],
+   "levels": [
+    [
+     10,
+     4
+    ],
+    [
+     11,
+     4
+    ],
+    [
+     12,
+     4
+    ],
+    [
+     13,
+     4
+    ],
+    [
+     14,
+     4
+    ],
+    [
+     15,
+     3
+    ],
+    [
+     16,
+     3
+    ],
+    [
+     17,
+     3
+    ],
+    [
+     18,
+     3
+    ],
+    [
+     19,
+     3
+    ],
+    [
+     20,
+     3
+    ],
+    [
+     21,
+     2
+    ],
+    [
+     22,
+     2
+    ],
+    [
+     23,
+     2
+    ],
+    [
+     24,
+     2
+    ],
+    [
+     25,
+     2
+    ],
+    [
+     26,
+     2
+    ],
+    [
+     27,
+     1
+    ],
+    [
+     28,
+     1
+    ],
+    [
+     29,
+     1
+    ],
+    [
+     30,
+     1
+    ],
+    [
+     31,
+     1
+    ],
+    [
+     32,
+     1
+    ]
+   ]
+  },
+  {
+   "heights": [
+    13,
+    16,
+    21,
+    28,
+    37,
+    48,
+    20,
+    35,
+    52,
+    30,
+    51,
+    33,
+    17,
+    44,
+    32,
+    22,
+    14,
+    49,
+    45,
+    43,
+    43,
+    45,
+    49,
+    14,
+    22,
+    32,
+    44,
+    17,
+    33,
+    51,
+    30,
+    52,
+    35,
+    20,
+    48,
+    37,
+    28,
+    21,
+    16,
+    13
+   ],
+   "levels": [
+    [
+     13,
+     4
+    ],
+    [
+     14,
+     4
+    ],
+    [
+     16,
+     4
+    ],
+    [
+     17,
+     4
+    ],
+    [
+     20,
+     4
+    ],
+    [
+     21,
+     4
+    ],
+    [
+     22,
+     4
+    ],
+    [
+     28,
+     3
+    ],
+    [
+     30,
+     3
+    ],
+    [
+     32,
+     3
+    ],
+    [
+     33,
+     3
+    ],
+    [
+     35,
+     3
+    ],
+    [
+     37,
+     3
+    ],
+    [
+     43,
+     2
+    ],
+    [
+     44,
+     2
+    ],
+    [
+     45,
+     2
+    ],
+    [
+     48,
+     1
+    ],
+    [
+     49,
+     1
+    ],
+    [
+     51,
+     1
+    ],
+    [
+     52,
+     1
+    ]
+   ]
+  }
+ ]
+}

@@ -500,6 +500,9 @@ them to; the kinds of `PADDLEOCRVL_MARKDOWN_IGNORE` left out; the regions apart 
 """
 function paddleocrvl_markdown(blocks::AbstractVector, width::Integer)
 	normal(s) = replace(replace(s, "\n\n" => "\n"), "\n" => "\n\n")
+	# a title with a level from `restructure_pages` with one `#` more than its level, as PaddleX's `format_para_title`
+	paragraph_title(b) = (level = hasproperty(b, :level) ? b.level : nothing;
+		level === nothing ? markdown_title(b.text) : collapse_newlines("#" ^ (level + 1) * " " * b.text))
 	function image(b)
 		x0, y0, x1, y1 = b.region.box
 		path = "imgs/img_in_$(b.region.label)_box_$(x0)_$(y0)_$(x1)_$(y1).jpg"
@@ -508,7 +511,7 @@ function paddleocrvl_markdown(blocks::AbstractVector, width::Integer)
 	table(b) = "\n" * replace(b.text, "<table>" => "<table border=1 style='margin: auto; word-wrap: break-word;'>",
 		"<th>" => "<th style='text-align: center; word-wrap: break-word;'>", "<td>" => "<td style='text-align: center; word-wrap: break-word;'>")
 	handlers = Dict{String, Function}(
-		"paragraph_title" => b -> markdown_title(b.text), "abstract_title" => b -> markdown_title(b.text),
+		"paragraph_title" => paragraph_title, "abstract_title" => b -> markdown_title(b.text),
 		"reference_title" => b -> markdown_title(b.text), "content_title" => b -> markdown_title(b.text),
 		"doc_title" => b -> collapse_newlines("# " * b.text), "table_title" => b -> centred_html(b.text),
 		"figure_title" => b -> centred_html(b.text), "chart_title" => b -> centred_html(b.text),
@@ -535,14 +538,14 @@ function paddleocrvl_markdown(blocks::AbstractVector, width::Integer)
 end
 
 """
-	read_page_regions(model::PaddleOCRVLRecogniser, page; layout = nothing, merge = true) -> (; regions, markdown)
+	read_page_regions(model::PaddleOCRVLRecogniser, page; layout = nothing, merge = true) -> (; regions, markdown, width)
 
 The page `page` (a path, or an image of bands, width and height, as `read_image` reads it) read as PaddleOCR-VL-1.8's
 pipeline in PaddleX 3.8 reads it: its regions found by PP-DocLayoutV4 with the pipeline's settings
 (`PADDLEOCR_VL_LAYOUT`), `layout` the [`DocLayoutSegmenter`](@ref) to find them with, loaded with `load_segmenter(:pp_doclayoutv4)`
 when `nothing`; each read by `model` as [`read_regions`](@ref) reads it, those of text that go together joined unless
 `merge = false`; and the page written as Markdown, as [`paddleocrvl_markdown`](@ref) writes it. `regions` holds, for
-each region in reading order, its `region`, its `group` and its `text`. The page is not straightened, as the
+each region in reading order, its `region`, its `group` and its `text`; `width` is the page's width in pixels. The page is not straightened, as the
 pipeline does not by default.
 """
 function read_page_regions(model::PaddleOCRVLRecogniser, page::Union{AbstractString, AbstractArray{UInt8, 3}};
@@ -551,7 +554,7 @@ function read_page_regions(model::PaddleOCRVLRecogniser, page::Union{AbstractStr
 	layout === nothing && (layout = load_segmenter(:pp_doclayoutv4))
 	found = analyse_layout(layout, image; PADDLEOCR_VL_LAYOUT...)
 	regions = read_regions(model, image, found.regions; layout_shape_mode = layout.settings.layout_shape_mode, merge)
-	(regions = regions, markdown = paddleocrvl_markdown(regions, size(image, 2)))
+	(regions = regions, markdown = paddleocrvl_markdown(regions, size(image, 2)), width = size(image, 2))
 end
 
 """
@@ -562,8 +565,8 @@ Each page of `files` read by PaddleOCR-VL region by region, as [`read_page_regio
 regions PP-DocLayoutV4 found on it (`regions`, as [`analyse_pages`](@ref) gives them, with PaddleOCR-VL-1.8's
 settings, `PADDLEOCR_VL_LAYOUT`): on its image in `images` (each of `files` turned over, say, a path or an image of bands, width and height), each region read as
 [`read_regions`](@ref) reads it, with `layout_shape_mode` and `merge`, and the page written as Markdown
-([`paddleocrvl_markdown`](@ref)). For each page, its `regions` (each with its `region`, `group` and `text`) and its
-`markdown`. Prints, for each page, the number of its regions read and the time it took.
+([`paddleocrvl_markdown`](@ref)). For each page, its `regions` (each with its `region`, `group` and `text`), its `markdown`
+and its `width` in pixels; [`restructure_pages`](@ref) puts the pages together. Prints, for each page, the number of its regions read and the time it took.
 """
 function read_pages_regions(model::PaddleOCRVLRecogniser, files, regions, images = files;
 		layout_shape_mode::AbstractString = "auto", merge::Bool = true)
@@ -575,7 +578,7 @@ function read_pages_regions(model::PaddleOCRVLRecogniser, files, regions, images
 			read = read_regions(model, page, found; layout_shape_mode, merge)
 			n = count(r -> !isempty(r.text), read)
 			println(basename(file), ": ", n, n == 1 ? " region" : " regions", " read in ", page_time(time() - started))
-			(regions = read, markdown = paddleocrvl_markdown(read, size(page, 2)))
+			(regions = read, markdown = paddleocrvl_markdown(read, size(page, 2)), width = size(page, 2))
 		end
 	finally
 		free_buffers!(model)

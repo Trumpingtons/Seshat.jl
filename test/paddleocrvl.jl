@@ -120,3 +120,23 @@ get(ENV, "SESHAT_TEST_PADDLEOCRVL", "false") == "true" && include("paddleocrvl_m
 	@test size(Seshat.read_image(joinpath(folder, "p1", "imgs", "img_in_image_box_10_5_20_15.jpg"))) == (3, 10, 10)
 	@test occursin("<body>\n<table><tr><td>1</td></tr></table>\n</body>", read(joinpath(folder, "p1", "p1.table1.html"), String))
 end
+
+# PaddleX 3.8's merge_tables_across_pages, assign_levels_to_parsing_res and MarkdownConverter, as its pipeline's
+# restructure_pages calls them, on made-up documents (tables that run on to the next page and tables that do not,
+# titles of each kind of numbering and of different heights), and sklearn 1.10's KMeans, through PaddleX's
+# cluster_global_heights, on lists of heights (paddleocrvl_restructure.json)
+
+@testset "PaddleOCR-VL: pages put together as PaddleX puts them together" begin
+	reference = Seshat.JSON.parsefile(joinpath(DATA, "paddleocrvl_restructure.json"))
+	page(p) = (regions = [(region = LayoutRegion(b["label"], 0, 0.9f0, Tuple(Int.(b["box"])), nothing, i), group = nothing,
+		text = b["text"]) for (i, b) in enumerate(p["blocks"])], markdown = "", width = p["width"])
+	result(pages) = [Dict("texts" => [r.text for r in p.regions], "levels" => [r.level for r in p.regions],
+		"joined" => [r.joined === nothing ? nothing : collect(r.joined) for r in p.regions], "markdown" => p.markdown) for p in pages]
+	documents = reference["documents"]
+	@test Dict(name => result(restructure_pages(page.(d["pages"]))) for (name, d) in documents) == Dict(name => d["paddlex"] for (name, d) in documents)
+	@test [sort([[h, l] for (h, l) in Seshat.height_levels(Int.(c["heights"]))]) for c in reference["heights"]] == [c["levels"] for c in reference["heights"]]
+	# with neither, each page as it was read, written again
+	pages = page.(documents["report"]["pages"])
+	@test [(p.markdown, [(r.text, r.level, r.joined) for r in p.regions]) for p in restructure_pages(pages; merge_tables = false, relevel_titles = false)] ==
+		[(paddleocrvl_markdown(p.regions, p.width), [(r.text, nothing, nothing) for r in p.regions]) for p in pages]
+end

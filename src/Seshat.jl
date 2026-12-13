@@ -58,7 +58,7 @@ export PPOCRRecogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
 export TrOCRRecogniser, load_trocr, load_ndlkotenocr
-export PaddleOCRVLRecogniser, load_paddleocr_vl, read_regions, read_page_regions, read_pages_regions, paddleocrvl_markdown, write_parsed_document, PARSED_FORMATS
+export PaddleOCRVLRecogniser, load_paddleocr_vl, read_regions, read_page_regions, read_pages_regions, paddleocrvl_markdown, restructure_pages, write_parsed_document, PARSED_FORMATS
 export PyLaiaRecogniser, load_pylaia
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
@@ -157,6 +157,7 @@ include("doclayoutpost.jl")
 include("formulasplit.jl")
 include("doclayoutcrops.jl")
 include("paddleocrvl_regions.jl")
+include("paddleocrvl_restructure.jl")
 include("layoutlines.jl")
 include("identify.jl")
 include("workflow.jl")

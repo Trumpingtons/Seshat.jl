@@ -2499,12 +2499,20 @@ delimiters of LaTeX written as \texttt{\$} and \texttt{\$\$}; and the OTSL of a 
 does the three in one call: the regions found, read and written. For a document of several pages, \fn{read\_pages\_regions}
 reads each page from the regions \fn{analyse\_pages} found, and \fn{write\_parsed\_document} writes it as Markdown, a file
 to a page and one for the whole, with the pictures of its images, as plain text and with each table as an HTML page;
+\fn{restructure\_pages} first puts the pages together, as PaddleX 3.8's \texttt{restructure\_pages} does: a table that runs
+on to the next page joined into the last table of the page before, and each title of a paragraph given a level from
+its numbering, its words and the height of its lines, the heights gathered in up to four clusters by k-means, as
+scikit-learn's KMeans finds them from the same random start;
 \fn{example\_document(:seshat\_pages, folder)} downloads two pages to try them on, page 3 of this vignette and a page
 of formulas. Given the regions Seshat found and the answers its
 PaddleOCR-VL-1.8 wrote, PaddleX 3.8's pipeline writes the same Markdown as Seshat, to the byte, on four pages (page 3
 of this vignette, with its table of 15 rows; a page of 12 formulas and their numbers; a page of three paragraphs; and
 page 28, with its figure, written as PaddleX's \texttt{<img>} tag), and joins the same regions of text into the same
-images on made-up pages; Seshat reads such a page in about 3 minutes on an Apple M4, 2.5 of them for the table. On three crops (a line of folio
+images on made-up pages; on three made-up documents of three and four pages, Seshat joins the same
+tables, gives the same levels and writes the same Markdown as PaddleX's \texttt{merge\_tables\_across\_pages},
+\texttt{assign\_levels\_to\_parsing\_res} and \texttt{MarkdownConverter}, and on ten lists of heights, of 1 to 300
+titles, the same levels as scikit-learn 1.10;
+Seshat reads such a page in about 3 minutes on an Apple M4, 2.5 of them for the table. On three crops (a line of folio
 228r of Leipzig, Universitätsbibliothek, Ms 758, a paragraph of a page of this vignette and a formula of two cases),
 Seshat prepares the same pixel values as Transformers 5.8.1, their sum to the last digit, and writes the same tokens,
 with the same five most probable at every step; the image's tokens after the projector come out within 0.0002, and the
