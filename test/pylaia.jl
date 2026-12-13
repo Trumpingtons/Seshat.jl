@@ -287,6 +287,49 @@ end
 	@test maximum(maximum(abs.(a .- t)) for (a, t) in zip(alone, together)) <= 1e-6
 end
 
+@testset "PyLaia: the model's tensors, summary and checks" begin
+	# fixed_laia's trained weights, counted by hand: the first convolution 3 × 3 × 1 × 3 = 27 without bias and its batch
+	# normalisation's 3 + 3; the second 3 × 3 × 3 × 2 + 2 = 56; each direction of each LSTM layer 16 × 8 + 16 × 4 + 16 + 16
+	# = 224, four of them; the output 5 × 8 + 5 = 45: 1,030 in all, the running mean and variance not trained
+	model = fixed_laia()
+	tensors = weight_tensors(model)
+	@test (Seshat.trained_weights(model), length(tensors), first(tensors).name, first(tensors).shape, tensors[4].name, last(tensors).name,
+		sum(t -> t.count, tensors)) == (1030, 25, "conv.0.conv.weight", [3, 1, 3, 3], "conv.0.batchnorm.running_mean", "linear.bias", 1036)
+	folder = joinpath(mktempdir(), "fixed")
+	save_model(folder, model)
+	loaded = load_model(folder)
+	summary = joinpath(mktempdir(), "fixed.weights.json")
+	write_model_summary(summary, loaded; name = "Fixed", source = folder)
+	described = JSON.parsefile(summary)
+	@test (described["architecture"], described["input"]["height"], length(described["labels"])) == ("LaiaCRNN", 0, 5)
+	@test model_record(loaded; name = "Fixed", source = folder)["sha256"] == bytes2hex(open(Seshat.SHA.sha256, joinpath(folder, "weights.ckpt")))
+	# Every tensor of weights.ckpt where the network expects it; a, b and c among the labels, d not: 1 of the 8 letters
+	checks = check_model(loaded; text = "abc ab ca d", source = folder)
+	@test (checks.architecture_matches, length(checks.architecture), checks.alphabet_matches, checks.coverage.lacking,
+		checks.coverage.share) == (true, 25, true, ['d' => 1], 1 / 8)
+end
+
+@testset "Views of one reading" begin
+	# fixed_laia reads the lines of a page once, its outputs kept: decoded, the text recognise_pages reads
+	model = load_model(let folder = joinpath(mktempdir(), "fixed"); save_model(folder, fixed_laia()); folder; end)
+	pages = read_pages([joinpath(DATA, "page.alto.xml")])
+	outputs = redirect_stdout(devnull) do
+		read_pages_outputs(model, pages)
+	end
+	@test (ctc_trained(model), length(outputs), [p.text for p in recognise(outputs[1])] == [p.text for p in only(recognise_pages(model, pages))]) ==
+		(true, 1, true)
+	# Two views of two pages of two lines, differing on page b's second line alone
+	named = [(image = "/x/a.png",), (image = "/x/b.png",)]
+	line(text) = (text = text,)
+	plain, other = [[line("ab"), line("cd")], [line("ef"), line("gh")]], [[line("ab"), line("cd")], [line("ef"), line("gk")]]
+	@test view_readings(named, other) == Dict("a" => ["ab", "cd"], "b" => ["ef", "gk"])
+	file = tempname()
+	open(io -> redirect_stdout(() -> show_view_differences(named, ["Plain" => plain, "Other" => other]), io), file, "w")
+	printed = read(file, String)
+	@test printed == "b.png, line 2:\n  Plain  gh\n  Other  gk\n1 of 4 lines differ between the views\n  Other: 1 lines changed from Plain\n"
+	@test_throws ArgumentError show_view_differences(named, ["Plain" => plain])
+end
+
 if haskey(ENV, "SESHAT_TEST_PYLAIA")
 	@testset "PyLaia: Himanis as ONNX" begin
 		model = load_model(HIMANIS)

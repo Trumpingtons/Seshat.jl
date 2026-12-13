@@ -231,3 +231,192 @@ function write_arpa(path::AbstractString, model::CharacterLanguageModel)
 	end
 	path
 end
+
+"""
+	language_model_log_probabilities(model::CharacterLanguageModel, texts) -> Vector{Float64}
+
+The natural logarithm of the probability of each character of each line of `texts`, and of the end of each line, after
+the characters before it on the line, as [`character_log_probability`](@ref) reads them, the lines in the model's
+Unicode form, each run of spaces one space.
+"""
+function language_model_log_probabilities(model::CharacterLanguageModel, texts)
+	logs = Float64[]
+	for text in texts
+		line = model_line(text, model.form)
+		isempty(line) && continue
+		context = string(LINE_START)
+		for c in line
+			push!(logs, character_log_probability(model, context, c))
+			context = language_context(model, context, c)
+		end
+		push!(logs, character_log_probability(model, context, LINE_END))
+	end
+	isempty(logs) && throw(ArgumentError("There is no line of text to measure the model on."))
+	logs
+end
+
+"""
+	perplexity(model::CharacterLanguageModel, texts) -> Float64
+
+The perplexity of `model` on the lines `texts`: e to the mean of minus the natural logarithm of the probability of each
+character of each line, and of its end, after the characters before it on the line. The number of characters, on
+average, among which the model hesitates at each: the lower, the better it foresees the lines. Measured on lines it was
+not estimated from, it says how well it will foresee the lines of a reading.
+"""
+function perplexity(model::CharacterLanguageModel, texts)
+	logs = language_model_log_probabilities(model, texts)
+	exp(-sum(logs) / length(logs))
+end
+
+"""
+	mixture_weight(a::CharacterLanguageModel, b::CharacterLanguageModel, texts; iterations = 100) -> Float64
+
+The weight of `a`, from 0 to 1, in the mixture of `a` and `b` ([`mix_language_models`](@ref)) that gives the lines
+`texts` the lowest perplexity, found by expectation-maximisation, as SRILM's `compute-best-mix` finds it: from 0.5,
+the mean over the characters of the share of the mixture's probability that comes from `a`, again and again, until it
+changes by less than 10^-6.
+"""
+function mixture_weight(a::CharacterLanguageModel, b::CharacterLanguageModel, texts; iterations::Integer = 100)
+	pa, pb = exp.(language_model_log_probabilities(a, texts)), exp.(language_model_log_probabilities(b, texts))
+	weight = 0.5
+	for _ in 1:iterations
+		next = sum(@. weight * pa / (weight * pa + (1 - weight) * pb)) / length(pa)
+		converged = abs(next - weight) < 1e-6
+		weight = next
+		converged && break
+	end
+	weight
+end
+
+"""
+	mix_language_models(a, b; weight, name = a.name * " + " * b.name) -> CharacterLanguageModel
+
+One language model of characters, in the ARPA form, from `a` and `b` mixed by linear interpolation, as SRILM's
+`ngram -mix-lm -lambda` writes one: each n-gram of either, up to the longer order, given `weight` times its probability
+in `a` and `1 - weight` times its probability in `b`, each read by back-off; the unknown character mixed alike; and the
+back-off weight of each history computed again, so that the probabilities after it add up to one: what the n-grams
+that follow it leave, over what the history one character shorter gives the same characters. Both must write their
+characters in the same Unicode form.
+"""
+function mix_language_models(a::CharacterLanguageModel, b::CharacterLanguageModel; weight::Real,
+		name::AbstractString = a.name * " + " * b.name)
+	0 <= weight <= 1 || throw(ArgumentError("weight is from 0 to 1, not $(weight)."))
+	a.form == b.form || throw(ArgumentError("The models write their characters in different Unicode forms, $(a.form) and $(b.form)."))
+	order = max(a.order, b.order)
+	start = string(LINE_START)
+	grams = union(keys(a.entries), keys(b.entries))
+	# every history of an n-gram is an n-gram of the model, as ARPA has them
+	for gram in collect(grams), n in 1:length(gram) - 1
+		push!(grams, first(gram, n))
+	end
+	mixed(pa, pb) = log(weight * exp(pa) + (1 - weight) * exp(pb))
+	probability(model, gram) = character_log_probability(model, chop(gram; head = 0, tail = 1), last(gram))
+	entries = Dict{String, NTuple{2, Float32}}()
+	for gram in grams
+		p = gram == start ? Float64(-99 * log(10)) : mixed(probability(a, gram), probability(b, gram))
+		entries[gram] = (Float32(p), 0.0f0)
+	end
+	model = CharacterLanguageModel(String(name), order, a.form, entries, Float32(mixed(a.unknown, b.unknown)))
+	# the characters that follow each history, by the history's length
+	following = Dict{String, Vector{Char}}()
+	for gram in grams
+		length(gram) >= 2 && push!(get!(following, chop(gram; head = 0, tail = 1), Char[]), last(gram))
+	end
+	for n in 1:order - 1, (history, characters) in following
+		length(history) == n || continue
+		shorter = chop(history; head = 1, tail = 0)
+		kept = sum(c -> exp(entries[history * c][1]), characters)
+		lower = sum(c -> exp(character_log_probability(model, shorter, c)), characters)
+		backoff = log(max(1 - kept, 1e-12) / max(1 - lower, 1e-12))
+		entries[history] = (entries[history][1], Float32(backoff))
+	end
+	model
+end
+
+"""
+	split_lines(texts; share = 0.1, seed = 1) -> (training, validation)
+
+The lines `texts` parted at random, the same way for the same `seed`: `share` of them, at least one, set aside to
+measure a language model on (`validation`), the others to estimate it from (`training`).
+"""
+function split_lines(texts; share::Real = 0.1, seed::Integer = 1)
+	0 < share < 1 || throw(ArgumentError("share is between 0 and 1, not $(share)."))
+	lines = [String(text) for text in texts if !isempty(strip(text))]
+	length(lines) >= 2 || throw(ArgumentError("At least two lines of text are needed, to estimate from and to measure on."))
+	order = Random.shuffle(Random.MersenneTwister(seed), eachindex(lines))
+	k = clamp(round(Int, share * length(lines)), 1, length(lines) - 1)
+	lines[sort(order[k + 1:end])], lines[sort(order[1:k])]
+end
+
+"""
+	fine_tune_language_model(base, texts; validation_share = 0.1, weight = nothing, seed = 1, name)
+		-> NamedTuple
+
+A language model of characters `base` adapted to the lines `texts`: a model of the same order estimated from them
+([`CharacterLanguageModel`](@ref)), less `validation_share` of them set aside ([`split_lines`](@ref)), mixed with `base`
+([`mix_language_models`](@ref)) by `weight`, the share of the new one, or, when it is `nothing`, by the weight that
+gives the lines set aside the lowest perplexity ([`mixture_weight`](@ref)). Gives `model`, the mixture; `weight`;
+`perplexity`, that of `base`, of the model of `texts` alone and of the mixture on the lines set aside; and the numbers
+of `training` and `validation` lines.
+
+```julia
+base = CharacterLanguageModel(model_path(:himanis_language_model))
+tuned = fine_tune_language_model(base, transcription_lines("my_pages"); name = "Himanis 6-Gram + my pages")
+write_arpa("himanis_my_pages.arpa", tuned.model)
+```
+"""
+function fine_tune_language_model(base::CharacterLanguageModel, texts; validation_share::Real = 0.1, weight = nothing,
+		seed::Integer = 1, name::AbstractString = base.name * " + texts")
+	training, validation = split_lines(texts; share = validation_share, seed)
+	own = CharacterLanguageModel(training; order = base.order, name, form = base.form)
+	chosen = weight === nothing ? mixture_weight(own, base, validation) : Float64(weight)
+	model = mix_language_models(own, base; weight = chosen, name)
+	(model = model, weight = chosen,
+		perplexity = (base = perplexity(base, validation), own = perplexity(own, validation), mixed = perplexity(model, validation)),
+		training = length(training), validation = length(validation))
+end
+
+"""
+	estimate_language_model(texts; order = 6, validation_share = 0.1, seed = 1, name = "characters", form = :NFC)
+		-> NamedTuple
+
+A new language model of characters of the lines `texts`, as [`CharacterLanguageModel`](@ref) estimates it, from all of
+them (`model`), with its perplexity on `validation_share` of them ([`split_lines`](@ref)) measured with a model of the
+others alone, so that it is measured on lines it was not estimated from; and the numbers of `training` and
+`validation` lines.
+"""
+function estimate_language_model(texts; order::Integer = 6, validation_share::Real = 0.1, seed::Integer = 1,
+		name::AbstractString = "characters", form::Symbol = :NFC)
+	training, validation = split_lines(texts; share = validation_share, seed)
+	measured = CharacterLanguageModel(training; order, name, form)
+	(model = CharacterLanguageModel([training; validation]; order, name, form), perplexity = perplexity(measured, validation),
+		training = length(training), validation = length(validation))
+end
+
+"""
+	transcription_lines(path) -> Vector{String}
+
+The lines of text of a transcription, to estimate a language model of characters from: those of the ALTO or PAGE files,
+or of the `.txt` files, one line of writing to a line, of the folder or file `path` ([`transcription_text`](@ref)), the
+empty ones left out.
+"""
+transcription_lines(path::AbstractString) = [String(line) for line in split(transcription_text(path), '\n') if !isempty(strip(line))]
+
+"""
+	save_language_model(path, model::CharacterLanguageModel; description...) -> path
+
+Writes `model` to `path` in the ARPA format ([`write_arpa`](@ref)), and beside it, under the same name with `.json`,
+its description, which Pollis reads to offer it: its name, order and number of n-grams, with the entries of
+`description` (as `recognition_model`, `base`, `weight`, `perplexity`, `source`, `lines`).
+"""
+function save_language_model(path::AbstractString, model::CharacterLanguageModel; description...)
+	mkpath(dirname(abspath(path)))
+	write_arpa(path, model)
+	entries = Dict{String, Any}("name" => model.name, "order" => model.order, "ngrams" => length(model.entries), "form" => string(model.form),
+		"file" => basename(path))
+	for (key, value) in description
+		entries[String(key)] = value isa NamedTuple ? Dict(String(k) => v for (k, v) in pairs(value)) : value
+	end
+	write(splitext(path)[1] * ".json", JSON.json(entries))
+	path
+end

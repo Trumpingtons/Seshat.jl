@@ -63,6 +63,9 @@ export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_co
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch, CharacterLanguageModel, write_arpa, character_log_probability
 export Reading, read_outputs, apply_lexicon, apply_language_model
+export read_pages_outputs, view_readings, show_view_differences, ctc_trained
+export perplexity, mixture_weight, mix_language_models, split_lines, fine_tune_language_model, estimate_language_model
+export transcription_lines, save_language_model
 export identify_script, ScriptIdentification, ScriptReading
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 export transcription_words, word_frequencies, show_word_frequencies, concordance, show_concordance, uncertain_lines, show_uncertain_lines
@@ -135,6 +138,7 @@ include("trocr.jl")
 include("pylaia.jl")
 include("pylaia_training.jl")
 include("pylaia_onnx.jl")
+include("pylaia_summary.jl")
 include("rtmdet.jl")
 include("xycut.jl")
 include("character_model.jl")

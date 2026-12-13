@@ -90,3 +90,91 @@
 	@test both.description == "beam search with the lexicon words (1 word) and the language model characters (characters, order 3, weight 1.0)"
 	@test_throws ArgumentError LexiconSearch(labels, nothing)
 end
+
+# Perplexity, the lines set aside, the mixture of two models and its weight, a new model and one fine-tuned, saved with
+# their description, on the models above: the values worked out by hand in the comments
+@testset "Language models of characters made from texts" begin
+	S, E = Seshat.LINE_START, Seshat.LINE_END
+	p(model, context, c) = exp(character_log_probability(model, context, c))
+	model = CharacterLanguageModel(["ab", " ab ", "b"]; order = 2)
+	arpa = joinpath(mktempdir(), "hand.arpa")
+	write(arpa, """
+		\\data\\
+		ngram 1=5
+		ngram 2=2
+
+		\\1-grams:
+		-1.0\t<unk>
+		-99\t<s>\t-0.3
+		-0.5\ta\t-0.2
+		-0.4\t<space>
+		-0.6\t</s>
+
+		\\2-grams:
+		-0.1\t<s> a
+		-0.25\ta <space>
+
+		\\end\\
+		""")
+	hand = CharacterLanguageModel(arpa)
+	# a: a after ␂ 10^-0.1, ␃ after a through a's weight 10^(-0.2 - 0.6); aa: 10^-0.1, a after a 10^(-0.2 - 0.5), 10^-0.8:
+	# five characters, their logarithms in base 10 adding up to -2.5, a perplexity of 10^0.5
+	@test perplexity(hand, ["a"]) ≈ 10^0.45
+	@test perplexity(hand, ["a", "aa"]) ≈ 10^0.5
+
+	# Ten lines, two set aside, the others in their order; the same seed sets aside the same lines; empty lines left out
+	texts = ["line $(i)" for i in 1:10]
+	training, validation = split_lines(vcat(texts, ["", "  "]); share = 0.2, seed = 3)
+	@test (length(training), length(validation)) == (8, 2)
+	@test sort([training; validation]) == sort(texts) && issorted(training; by = t -> parse(Int, t[6:end]))
+	@test split_lines(texts; share = 0.2, seed = 3) == (training, validation)
+	@test_throws ArgumentError split_lines(["one line"])
+
+	# Mixed with a weight of 1/4: a after ␂, 1/4 of the model's 0.1 + γ 0.25 (γ = 1.9/3) and 3/4 of 10^-0.1; b after a,
+	# 1/4 of 0.15 + 0.85 × 0.375 and 3/4 of the hand model's unknown character through a's weight, 10^(-0.2 - 1.0)
+	γ = 1.9 / 3
+	mixed = mix_language_models(model, hand; weight = 0.25, name = "mixed")
+	@test mixed.name == "mixed" && mixed.order == 2
+	@test p(mixed, string(S), 'a') ≈ 0.25 * (0.1 + γ * 0.25) + 0.75 * 10^-0.1 rtol = 1e-5
+	@test p(mixed, "a", 'b') ≈ 0.25 * (0.15 + 0.85 * 0.375) + 0.75 * 10^-1.2 rtol = 1e-5
+	@test_throws ArgumentError mix_language_models(model, hand; weight = 1.5)
+
+	# The weight found by expectation-maximisation is where the derivative of the log-likelihood of the mixture is zero:
+	# the sum over the characters of (pa - pb) / (w pa + (1 - w) pb)
+	lines = ["ab", "b", "aab"]
+	pa, pb = exp.(Seshat.language_model_log_probabilities(model, lines)), exp.(Seshat.language_model_log_probabilities(hand, lines))
+	w = mixture_weight(model, hand, lines)
+	@test 0 < w < 1
+	@test abs(sum(@. (pa - pb) / (w * pa + (1 - w) * pb))) < 1e-4 * length(pa)
+
+	# A new model: from all the lines, its perplexity that of a model of the lines kept on those set aside
+	words = ["abc", "abd", "bcd", "acd", "abcd", "bca", "cab", "dab", "abca", "dcba"]
+	created = estimate_language_model(words; order = 2, validation_share = 0.2, seed = 5, name = "letters")
+	kept, aside = split_lines(words; share = 0.2, seed = 5)
+	@test (created.training, created.validation) == (8, 2)
+	@test created.model.name == "letters" && length(created.model.entries) == length(CharacterLanguageModel(words; order = 2).entries)
+	@test created.perplexity ≈ perplexity(CharacterLanguageModel(kept; order = 2), aside)
+	# Fine-tuned with a weight given: the perplexities of the base model, of the lines' own model and of the mixture
+	tuned = fine_tune_language_model(model, words; validation_share = 0.2, seed = 5, weight = 0.4, name = "tuned")
+	own = CharacterLanguageModel(kept; order = 2)
+	@test tuned.weight == 0.4 && tuned.model.name == "tuned"
+	@test [tuned.perplexity.base, tuned.perplexity.own, tuned.perplexity.mixed] ≈
+		[perplexity(model, aside), perplexity(own, aside), perplexity(mix_language_models(own, model; weight = 0.4), aside)]
+	@test 0 < fine_tune_language_model(model, words; validation_share = 0.2, seed = 5).weight < 1
+
+	# Saved in the ARPA format with its description beside it, and read again
+	folder = mktempdir()
+	path = save_language_model(joinpath(folder, "tuned.arpa"), tuned.model; base = model.name, weight = 0.4,
+		perplexity = tuned.perplexity)
+	description = JSON.parsefile(joinpath(folder, "tuned.json"))
+	@test (description["name"], description["order"], description["file"], description["base"], description["weight"]) ==
+		("tuned", 2, "tuned.arpa", model.name, 0.4)
+	@test description["ngrams"] == length(tuned.model.entries) && description["perplexity"]["mixed"] ≈ tuned.perplexity.mixed
+	again = CharacterLanguageModel(path)
+	@test [p(again, string(S), c) for c in ('a', 'b', E)] ≈ [p(tuned.model, string(S), c) for c in ('a', 'b', E)] rtol = 1e-5
+
+	# The lines of a text file, the empty ones left out
+	text = joinpath(mktempdir(), "lines.txt")
+	write(text, "one\n\ntwo words\n")
+	@test transcription_lines(text) == ["one", "two words"]
+end

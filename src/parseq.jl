@@ -273,6 +273,8 @@ function folder_sha256(folder::AbstractString)
 	isfile(weights) && return bytes2hex(open(SHA.sha256, weights))
 	# NDLkotenOCR's folder model-ver2, by the weights of its network
 	is_ndlkotenocr_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "kotenseki-trocr-honkoku-ver2", "pytorch_model.bin")))
+	# a PyLaia model's folder, by its checkpoint, which Himanis and HOME-Alcar share
+	is_pylaia_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "weights.ckpt")))
 	onnx, characters = parseq_files(folder)
 	bytes2hex(SHA.sha256(join(bytes2hex(open(SHA.sha256, file)) for file in sort!([onnx; characters]; by = basename))))
 end

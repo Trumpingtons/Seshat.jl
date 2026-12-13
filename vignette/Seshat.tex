@@ -1046,6 +1046,41 @@ argument of its decoding, and torchaudio's score of a word, the bonus, stays at 
 it. They are chosen on lines whose text is known, as the weight of 0.5 and bonus of 1 of NewsEye Austrian above, and a
 language model estimated from texts of another kind than the lines may need a lower weight.
 
+\nmsub{Making a language model of characters}
+\fn{estimate\_language\_model}\texttt{(texts; order = 6)} makes a new model from lines of text, with interpolated
+modified Kneser-Ney smoothing as above, and measures it on lines it was not estimated from: \fn{split\_lines} sets a
+share of the lines aside at random (\texttt{validation\_share}, 0.1, and \texttt{seed}), a model of the others is
+measured on them by its \fn{perplexity}, the exponential of minus the mean logarithm of its probability of each
+character, the end of each line included, and the model given is estimated from all the lines.
+\fn{fine\_tune\_language\_model}\texttt{(base, texts)} adapts a model to a few lines instead: a model of the lines kept,
+of the base's order and Unicode form, is mixed with the base by linear interpolation (\fn{mix\_language\_models}), as
+SRILM's \texttt{ngram -mix-lm} mixes two (\nmcite{stolcke2002}{Stolcke, 2002}): each n-gram of either given the weight
+times its probability in the new model and the rest times its probability in the base, each read by back-off, and the
+back-off weight of each history computed again, so that the probabilities after it add up to one. Without a
+\texttt{weight}, \fn{mixture\_weight} finds the one that gives the lines set aside the lowest perplexity by
+expectation-maximisation, as SRILM's \texttt{compute-best-mix}. The perplexities of the base, of the new model and of
+the mixture on the lines set aside are given with it. \fn{transcription\_lines} reads the lines of ALTO, PAGE or
+\texttt{.txt} files, and \fn{save\_language\_model} writes a model in the ARPA format with a JSON file beside it, its
+name, order, number of n-grams and what else is given, which Pollis reads to offer it.
+{\small\begin{verbatim}
+base = CharacterLanguageModel(model_path(:himanis_language_model); name = "Himanis 6-Gram")
+tuned = fine_tune_language_model(base, transcription_lines("my_pages"); name = "My pages 6-Gram")
+tuned.weight, tuned.perplexity          # (base = ..., own = ..., mixed = ...) on the lines set aside
+save_language_model("my-pages-6-gram.arpa", tuned.model; base = base.name, weight = tuned.weight)
+\end{verbatim}
+}
+A lower perplexity does not by itself lower the error rates of a transcription: the views of a reading say whether it
+does. \fn{read\_pages\_outputs} keeps the outputs of the network for each line of several pages, \fn{show\_view\_differences}
+prints the lines whose text differs between views, each a name with the predictions of each page, and
+\fn{view\_readings} gives a view as a reading that \fn{system\_rates} measures against an authoritative transcription.
+{\small\begin{verbatim}
+outputs = read_pages_outputs(model, pages)
+views = ["None" => recognise.(outputs), "Tuned" => [apply_language_model(o, tuned.model) for o in outputs]]
+show_view_differences(pages, views)
+show_rates(system_rates([name => view_readings(pages, v) for (name, v) in views], truth))
+\end{verbatim}
+}
+
 \nmsection{Conventions of a transcription}
 Before a page is transcribed, by hand or by a model, three decisions fix what its text records. A model writes as the
 lines it was trained on were transcribed, and only with the characters of its model alphabet, so the same decisions
@@ -1538,6 +1573,10 @@ trained on lines scaled to 128 rows, which \fn{load\_pylaia}\texttt{(folder; hei
 \fn{load\_model(:casia\_hwdb2)} install NewsEye Austrian and CASIA-HWDB2 the same way, CASIA-HWDB2 with its language
 model of characters (\fn{model\_path(:casia\_hwdb2\_language\_model)}) and read at 128 rows, NewsEye Austrian with
 one Seshat estimated (\fn{model\_path(:newseye\_austrian\_language\_model)}).
+\fn{write\_model\_summary}, \fn{model\_record} and \fn{check\_model} describe a PyLaia model as they do Kraken's: its
+tensors by their names in PyTorch, its layers, its number of trained weights (the running means and variances of its
+batch normalisations left out), each tensor of \texttt{weights.ckpt} against the network its file \texttt{model}
+describes, its labels against its output layer, and, with \texttt{text}, the characters of the text it lacks.
 
 Twelve publish a language model of characters with their network: \texttt{language\_model.arpa.gz}, six-grams of
 characters in the ARPA format, from the text of their training lines (NorHand v1 post-processed's from a corpus of the

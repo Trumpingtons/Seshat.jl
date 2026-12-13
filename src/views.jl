@@ -58,3 +58,73 @@ language context (`recognise(reading)`) are of the same reading.
 """
 apply_language_model(reading::Reading, language_model::CharacterLanguageModel; weight::Real = 1.0, bonus::Real = 0.0) =
 	reading_view(reading, lexicon_decoding(reading.model, nothing; language_model, language_weight = weight, insertion_bonus = bonus))
+
+"""
+	read_pages_outputs(model, pages; kwargs...) -> Vector{Reading}
+
+[`read_outputs`](@ref) of each of `pages`, without the colours of the ink, with `kwargs` (`base_direction`...): the
+network's outputs of the lines of each page, kept undecoded, so that the views of each with and without language
+context ([`apply_lexicon`](@ref), [`apply_language_model`](@ref), `recognise(reading)`) are of one reading. Prints,
+for each page, the number of its lines read and the time it took. The buffers the model keeps from page to page are
+released at the end.
+"""
+function read_pages_outputs(model::AbstractRecogniser, pages; kwargs...)
+	try
+		map(pages) do page
+			started = time()
+			reading = read_outputs(model, page; colours = false, kwargs...)
+			println(basename(page.image), ": ", length(reading.ids), length(reading.ids) == 1 ? " line" : " lines", " read in ", page_time(time() - started))
+			reading
+		end
+	finally
+		free_buffers!(model)
+	end
+end
+
+"""
+	view_readings(pages, predictions) -> Dict{String, Vector{String}}
+
+The text of each line read on each of `pages` (`predictions`, a vector of predictions for each page), under the name of
+its page (`page_stem` of its image): a view of a reading as [`system_rates`](@ref) measures it against an authoritative
+transcription.
+"""
+view_readings(pages, predictions) = Dict(page_stem(page.image) => [prediction.text for prediction in lines] for (page, lines) in zip(pages, predictions))
+
+"""
+	show_view_differences(pages, views; limit = 50)
+
+The lines of `pages` whose views differ, each view a name with the predictions of each page (as
+`"Without Language Context" => predictions`): for each such line, its page and number, then the text of each view under
+its name, at most `limit` lines; then how many lines differ in all, and between the first view and each other.
+"""
+function show_view_differences(pages, views::AbstractVector{<:Pair}; limit::Integer = 50)
+	length(views) >= 2 || throw(ArgumentError("At least two views are needed to compare."))
+	width = maximum(length(first(view)) for view in views)
+	shown, differing = 0, 0
+	changed = zeros(Int, length(views))
+	total = 0
+	for (p, page) in enumerate(pages)
+		lines = length(last(views[1])[p])
+		for i in 1:lines
+			texts = [last(view)[p][i].text for view in views]
+			total += 1
+			for k in 2:length(views)
+				texts[k] == texts[1] || (changed[k] += 1)
+			end
+			allequal(texts) && continue
+			differing += 1
+			shown < limit || continue
+			shown += 1
+			println(basename(page.image), ", line ", i, ":")
+			for (view, text) in zip(views, texts)
+				println("  ", rpad(first(view), width), "  ", text)
+			end
+		end
+	end
+	println(differing, " of ", total, total == 1 ? " line differs" : " lines differ", " between the views",
+		differing > shown ? " ($(shown) shown)" : "")
+	for k in 2:length(views)
+		println("  ", first(views[k]), ": ", changed[k], " lines changed from ", first(views[1]))
+	end
+	nothing
+end
