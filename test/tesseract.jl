@@ -35,6 +35,8 @@ end
 		(["Philosophiae naturalis principia mathematica", "auctore Isaaco Newtono, equite aurato"],
 			["Tesseract's beam search, with the lexicon of lat"])
 	@test unique(p.decoding for p in recognise(model, image, lines; lexicon = nothing)) == ["Tesseract's beam search, without a lexicon"]
+	# Tesseract reads with its own lexicon in its own search: no Reading of its outputs
+	@test_throws ArgumentError read_outputs(model, image, lines)
 end
 
 # A model of Tesseract described as the Transcription panel describes a model (Steps 4.1 to 4.6): its VGSL specification

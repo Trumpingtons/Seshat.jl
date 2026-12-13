@@ -14,6 +14,26 @@
 	@test [p.text for p in recognise(model, image, page.lines)] == reference["texts"]
 end
 
+# One reading of the page, its views decoded from it: without language context, PaddleOCR's text; with a lexicon and
+# with a language model of characters (both of the reference's lines), the text recognise reads with them
+@testset "PP-OCRv6: views of one reading" begin
+	model = load_model(:pp_ocrv6_medium_rec)
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "paddleocr_reference.toml"))
+	image = read_image(joinpath(DATA, "paddleocr_page.jpg"))
+	lines = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines
+	reading = read_outputs(model, image, lines)
+	lexicon = Lexicon(reference["texts"]; name = "page")
+	characters = CharacterLanguageModel(reference["texts"]; order = 3, name = "page")
+	plain, with_lexicon = recognise(reading), apply_lexicon(reading, lexicon)
+	with_characters = apply_language_model(reading, characters; weight = 0.5, bonus = 1)
+	@test ([p.text for p in plain], [p.text for p in with_lexicon], [p.text for p in with_characters]) ==
+		(reference["texts"], [p.text for p in recognise(model, image, lines; lexicon)],
+			[p.text for p in recognise(model, image, lines; language_model = characters, language_weight = 0.5, insertion_bonus = 1)])
+	@test (unique(p.decoding for p in plain), unique(p.decoding for p in with_characters),
+		endswith(apply_lexicon(reading, lexicon; ratio = 3)[1].decoding, ", ratio 3.0)")) ==
+		(["greedy"], ["beam search with the language model page (characters, order 3, weight 0.5, insertion bonus 1.0)"], true)
+end
+
 @testset "PP-OCRv6: OpenCV's rectangle of least area" begin
 	# cv2.minAreaRect of OpenCV 4.10 on boxes of four corners, as single-precision bits: the centre, the size, the angle
 	cases = [

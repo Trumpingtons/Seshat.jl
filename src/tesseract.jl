@@ -545,6 +545,10 @@ recognise(model::TesseractRecogniser, page::Page; kwargs...) = recognise(model, 
 
 recognise(model::TesseractRecogniser, path::AbstractString; kwargs...) = recognise(model, read_page(path); kwargs...)
 
+# Tesseract reads with its own lexicon, in its own beam search over its recoder's codes: no Reading to give views of
+read_outputs(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; kwargs...) =
+	throw(ArgumentError("Tesseract reads with the lexicon of its model, in its own beam search: recognise(model, image, lines; lexicon) gives its views, with its lexicon (:model), another, or none (nothing)."))
+
 """
 	segment(model::TesseractSegmenter, image; path = "") -> Segmentation
 

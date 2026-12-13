@@ -155,36 +155,71 @@ of its ALTO or PAGE file, the lines of that page, on its image. The lines are re
 """
 function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
 		language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
+	# the decoding settled before the lines are read, so that a lexicon a model cannot take stops it at once
+	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus)
+	reading_view(read_outputs(model, image, lines; reorder, base_direction, colours, red_share), search)
+end
+
+recognise(model::AbstractRecogniser, page::Page; kwargs...) = recognise(model, read_image(page.image), page.lines; kwargs...)
+
+recognise(model::AbstractRecogniser, path::AbstractString; kwargs...) = recognise(model, read_page(path); kwargs...)
+
+"""
+	Reading
+
+What a recognition model read on the lines of a page, before its outputs are decoded into text: the `model`, each
+line's `id`, its image as the model cut it (`cuts`, by which the colour of its ink is measured) and the network's output
+(`outputs`: for a model trained with CTC, the probability of each of its labels at each step of the line, the blank
+first), `nothing` for a line the model cannot read; and how its text is written: in logical order (`reorder`, with
+`base_direction`), with the colours of its ink (`colours`, with `red_share`). Made by [`read_outputs`](@ref). Each view
+of its text is decoded from it without the page being read again: without language context by `recognise(reading)`,
+with a lexicon by [`apply_lexicon`](@ref), with a language model of characters by [`apply_language_model`](@ref), any
+number of each, or with both at once by `recognise(reading; lexicon, language_model)`.
+"""
+struct Reading{M <: AbstractRecogniser}
+	model::M
+	ids::Vector{String}
+	cuts::Vector{Union{Nothing, Array{UInt8, 3}}}
+	outputs::Vector{Any}
+	reorder::Bool
+	base_direction::Union{Nothing, Symbol}
+	colours::Bool
+	red_share::Float64
+end
+
+Base.show(io::IO, reading::Reading) = print(io, "Reading(", nameof(typeof(reading.model)), ", ", length(reading.ids), " lines, ",
+	count(!isnothing, reading.outputs), " read)")
+
+"""
+	read_outputs(model, image, lines; reorder = true, base_direction = nothing, colours = true, red_share = 0.5) -> Reading
+	read_outputs(model, page::Page; ...) -> Reading
+	read_outputs(model, path; ...) -> Reading
+
+The recognition phase of [`recognise`](@ref) alone: each of `lines` of `image` cut out, prepared for the network of
+`model` and read by it, its output kept undecoded in a [`Reading`](@ref), from which `recognise(reading)`,
+[`apply_lexicon`](@ref) and [`apply_language_model`](@ref) decode views of the text. `reorder`, `base_direction`,
+`colours` and `red_share` are those of `recognise`, for every view. The lines are read on Julia's threads.
+"""
+function read_outputs(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; reorder::Bool = true,
+		base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
-	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus)
-	decoding = search === nothing ? "greedy" : search.description
-	predictions = Vector{Prediction}(undef, length(lines))
 	prepared = Vector{Any}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
 		prepared[i] = prepare_line(model, image, lines[i])
 	end
 	read = findall(!isnothing, prepared)
 	# the lines read together, as the model reads several (network_outputs)
-	outputs = network_outputs(model, [prepared[i].input for i in read])
-	output = Dict(zip(read, outputs))
-	Threads.@threads :dynamic for i in eachindex(lines)
-		seen = prepared[i] === nothing ? nothing : (; prepared[i].cut, steps = size(output[i], 2))
-		characters = seen === nothing ? Character[] : search === nothing ? decode(model, output[i]) : lexicon_beam_search(search, output[i])
-		reorder && (characters = logical_order(characters, base_direction))
-		inks = colours && seen !== nothing && size(image, 1) == 3 ? word_colours(model, seen.cut, seen.steps, characters; red_share) :
-			fill(:none, length(characters))
-		positions = seen === nothing ? NTuple{2, Int}[] :
-			[(step_position(model, seen.cut, seen.steps, c.first), step_position(model, seen.cut, seen.steps, c.last)) for c in characters]
-		predictions[i] = Prediction(lines[i].id, transcription(characters), characters, inks, positions, seen === nothing ? 0 : seen.steps,
-			decoding)
-	end
-	predictions
+	outputs = Vector{Any}(nothing, length(lines))
+	outputs[read] = network_outputs(model, [prepared[i].input for i in read])
+	cuts = Union{Nothing, Array{UInt8, 3}}[p === nothing ? nothing : p.cut for p in prepared]
+	# the colours of the ink are measured on a page in colour only
+	Reading(model, [line.id for line in lines], cuts, outputs, reorder, base_direction, colours && size(image, 1) == 3, Float64(red_share))
 end
 
-recognise(model::AbstractRecogniser, page::Page; kwargs...) = recognise(model, read_image(page.image), page.lines; kwargs...)
+read_outputs(model::AbstractRecogniser, page::Page; kwargs...) = read_outputs(model, read_image(page.image), page.lines; kwargs...)
 
-recognise(model::AbstractRecogniser, path::AbstractString; kwargs...) = recognise(model, read_page(path); kwargs...)
+read_outputs(model::AbstractRecogniser, path::AbstractString; kwargs...) = read_outputs(model, read_page(path); kwargs...)
 
 """
 	write_predictions(path, page, predictions)

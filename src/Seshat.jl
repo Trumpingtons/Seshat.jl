@@ -62,6 +62,7 @@ export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_co
 	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch, CharacterLanguageModel, write_arpa, character_log_probability
+export Reading, read_outputs, apply_lexicon, apply_language_model
 export identify_script, ScriptIdentification, ScriptReading
 export transcription_text, count_characters, character_kind, character_note, show_alphabet, write_alphabet
 export transcription_words, word_frequencies, show_word_frequencies, concordance, show_concordance, uncertain_lines, show_uncertain_lines
@@ -138,6 +139,7 @@ include("rtmdet.jl")
 include("xycut.jl")
 include("character_model.jl")
 include("lexicon_search.jl")
+include("views.jl")
 include("opencv.jl")
 include("doclayout.jl")
 include("doclayoutpost.jl")

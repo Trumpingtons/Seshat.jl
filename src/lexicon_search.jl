@@ -130,10 +130,10 @@ function LexiconSearch(labels::AbstractVector{<:AbstractString}, lexicon::Union{
 		added += 1
 	end
 	words = lexicon === nothing ? nothing : "the lexicon $(lexicon.name) ($(added) word$(added == 1 ? "" : "s")" *
-		(left_out > 0 ? ", $(left_out) the model's characters cannot write)" : ")")
+		(left_out > 0 ? ", $(left_out) the model's characters cannot write" : "") * (ratio == 2.25 ? ")" : ", ratio $(Float64(ratio)))")
 	language = language_model === nothing ? nothing :
-		"the language model $(language_model.name) (characters, order $(language_model.order), weight $(language_weight)" *
-		(insertion_bonus == 0 ? ")" : ", insertion bonus $(insertion_bonus))")
+		"the language model $(language_model.name) (characters, order $(language_model.order), weight $(Float64(language_weight))" *
+		(insertion_bonus == 0 ? ")" : ", insertion bonus $(Float64(insertion_bonus)))")
 	description = "beam search with " * join(filter(!isnothing, [words, language]), " and ")
 	language_labels = language_model === nothing ? Vector{Char}[] :
 		[collect(replace(Base.Unicode.normalize(String(label), language_model.form), r"\s" => " ")) for label in labels]
@@ -397,15 +397,15 @@ function unspaced_pair(search::LexiconSearch, path::SearchPath, characters::Vect
 end
 
 """
-	lexicon_decoding(model, lexicon; language_model = nothing, language_weight = 1.0, insertion_bonus = 0.0)
-		-> nothing or LexiconSearch
+	lexicon_decoding(model, lexicon; language_model = nothing, language_weight = 1.0, insertion_bonus = 0.0,
+		ratio = 2.25) -> nothing or LexiconSearch
 
 How a model trained with CTC decodes with `lexicon` and `language_model`: with neither (`lexicon` `:model` or
 `nothing`, as these models hold no lexicon), greedily; with a `Lexicon`, a `CharacterLanguageModel` or both, by the
-beam search with them, the lexicon's words in the model's Unicode form.
+beam search with them, the lexicon's words in the model's Unicode form, a word outside it counted `ratio` times.
 """
 function lexicon_decoding(model::AbstractRecogniser, lexicon; language_model = nothing, language_weight::Real = 1.0,
-		insertion_bonus::Real = 0.0)
+		insertion_bonus::Real = 0.0, ratio::Real = 2.25)
 	lexicon === :model && (lexicon = nothing)
 	lexicon === nothing || lexicon isa Lexicon || throw(ArgumentError("lexicon is :model, nothing or a Lexicon, not $(repr(lexicon))."))
 	language_model === nothing || language_model isa CharacterLanguageModel ||
@@ -413,7 +413,7 @@ function lexicon_decoding(model::AbstractRecogniser, lexicon; language_model = n
 	lexicon === nothing && language_model === nothing && return nothing
 	ctc_trained(model) || throw(ArgumentError("$(nameof(typeof(model))) is not trained with CTC: it reads without a lexicon or a language model of characters (lexicon = nothing, language_model = nothing)."))
 	LexiconSearch(labels(model), lexicon; form = default_normalisation(model), language_model, language_weight,
-		insertion_bonus)
+		insertion_bonus, ratio)
 end
 
 """

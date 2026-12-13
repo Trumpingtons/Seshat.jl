@@ -940,6 +940,24 @@ own = CharacterLanguageModel(texts; order = 8)
 write_arpa("my_collection.arpa", own)
 \end{verbatim}
 }
+The recognition and the language context can also be taken apart. \fn{read\_outputs} reads the lines of a page and
+keeps the network's outputs, undecoded, in a \fn{Reading}; each view of its text is then decoded from it, without the
+page being read again: \fn{recognise}\texttt{(reading)} without language context, \fn{apply\_lexicon} with a
+lexicon (a word outside it counted \texttt{ratio} times, 2.25 by default), \fn{apply\_language\_model} with a
+language model of characters (with its \texttt{weight} and \texttt{bonus}), any number of each, and
+\fn{recognise}\texttt{(reading; lexicon, language\_model)} with both at once. The views are of one reading, so they
+differ only where the language context changed it, which marks the places of a transcription where the network
+hesitated. The weight and the bonus are not in a model's files: on the 4,379 validation lines of NewsEye Austrian,
+with a language model Seshat estimated from the text of its 51,588 training lines, a weight of 0.5 and a bonus of 1
+lowered the character error rate from 1.59\% to 1.37\%, and a weight of 1.5 raised it to 2.33\%.
+{\small\begin{verbatim}
+reading = read_outputs(load_model(:himanis), page)
+plain = recognise(reading)                           # no language context
+registers = apply_language_model(reading, CharacterLanguageModel(model_path(:himanis_language_model)))
+cartularies = apply_language_model(reading, CharacterLanguageModel(model_path(:home_alcar_language_model)))
+words = apply_lexicon(reading, Lexicon("latin_words.txt"))
+\end{verbatim}
+}
 A language model, as a lexicon, must be written as the model writes: in the same conventions of transcription and the
 same Unicode form (see the next section). One estimated from texts whose abbreviations are expanded penalises the
 abbreviations a model of graphematic transcription reads; its weight decides how far it may overrule the network.
