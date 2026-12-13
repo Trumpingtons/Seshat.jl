@@ -61,7 +61,7 @@ export TrOCRRecogniser, load_trocr, load_ndlkotenocr
 export PaddleOCRVLRecogniser, load_paddleocr_vl, read_regions, read_page_regions, read_pages_regions, paddleocrvl_markdown, restructure_pages, write_parsed_document, PARSED_FORMATS
 export PyLaiaRecogniser, load_pylaia
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
-	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS, LayoutPage, parse_kinds, show_region_kinds
+	order_lines, segment_regions, analyse_pages, write_regions, saved_regions, LAYOUT_TEXT_KINDS, LayoutPage, parse_kinds, show_region_kinds
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch, CharacterLanguageModel, write_arpa, character_log_probability
 export Reading, read_outputs, apply_lexicon, apply_language_model

@@ -132,6 +132,16 @@ end
 		@test (ordered.line_regions, length(ordered.regions), by_region.line_regions, written, count("<TextBlock ", text),
 			occursin("<fileName>../page.png</fileName>", text), occursin("LABEL=\"header\"", text), occursin("<TextLine", text)) ==
 			([Int[]], 3, [[1], [2], [3]], joinpath(folder, ".regions", "page.alto.xml"), 3, true, true, false)
+		# read back, as analyse_pages reuses them: kinds, outlines in whole pixels and order kept, a score of 1, the header
+		# outside the order; none for another image, nor for a page without them
+		saved = saved_regions(file; labels = ["header", "text"])
+		@test ([(r.label, r.class, r.score, r.box, r.quad, r.order) for r in saved], saved_regions(file, joinpath(folder, "other.png")),
+			saved_regions(joinpath(folder, "none.png"))) ==
+			([("text", 1, 1.0f0, (0, 0, 100, 50), square(0, 0, 100, 50), 1), ("text", 1, 1.0f0, (0, 60, 100, 110), square(0, 60, 100, 110), 2),
+				("header", 0, 1.0f0, (0, 120, 100, 140), square(0, 120, 100, 140), nothing)], nothing, nothing)
+		model = load_segmenter(:pp_doclayoutv4)
+		@test only(analyse_pages(model, [file]; reuse = true)) ==
+			saved_regions(file; labels = model.labels, skip_order_labels = model.settings.skip_order_labels)
 	end
 end
 

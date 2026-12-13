@@ -122,19 +122,64 @@ function segment_regions(model::AbstractSegmenter, image::Array{UInt8, 3}, regio
 end
 
 """
-	analyse_pages(model, files, images = files; settings...) -> Vector{Vector{LayoutRegion}}
+	analyse_pages(model, files, images = files; reuse = false, folder = ".regions", settings...) -> Vector{Vector{LayoutRegion}}
 
 The regions PP-DocLayoutV4 `model` finds on each page, in reading order ([`analyse_layout`](@ref), with `settings`,
 as `layout_split_formula = true`): on `images`, the page images it reads (each of `files` turned over, say). Prints
-the number of regions of each page and the time it took.
+the number of regions of each page and the time it took. With `reuse = true`, a page whose regions are already in
+`folder` beside it, as [`write_regions`](@ref) wrote them for the same image, has them read from there
+([`saved_regions`](@ref)) and is not analysed again; the others are analysed.
 """
-function analyse_pages(model::DocLayoutSegmenter, files, images = files; settings...)
+function analyse_pages(model::DocLayoutSegmenter, files, images = files; reuse::Bool = false, folder::AbstractString = ".regions",
+		settings...)
 	map(files, images) do file, image
 		started = time()
+		saved = reuse ? saved_regions(file, image; folder, labels = model.labels, skip_order_labels = model.settings.skip_order_labels) : nothing
+		if saved !== nothing
+			println(basename(file), ": ", length(saved), length(saved) == 1 ? " region" : " regions", " read from ", saved_regions_file(file, folder))
+			return saved
+		end
 		regions = analyse_layout(model, read_image(image); settings...).regions
 		n = length(regions)
 		println(basename(file), ": ", n, n == 1 ? " region" : " regions", " found in ", page_time(time() - started))
 		regions
+	end
+end
+
+"""The file of the regions of the page `file` in `folder` beside it, as [`write_regions`](@ref) names it, in ALTO or PAGE XML, or `nothing`."""
+function saved_regions_file(file, folder::AbstractString)
+	stem = joinpath(dirname(file), folder, splitext(basename(file))[1])
+	for format in ("alto", "page")
+		isfile("$(stem).$(format).xml") && return "$(stem).$(format).xml"
+	end
+	nothing
+end
+
+"""
+	saved_regions(file, image = file; folder = ".regions", labels = String[], skip_order_labels = DOCLAYOUT_SKIP_ORDER)
+		-> Union{Vector{LayoutRegion}, Nothing}
+
+The regions of the page `file` as [`write_regions`](@ref) wrote them in `folder` beside it, by Transcribe a Document's
+or Parse a Document's Layout Phase, read back, or `nothing` when there are none or they were found on another image
+than `image`. Each region keeps its kind and its outline in whole pixels, its corners its quadrilateral and the box
+around them its box; its class is its kind's place in `labels`, from 0 (-1 for a kind not there); its score, which the
+file does not keep, is 1; and its place in the reading order is its place among the regions of the file, in their
+order, the kinds of `skip_order_labels` left out, which have none.
+"""
+function saved_regions(file, image = file; folder::AbstractString = ".regions", labels::AbstractVector{<:AbstractString} = String[],
+		skip_order_labels::AbstractVector{<:AbstractString} = DOCLAYOUT_SKIP_ORDER)
+	path = saved_regions_file(file, folder)
+	path === nothing && return nothing
+	layout = read_layout(path)
+	normpath(abspath(layout.image)) == normpath(abspath(image)) || return nothing
+	place = 0
+	map(layout.regions) do region
+		xs, ys = first.(region.boundary), last.(region.boundary)
+		box = (minimum(xs), minimum(ys), maximum(xs), maximum(ys))
+		quad = length(region.boundary) == 4 ? Tuple((Float32(x), Float32(y)) for (x, y) in region.boundary) : nothing
+		class = something(findfirst(==(region.kind), labels), 0) - 1
+		order = region.kind in skip_order_labels ? nothing : (place += 1)
+		LayoutRegion(region.kind, class, 1.0f0, box, quad, order)
 	end
 end
 
