@@ -553,3 +553,116 @@ function read_page_regions(model::PaddleOCRVLRecogniser, page::Union{AbstractStr
 	regions = read_regions(model, image, found.regions; layout_shape_mode = layout.settings.layout_shape_mode, merge)
 	(regions = regions, markdown = paddleocrvl_markdown(regions, size(image, 2)))
 end
+
+"""
+	read_pages_regions(model::PaddleOCRVLRecogniser, files, regions, images = files; layout_shape_mode = "auto",
+		merge = true) -> Vector
+
+Each page of `files` read by PaddleOCR-VL region by region, as [`read_page_regions`](@ref) reads a page, from the
+regions PP-DocLayoutV4 found on it (`regions`, as [`analyse_pages`](@ref) gives them, with PaddleOCR-VL-1.8's
+settings, `PADDLEOCR_VL_LAYOUT`): on its image in `images` (each of `files` turned over, say, a path or an image of bands, width and height), each region read as
+[`read_regions`](@ref) reads it, with `layout_shape_mode` and `merge`, and the page written as Markdown
+([`paddleocrvl_markdown`](@ref)). For each page, its `regions` (each with its `region`, `group` and `text`) and its
+`markdown`. Prints, for each page, the number of its regions read and the time it took.
+"""
+function read_pages_regions(model::PaddleOCRVLRecogniser, files, regions, images = files;
+		layout_shape_mode::AbstractString = "auto", merge::Bool = true)
+	length(regions) == length(files) || throw(ArgumentError("$(length(regions)) lists of regions for $(length(files)) pages"))
+	try
+		map(files, regions, images) do file, found, image
+			started = time()
+			page = image isa AbstractString ? read_image(image) : image
+			read = read_regions(model, page, found; layout_shape_mode, merge)
+			n = count(r -> !isempty(r.text), read)
+			println(basename(file), ": ", n, n == 1 ? " region" : " regions", " read in ", page_time(time() - started))
+			(regions = read, markdown = paddleocrvl_markdown(read, size(page, 2)))
+		end
+	finally
+		free_buffers!(model)
+	end
+end
+
+"""The formats of a document read region by region that [`write_parsed_document`](@ref) writes."""
+const PARSED_FORMATS = (:md, :txt, :tables)
+
+"""
+	write_parsed_document(folder, name, files, pages, images = files; formats = PARSED_FORMATS,
+		layout_shape_mode = "auto") -> Vector{String}
+
+Writes in `folder` the pages of `files` as [`read_pages_regions`](@ref) read them (`pages`), on their images
+`images` (paths, or images of bands, width and height), in the formats of `formats`:
+
+- `:md`, Markdown: each page as PaddleX writes it ([`paddleocrvl_markdown`](@ref)), as `f001/f001.md`, in a folder
+  named after its image, with the crops of its images, charts and seals, as [`region_crops`](@ref) cuts them, in its
+  folder `imgs`, under the names its Markdown gives them; and all the pages together as `name.md`, one after another,
+  apart by a blank line, the crops named from there;
+- `:txt`, plain text: as `name.txt`, the text of every region read but the tables, in reading order, the regions
+  apart by a blank line, each page under the name of its image in brackets;
+- `:tables`, each table as an HTML page of its own, `f001/f001.table1.html` and so on.
+
+Gives the files written, and prints them.
+"""
+function write_parsed_document(folder::AbstractString, name::AbstractString, files, pages, images = files;
+		formats = PARSED_FORMATS, layout_shape_mode::AbstractString = "auto")
+	length(pages) == length(files) || throw(ArgumentError("$(length(pages)) pages read for $(length(files)) files"))
+	unknown = setdiff(Symbol.(formats), PARSED_FORMATS)
+	isempty(unknown) || throw(ArgumentError("The formats are $(join(repr.(PARSED_FORMATS), ", ")), not $(join(repr.(unknown), ", "))."))
+	formats = Symbol.(formats)
+	folder = abspath(expanduser(folder))
+	mkpath(folder)
+	written = String[]
+	stems = [splitext(basename(file))[1] for file in files]
+	if :md in formats || :tables in formats
+		for (stem, page, image) in zip(stems, pages, images)
+			place = joinpath(folder, stem)
+			mkpath(place)
+			if :md in formats
+				page_file = joinpath(place, stem * ".md")
+				write(page_file, page.markdown)
+				push!(written, page_file)
+				figures = [r.region for r in page.regions if r.region.label in PADDLEOCRVL_UNREAD]
+				if !isempty(figures)
+					mkpath(joinpath(place, "imgs"))
+					for crop in region_crops(image isa AbstractString ? read_image(image) : image, figures; layout_shape_mode)
+						crop.image === nothing && continue
+						x0, y0, x1, y1 = crop.region.box
+						path = joinpath(place, "imgs", "img_in_$(crop.region.label)_box_$(x0)_$(y0)_$(x1)_$(y1).jpg")
+						bands, width, height = size(crop.image)
+						byte(v) = reinterpret(FixedPointNumbers.N0f8, v)
+						pixels = [bands == 1 ? ColorTypes.RGB(byte(crop.image[1, x, y]), byte(crop.image[1, x, y]), byte(crop.image[1, x, y])) :
+							ColorTypes.RGB(byte(crop.image[1, x, y]), byte(crop.image[2, x, y]), byte(crop.image[3, x, y])) for y in 1:height, x in 1:width]
+						FileIO.save(path, pixels)
+						push!(written, path)
+					end
+				end
+			end
+			if :tables in formats
+				tables = [r.text for r in page.regions if r.region.label == "table" && !isempty(r.text)]
+				for (i, table) in enumerate(tables)
+					path = joinpath(place, "$(stem).table$(i).html")
+					write(path, "<!DOCTYPE html>\n<html>\n<head><meta charset=\"utf-8\"><title>$(stem), table $(i)</title></head>\n<body>\n", table, "\n</body>\n</html>\n")
+					push!(written, path)
+				end
+			end
+		end
+	end
+	if :md in formats
+		path = joinpath(folder, name * ".md")
+		write(path, join([replace(page.markdown, "src=\"imgs/" => "src=\"$(stem)/imgs/") for (stem, page) in zip(stems, pages)], "\n\n"))
+		push!(written, path)
+	end
+	if :txt in formats
+		path = joinpath(folder, name * ".txt")
+		open(path, "w") do io
+			for (file, page) in zip(files, pages)
+				println(io, "[", basename(file), "]")
+				texts = [r.text for r in page.regions if r.region.label != "table" && !isempty(strip(r.text))]
+				println(io, join(texts, "\n\n"))
+				println(io)
+			end
+		end
+		push!(written, path)
+	end
+	foreach(path -> println("Written: ", path), written)
+	written
+end

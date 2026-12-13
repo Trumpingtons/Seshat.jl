@@ -2416,7 +2416,11 @@ under another, aligned on one side, joined into one image and read together; eac
 formula first cut to its ink; images, charts and seals left unread; an answer that ends repeating itself cut; the
 delimiters of LaTeX written as \texttt{\$} and \texttt{\$\$}; and the OTSL of a table written as HTML.
 \fn{paddleocrvl\_markdown} writes the page's Markdown from them, as PaddleX writes it, and \fn{read\_page\_regions}
-does the three in one call: the regions found, read and written. Given the regions Seshat found and the answers its
+does the three in one call: the regions found, read and written. For a document of several pages, \fn{read\_pages\_regions}
+reads each page from the regions \fn{analyse\_pages} found, and \fn{write\_parsed\_document} writes it as Markdown, a file
+to a page and one for the whole, with the pictures of its images, as plain text and with each table as an HTML page;
+\fn{example\_document(:seshat\_pages, folder)} downloads two pages to try them on, page 3 of this vignette and a page
+of formulas. Given the regions Seshat found and the answers its
 PaddleOCR-VL-1.8 wrote, PaddleX 3.8's pipeline writes the same Markdown as Seshat, to the byte, on four pages (page 3
 of this vignette, with its table of 15 rows; a page of 12 formulas and their numbers; a page of three paragraphs; and
 page 28, with its figure, written as PaddleX's \texttt{<img>} tag), and joins the same regions of text into the same

@@ -99,3 +99,24 @@ end
 
 # PaddleOCR-VL-1.8, downloaded the first time it is used (1.9 GB): with SESHAT_TEST_PADDLEOCRVL=true
 get(ENV, "SESHAT_TEST_PADDLEOCRVL", "false") == "true" && include("paddleocrvl_model.jl")
+
+@testset "PaddleOCR-VL: a document read region by region written as Markdown, plain text and tables" begin
+	image = fill(0x80, 3, 40, 30)
+	regions = [(region = LayoutRegion("doc_title", 0, 0.9f0, (0, 0, 40, 4), nothing, 1), group = nothing, text = "A Title"),
+		(region = LayoutRegion("text", 0, 0.9f0, (0, 5, 9, 30), nothing, 2), group = nothing, text = "One line\nanother"),
+		(region = LayoutRegion("image", 0, 0.9f0, (10, 5, 20, 15), nothing, 3), group = nothing, text = ""),
+		(region = LayoutRegion("table", 0, 0.9f0, (20, 16, 40, 30), nothing, 4), group = nothing, text = "<table><tr><td>1</td></tr></table>")]
+	page = (regions = regions, markdown = paddleocrvl_markdown(regions, 40))
+	folder = mktempdir()
+	written = redirect_stdout(devnull) do
+		write_parsed_document(folder, "doc", ["p1.png"], [page], [image])
+	end
+	@test relpath.(written, folder) == [joinpath("p1", "p1.md"), joinpath("p1", "imgs", "img_in_image_box_10_5_20_15.jpg"),
+		joinpath("p1", "p1.table1.html"), "doc.md", "doc.txt"]
+	@test read(joinpath(folder, "doc.txt"), String) == "[p1.png]\nA Title\n\nOne line\nanother\n\n"
+	@test read(joinpath(folder, "p1", "p1.md"), String) == page.markdown
+	document = read(joinpath(folder, "doc.md"), String)
+	@test occursin("src=\"p1/imgs/img_in_image_box_10_5_20_15.jpg\"", document) && !occursin("src=\"imgs/", document)
+	@test size(Seshat.read_image(joinpath(folder, "p1", "imgs", "img_in_image_box_10_5_20_15.jpg"))) == (3, 10, 10)
+	@test occursin("<body>\n<table><tr><td>1</td></tr></table>\n</body>", read(joinpath(folder, "p1", "p1.table1.html"), String))
+end
