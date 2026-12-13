@@ -759,7 +759,8 @@ end
 The path in `folder` to save the recognition model `model` to under `name`, with [`save_model`](@ref): `name.safetensors`;
 for PaddlePaddle's PP-OCRv6 recognition model ([`load_paddleocr`](@ref)), `name/model.safetensors`, in a folder of
 its own, as PaddlePaddle keeps a model, its two configuration files beside its weights; for a PyLaia model, the folder
-`name`, as PyLaia publishes a model.
+`name`, as PyLaia publishes a model; for PP-DocLayoutV4 ([`load_doclayout`](@ref)), the folder `name`, as PaddlePaddle
+publishes it.
 
 ```julia
 file = model_save_path(expanduser("~/.pollis/models/atr"), "my-model", tuned)

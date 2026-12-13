@@ -2064,7 +2064,7 @@ PP-OCRv6's recognition models, PP-OCRv6 [Medium] and PP-OCRv6\_medium\_rec & Yes
 PyLaia's models, such as Himanis, NewsEye Austrian and CASIA-HWDB2 & Yes & Fine-tuned in Seshat \\
 Tesseract's models of tessdata\_best & No & Fine-tuned in Seshat and saved as a \texttt{.traineddata} file, which Tesseract runs \\
 PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Seshat \\
-PP-DocLayoutV4 & No & Not fine-tuned in Seshat \\
+PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
 TrOCR's models, TRIDIS v2 and TrOCR Medieval Base & No & Not fine-tuned in Seshat \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
@@ -2174,6 +2174,95 @@ tuned, report, test = result
 result = fine_tune_layout("ms758/ground_truth"; epochs = 20, lag = 8, held_out = 3)
 \end{verbatim}
 }
+
+\nmsection{Fine-tuning PP-DocLayoutV4}
+\fn{fine\_tune}\texttt{(layout\_model, pages; validation)} trains PP-DocLayoutV4 further on pages whose regions are
+marked, with their kinds and their reading order, as the technical report of PaddleOCR-VL-1.8 trains it
+(\nmcite{cui2026}{Cui et al., 2026}, section 2.2.4) and as PaddleDetection trains PP-DocLayoutV3, whose code for it is
+ported. \fn{layout\_pages} reads each page of ALTO or PAGE: each region's outline, turned into the quadrilateral of
+least area around it, its corners from the top left clockwise, as the model predicts it; its kind, put in the model's
+by \texttt{kinds}, a \fn{Dict} of \texttt{kind => model's kind}, or added as a kind of its own with
+\texttt{new\_kinds = :add}, an output added to each head of kinds; and the reading order of a PAGE file's
+\texttt{ReadingOrder}, else that of the regions in the file. The decoder and its heads are trained, the backbone and the
+hybrid encoder kept as they are, so what the decoder reads of each page is computed once, before the first epoch, and
+kept on disk in Float16, 6.4 MiB a page, rather than in memory: a machine of 8 GB trains on hundreds of pages.
+
+\textbf{The loss.} The regions each output predicts, the encoder's proposals and each layer of the decoder, are matched
+one to one to the page's by the Hungarian method, with the costs of kind, quadrilateral and overlap weighed 2, 5 and 2.
+The loss sums the varifocal loss of the kinds (\nmcite{zhang2021}{Zhang et al., 2021}, weight 1), the L1 loss of the
+ten numbers of each quadrilateral (5), the loss of their overlap measured between the Gaussians of the quadrilaterals
+(\nmcite{llerena2021}{Llerena et al., 2021}, 2), and, for the reading order, PaddleDetection's loss of which region comes
+before which (10) and the multi-label cross-entropy of the scores of the next region (\nmcite{su2022}{Su et al., 2022},
+3). The report scores the reading order on every layer of the decoder; in the published weights, the order heads of the
+first five layers are untrained, their scores of the next region near $-100$, and scoring them makes a loss of about
+1,300 whose gradient, once clipped, leaves little to the regions. Seshat scores it on the last layer, the one the model
+reads the order from (\texttt{order\_layers = :last}; \texttt{:all} scores every layer). The denoising queries of
+RT-DETR are left out, as are distortions of the pages and training at several sizes. The gradient comes from Seshat's
+backward pass of each part of the decoder (\fn{layout\_gradient}).
+
+\textbf{The training.} The settings are PaddleDetection's for PP-DocLayoutV3: AdamW
+(\nmcite{loshchilov2019}{Loshchilov and Hutter, 2019}) at a learning rate of 0.0004 (the report's) and a weight decay of
+0.0001 on every weight, the gradient clipped to a norm of 0.1, the learning rate raised linearly from a thousandth of
+it over the first 100 steps, batches of 4 pages, and a moving average of the weights, which rises to a decay of 0.9999
+over the first 2,000 steps. The moving average is what is measured after each epoch and kept: the mean average
+precision of the boxes it finds on the validation pages, at overlaps of 0.50 to 0.95, as PaddleDetection measures it
+with pycocotools on the COCO benchmark's rules (\nmcite{lin2014}{Lin et al., 2014}; \fn{coco\_map}, \fn{layout\_map}),
+chooses the best epoch, and \texttt{lag} stops the training once it has not risen for that many epochs.
+\fn{save\_model}\texttt{(folder, model)} writes the model as PaddlePaddle publishes it, \texttt{model.safetensors} beside
+\texttt{config.json} with its kinds, which \fn{load\_segmenter} reads; the heads of the five other layers are kept in
+it, so that a fine-tuned model can be fine-tuned again, and where it comes from, in its metadata.
+
+\textbf{In one call.} \fn{fine\_tune\_doclayout}\texttt{(source)} runs it in four steps, as \fn{fine\_tune\_layout}
+does for BLLA: the base model read (\texttt{:pp\_doclayoutv4} by default); the pages split by \fn{choose\_pages} into
+\texttt{validation = 1} page and \texttt{held\_out = 2} pages, and the rest to train on; the training, for at most
+\texttt{epochs = 12} epochs, stopping once the mean average precision has not risen for \texttt{lag = 5}, its progress
+written to \texttt{progress.json} and the model of the best epoch so far to the folder \texttt{best}, then saved to
+\texttt{model}; and both models on the held-out pages (\fn{compare\_doclayout\_models}): the mean average precision of
+each, and how far the order of the regions it finds is from the pages' reading order (\fn{reading\_order\_distance}:
+the regions matched one to one at an overlap of 0.5, and the edit distance between the two orders, divided by the
+longer, the kinds the model leaves out of its order left out), written to \texttt{test.json} after each page.
+{\small\begin{verbatim}
+result = fine_tune_doclayout("pages"; kinds = Dict("Main" => "text", "Page Number" => "number"),
+    new_kinds = :add)
+tuned, report, test = result
+\end{verbatim}
+}
+
+\begin{valuetable}{@{}P{62mm} L@{}}
+Check & Result \\ \midrule
+The decoder in training, without dropout, against the model's own outputs & The same queries, and the same scores, quadrilaterals and order scores within a relative $10^{-6}$ \\
+The gradient of each part of the loss, against Enzyme's and Mooncake's & Within a relative $10^{-6}$ \\
+The mean average precision, against pycocotools 2.0.11 on ten random cases & The same within $10^{-15}$ \\
+The model saved, read back & The same weights, heads of every layer and regions \\
+\end{valuetable}
+
+\textbf{On books printed in Arabic script.} The 864 pages of 25 books of the Open Islamicate Texts Initiative's
+\texttt{arabic\_print\_data} (\nmcite{openiti2022}{Open Islamicate Texts Initiative, 2022}; its folder
+\texttt{pagelayouts}, at the commit 0e7ded8), whose ALTO files give the outline and kind of each region but no reading
+order, so that the order of the regions in each file stands for it, were split with \texttt{seed = 1} into 735 pages to
+train on, 43 to validate on and 86 held out. Their kinds were put in the model's: Main, and the regions of no kind, as
+\texttt{text}, Page Number as \texttt{number}, Running Title as \texttt{header}, Footnotes as \texttt{footnote},
+Marginal Material as \texttt{aside\_text}, Title as \texttt{paragraph\_title}, Illustration as \texttt{image} and
+Table of Contents as \texttt{content}, each also in the other spellings of the files; and Catchword, the word at the
+foot of a page that begins the next, which PP-DocLayoutV4 lacks, became a 26th kind, \texttt{catchword}
+(\texttt{new\_kinds = :add}). What the decoder reads of the 778 pages took 4.9 GB on disk. Trained for ten epochs on an
+Apple M4 with 16 GB, of 277 to 416 seconds each, the model's mean average precision on the validation pages rose from
+0.492 after the first epoch to 0.641 after the sixth, the best, whose model is kept; the held-out pages were not
+measured.
+
+\begin{valuetable}{@{}r r r r >{\raggedleft\arraybackslash}X@{}}
+Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
+1 & 26.75 & 0.492 & 0.799 & 11.59 \\
+2 & 16.11 & 0.501 & 0.800 & 11.04 \\
+3 & 14.64 & 0.489 & 0.785 & 10.61 \\
+4 & 13.21 & 0.486 & 0.728 & 9.95 \\
+5 & 13.18 & 0.572 & 0.847 & 9.80 \\
+6 & 12.46 & 0.641 & 0.914 & 9.67 \\
+7 & 12.39 & 0.582 & 0.911 & 9.16 \\
+8 & 11.44 & 0.594 & 0.887 & 10.08 \\
+9 & 10.98 & 0.600 & 0.914 & 10.12 \\
+10 & 10.76 & 0.565 & 0.878 & 9.01 \\
+\end{valuetable}
 
 \nmsection{Models of other kinds}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
@@ -3158,10 +3247,13 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kneser1995}{Kneser, R. and Ney, H. (1995). Improved backing-off for M-gram language modeling. \emph{1995 International Conference on Acoustics, Speech, and Signal Processing}, 1, 181--184. \nmdoi{10.1109/ICASSP.1995.479394}}
 \nmref{li2023}{Li, M., Lv, T., Chen, J., Cui, L., Lu, Y., Florencio, D., Zhang, C., Li, Z. and Wei, F. (2023). TrOCR: Transformer-based optical character recognition with pre-trained models. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 37(11), 13094--13102. \href{https://doi.org/10.1609/aaai.v37i11.26538}{\color{pblue}doi:10.1609/aaai.v37i11.26538}}
 \nmref{liao2020}{Liao, M., Wan, Z., Yao, C., Chen, K. and Bai, X. (2020). Real-time scene text detection with differentiable binarization. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11474--11481. \nmdoi{10.1609/aaai.v34i07.6812}}
+\nmref{lin2014}{Lin, T.-Y., Maire, M., Belongie, S., Hays, J., Perona, P., Ramanan, D., Dollár, P. and Zitnick, C. L. (2014). Microsoft COCO: common objects in context. \emph{Computer Vision -- ECCV 2014}, Lecture Notes in Computer Science, 740--755. \href{https://doi.org/10.1007/978-3-319-10602-1_48}{\color{pblue}doi:10.1007/978-3-319-10602-1\_48}}
+\nmref{llerena2021}{Llerena, J. M., Zeni, L. F., Kristen, L. N. and Jung, C. (2021). Gaussian bounding boxes and probabilistic intersection-over-union for object detection. arXiv:2106.06072. \nmdoi{10.48550/arXiv.2106.06072}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
 \nmref{lyu2022}{Lyu, C., Zhang, W., Huang, H., Zhou, Y., Wang, Y., Liu, Y., Zhang, S. and Chen, K. (2022). RTMDet: an empirical study of designing real-time object detectors. arXiv:2212.07784. \href{https://doi.org/10.48550/arXiv.2212.07784}{\color{pblue}doi:10.48550/arXiv.2212.07784}}
 \nmref{moses2020}{Moses, W. S. and Churavy, V. (2020). Instead of rewriting foreign code for machine learning, automatically synthesize fast gradients. \href{https://arxiv.org/abs/2010.01709}{\color{pblue}arXiv:2010.01709}}
 \nmref{newton1687}{Newton, I. (1687). \emph{Philosophiae naturalis principia mathematica}. Londini: Jussu Societatis Regiae ac typis Josephi Streater. The Boston Public Library's copy on the Internet Archive, \href{https://archive.org/details/philosophiaenatu00newt_0}{\color{pblue}archive.org/details/philosophiaenatu00newt\_0}; its keyboarded text, EEBO-TCP A52251, Text Creation Partnership (2003), CC0 1.0, \href{https://github.com/textcreationpartnership/A52251}{\color{pblue}github.com/textcreationpartnership/A52251}}
+\nmref{openiti2022}{Open Islamicate Texts Initiative (2022). Arabic Print Data. Dataset. GitHub. \href{https://github.com/OpenITI/arabic_print_data}{\color{pblue}github.com/OpenITI/arabic\_print\_data}}
 \nmref{ouyang2025}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao, X., Shi, J., Wu, F., Chu, P., Liu, M., Li, Z., Xu, C., Zhang, B., Shi, B., Tu, Z. and He, C. (2025). OmniDocBench: benchmarking diverse PDF document parsing with comprehensive annotations. \emph{2025 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 24838--24848. \nmdoi{10.1109/cvpr52734.2025.02313}}
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
@@ -3173,11 +3265,13 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
 \nmref{stoklbenezra2021}{Stökl Ben Ezra, D., Brown-DeVost, B., Jablonski, P., Lapin, H., Kiessling, B. and Lolli, E. (2021). BiblIA -- a General Model for Medieval Hebrew Manuscripts and an Open Annotated Dataset. In \emph{The 6th International Workshop on Historical Document Imaging and Processing}, 61--66. ACM. \nmdoi{10.1145/3476887.3476896}}
 \nmref{stolcke2002}{Stolcke, A. (2002). SRILM -- an extensible language modeling toolkit. \emph{7th International Conference on Spoken Language Processing (ICSLP 2002)}, 901--904. \nmdoi{10.21437/ICSLP.2002-303}}
+\nmref{su2022}{Su, J., Murtadha, A., Pan, S., Hou, J., Sun, J., Huang, W., Wen, B. and Liu, Y. (2022). Global Pointer: novel efficient span-based approach for named entity recognition. arXiv:2208.03054. \nmdoi{10.48550/arXiv.2208.03054}}
 \nmref{tarride2024}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C. (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 14808, 387--404. arXiv:2404.18722. \href{https://doi.org/10.48550/arXiv.2404.18722}{\color{pblue}doi:10.48550/arXiv.2404.18722}}
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}
 \nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}
 \nmref{torresaguilar2025}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER. arXiv:2503.22714. \href{https://doi.org/10.48550/arXiv.2503.22714}{\color{pblue}doi:10.48550/arXiv.2503.22714}}
 \nmref{yang2022}{Yang, Y.-Y., Hira, M., Ni, Z., Astafurov, A., Chen, C., Puhrsch, C., Pollack, D., Genzel, D., Greenberg, D., Yang, E. Z., Lian, J., Hwang, J., Chen, J., Goldsborough, P., Narenthiran, S., Watanabe, S., Chintala, S. and Quenneville-Bélair, V. (2022). TorchAudio: building blocks for audio and speech processing. \emph{ICASSP 2022 -- 2022 IEEE International Conference on Acoustics, Speech and Signal Processing}, 6982--6986. \nmdoi{10.1109/ICASSP43922.2022.9747236}}
+\nmref{zhang2021}{Zhang, H., Wang, Y., Dayoub, F. and Sünderhauf, N. (2021). VarifocalNet: an IoU-aware dense object detector. \emph{2021 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 8510--8519. \nmdoi{10.1109/CVPR46437.2021.00841}}
 \nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}
 \nmref{zhao2024}{Zhao, Y., Lv, W., Xu, S., Wei, J., Wang, G., Dang, Q., Liu, Y. and Chen, J. (2024). DETRs beat YOLOs on real-time object detection. \emph{2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 16965--16974. \nmdoi{10.1109/CVPR52733.2024.01605}}
 \nmref{zhu2021}{Zhu, X., Su, W., Lu, L., Li, B., Wang, X. and Dai, J. (2021). Deformable DETR: deformable transformers for end-to-end object detection. \emph{International Conference on Learning Representations (ICLR 2021)}. arXiv:2010.04159. \href{https://doi.org/10.48550/arXiv.2010.04159}{\color{pblue}doi:10.48550/arXiv.2010.04159}}

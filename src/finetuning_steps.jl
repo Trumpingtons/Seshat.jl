@@ -73,7 +73,8 @@ end
 
 The line detection model of `file`, a .safetensors or .mlmodel file, to fine-tune: an error when the file holds a model of
 another task, such as a recognition model; else the model, read by [`load_segmenter`](@ref), and its label, which the
-fine-tuned model's metadata keeps. Prints its kinds of line and region, calling it `name`.
+fine-tuned model's metadata keeps. Prints its kinds of line and region, calling it `name`. A folder of PP-DocLayoutV4
+gives it as a [`DocLayoutSegmenter`](@ref), its kinds of region printed.
 
 ```julia
 base_model, base_label = load_base_segmenter(model_path(:default_segmentation); name = "Default Segmentation Model")
@@ -84,6 +85,10 @@ function load_base_segmenter(file::AbstractString; name::AbstractString = basena
 	task = model_specification(file).task
 	task == "segmentation" || throw(ArgumentError("$(name) is a $(task) model: choose a segmentation model."))
 	model = load_segmenter(file)
+	if model isa DocLayoutSegmenter
+		println(name, ": ", length(model.labels), " kinds of region, ", join(model.labels, ", "))
+		return (model = model, label = model_record(model; source = model.path)["label"])
+	end
 	label = model_record(model; source = file)["label"]
 	println(name, ": kinds of line ", join(sort(collect(keys(model.class_mapping["baselines"]))), ", "),
 		"; kinds of region ", join(sort(collect(keys(model.class_mapping["regions"]))), ", "))
@@ -122,8 +127,8 @@ load_trained(file::AbstractString) = model_specification(file).task == "segmenta
 	best_model_path(run_folder) -> String
 
 The model of the best epoch of a training whose progress `run_folder` keeps ([`training_progress`](@ref)):
-`best.safetensors`, or the folder `best` for a PyLaia model, which [`load_model`](@ref) reads; an error when
-`run_folder` holds neither.
+`best.safetensors`, or the folder `best` for a PyLaia model, which [`load_model`](@ref) reads, or for PP-DocLayoutV4,
+which [`load_segmenter`](@ref) reads; an error when `run_folder` holds neither.
 
 ```julia
 tuned_model = load_model(best_model_path(run_folder))
@@ -133,17 +138,18 @@ function best_model_path(run_folder::AbstractString)
 	folder = expanduser(run_folder)
 	file = joinpath(folder, "best.safetensors")
 	isfile(file) && return file
-	is_pylaia_folder(joinpath(folder, "best")) && return joinpath(folder, "best")
-	throw(ArgumentError("$(run_folder) holds no model of a training's best epoch (best.safetensors, or best for a PyLaia model): train first."))
+	(is_pylaia_folder(joinpath(folder, "best")) || is_doclayout_folder(joinpath(folder, "best"))) && return joinpath(folder, "best")
+	throw(ArgumentError("$(run_folder) holds no model of a training's best epoch (best.safetensors, or best for a PyLaia model or PP-DocLayoutV4): train first."))
 end
 
 """
 	save_best_model(run_folder, folder, name) -> String
 
 Saves the model of the best epoch of a training whose progress `run_folder` keeps ([`training_progress`](@ref)),
-`best.safetensors` or, for a PyLaia model, the folder `best` ([`best_model_path`](@ref)), into `folder`, made when it
-is not there, under `name`, where [`model_save_path`](@ref) puts it: `name.safetensors`, or a folder `name` for a model
-fine-tuned from PaddlePaddle's PP-OCRv6_medium_rec, in its format, or for a PyLaia model, as PyLaia publishes it. A
+`best.safetensors` or, for a PyLaia model or PP-DocLayoutV4, the folder `best` ([`best_model_path`](@ref)), into
+`folder`, made when it is not there, under `name`, where [`model_save_path`](@ref) puts it: `name.safetensors`, or a
+folder `name` for a model fine-tuned from PaddlePaddle's PP-OCRv6_medium_rec or PP-DocLayoutV4, in its format, or for a
+PyLaia model, as PyLaia publishes it. A
 model of that name already in `folder` is an error. Returns the path it is saved to.
 
 ```julia

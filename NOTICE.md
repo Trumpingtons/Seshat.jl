@@ -144,6 +144,20 @@ order of `layout_analysis/utils.py`, `nms` and `check_containment` of `object_de
 `build_page_homography` and `plan_page_correction` of `pipelines/components/common/page_rectify.py`), Copyright
 PaddlePaddle Authors, all under the Apache License 2.0, changed in being written in another language. The model
 PP-DocLayoutV4, which `load_segmenter(:pp_doclayoutv4)` installs, is PaddlePaddle's, under the same licence.
+`src/doclayout_loss.jl`, `src/doclayout_training.jl` and `src/doclayout_finetune.jl` are in part ports to Julia of
+PaddlePaddle's training of PP-DocLayoutV3 in [PaddleDetection](https://github.com/PaddlePaddle/PaddleDetection/tree/65e6435)
+(the varifocal loss, `varifocal_loss_with_logits` of `ppdet/modeling/losses/utils.py` and `_get_loss_class` of
+`detr_loss.py`; the loss of the reading order, `RelativeReadingOrderLoss` of `detr_loss.py`; the focal cost of
+`HungarianMatcher` of `ppdet/modeling/transformers/matchers.py`; the decoder in training, `DocLayoutV3TransformerDecoder`
+of `mask_rtdetr_transformer.py`; the moving average of the weights, `ModelEMA` of `ppdet/optimizer/ema.py`; and the linear
+warm-up of the learning rate and the clipping of the gradient, `LinearWarmup` and `OptimizerBuilder` of
+`ppdet/optimizer/optimizer.py`), Copyright PaddlePaddle Authors, under the Apache License 2.0, changed in being written
+in another language.
+`src/doclayout_eval.jl` is in part a port to Julia of the mean average precision of boxes of
+[pycocotools](https://github.com/cocodataset/cocoapi/tree/8c9bcc3) (`COCOeval` of `PythonAPI/pycocotools/cocoeval.py`,
+and `bbIou` of `common/maskApi.c`), by which PaddleDetection measures its layout models, Copyright 2014 Piotr Dollar and
+Tsung-Yi Lin, under the BSD 2-Clause License ([LICENSES/cocoapi-BSD-2-Clause.txt](LICENSES/cocoapi-BSD-2-Clause.txt)),
+changed in being written in another language.
 `src/formulasplit.jl` is a port to Julia of PaddleX 3.8's splitting of displayed formulas
 (`layout_analysis/formula_split.py`, and `_split_formula_boxes_with_overlap_guard` of `layout_analysis/processors.py`),
 and `src/doclayoutcrops.jl` of its crops of the regions (`CropByBoxes`, `rectify_shape_crop` and `_rot90_matrix` of
@@ -232,7 +246,7 @@ licences, with their copyright.
 | [Pillow](https://github.com/python-pillow/Pillow) 13 (`libImaging/Draw.c`, `Geometry.c`, `Resample.c`, `Convert.c`, `GetBBox.c`) | MIT-CMU ([LICENSES/Pillow-MIT-CMU.txt](LICENSES/Pillow-MIT-CMU.txt)) | © 1997–2011 Secret Labs AB; © 1995–2011 Fredrik Lundh and contributors; © 2010 Jeffrey 'Alex' Clark and contributors | `src/pillow.jl` |
 | [SciPy](https://github.com/scipy/scipy) 1.16 (`ndimage`) | BSD 3-Clause ([LICENSES/SciPy-BSD-3-Clause.txt](LICENSES/SciPy-BSD-3-Clause.txt)) | © 2001–2002 Enthought, Inc.; 2003 SciPy Developers | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl` |
 | [scikit-image](https://github.com/scikit-image/scikit-image) 0.26 | BSD 3-Clause, and BSD 2-Clause for `graph/_mcp.pyx` and `graph/heap.pyx` ([LICENSES/scikit-image.txt](LICENSES/scikit-image.txt)) | © 2009–2022 the scikit-image team, and the holders that file names | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl`, `src/lines.jl`, `src/segtraining.jl` |
-| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample` and `linspace`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/pylaia_training.jl` |
+| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample` and `linspace`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/doclayout_training.jl`, `src/pylaia_training.jl` |
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |

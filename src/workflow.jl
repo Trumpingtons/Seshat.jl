@@ -952,3 +952,199 @@ function compare_layout_models(base::BaselineSegmenter, tuned::BaselineSegmenter
 		"left_out" => [Dict("page" => name, "transcribed" => t, "lines" => n) for (name, t, n) in found[:base].left_out])))
 	(metrics = metrics, rates = rates, pages = pages, lines = lines, recognition = recognition_name)
 end
+
+"""
+	DocLayoutFineTuning
+
+What the one-call [`fine_tune_doclayout`](@ref) gives: `model`, the fine-tuned layout analysis model, and `base`, the
+model it started from; `report`, the report of its training, as `fine_tune(model, pages)` gives it for PP-DocLayoutV4;
+`pages`, the page files of `training`, `validation` and `held_out`; `test`, the base and fine-tuned models on the
+held-out pages, as [`compare_doclayout_models`](@ref) gives it, or `nothing` without held-out pages; and `folder`, where
+its files are written. It prints as a short summary, and can be taken apart as
+`tuned, report, test = fine_tune_doclayout(...)`.
+"""
+struct DocLayoutFineTuning
+	model::DocLayoutSegmenter
+	base::DocLayoutSegmenter
+	report::NamedTuple
+	pages::NamedTuple
+	test::Union{NamedTuple, Nothing}
+	folder::String
+end
+
+Base.iterate(f::DocLayoutFineTuning, state::Int = 1) = state > 3 ? nothing : ((f.model, f.report, f.test)[state], state + 1)
+
+function Base.show(io::IO, f::DocLayoutFineTuning)
+	print(io, "DocLayoutFineTuning(", length(f.pages.training), " training, ", length(f.pages.validation), " validation, ",
+		length(f.pages.held_out), " held-out pages)")
+end
+
+function Base.show(io::IO, ::MIME"text/plain", f::DocLayoutFineTuning)
+	print(io, "DocLayoutFineTuning: ", length(f.pages.training), " training, ", length(f.pages.validation), " validation and ",
+		length(f.pages.held_out), " held-out pages; best epoch ", f.report.best, " of ", length(f.report.epochs))
+	f.report.best > 0 && print(io, ", validation mAP ", round(f.report.epochs[f.report.best].map; digits = 4))
+	isempty(f.report.added_kinds) || print(io, "; kinds added: ", join(f.report.added_kinds, ", "))
+	print(io, "; written to ", f.folder)
+	f.test === nothing && return
+	for (name, m) in (("Base model", f.test.base), ("Fine-tuned model", f.test.tuned))
+		print(io, "\n  ", name, " on the held-out pages: ", layout_test_line(m))
+	end
+end
+
+"""
+The results of two models on the first `measured` of `pages` held-out pages, `results`, each under its name in `names`,
+as a text: each model's line ([`layout_test_line`](@ref)), then the average precision of each kind of region the pages
+have, at overlaps of 0.50 to 0.95, a dash for a kind a model does not find at all.
+"""
+function layout_test_text(results, names, measured::Int, pages::Int)
+	io = IOBuffer()
+	println(io, measured == pages ? string(pages, pages == 1 ? " held-out page" : " held-out pages") :
+		string(measured, " of ", pages, " held-out pages measured"))
+	width = maximum(length, names) + 3
+	for (name, m) in zip(names, results)
+		println(io, "  ", rpad(name * ":", width), layout_test_line(m))
+	end
+	kinds = sort!(collect(union((m.kinds === nothing ? String[] : [k for (k, v) in m.kinds if v !== nothing] for m in results)...)))
+	if !isempty(kinds)
+		println(io, "Average precision of each kind, at overlaps of 0.50 to 0.95:")
+		number(m, kind) = (v = m.kinds === nothing ? nothing : get(m.kinds, kind, nothing); v === nothing ? "-" : string(round(v; digits = 4)))
+		column = max(maximum(length, kinds) + 2, 12)
+		println(io, "  ", rpad("", column), join([rpad(n, width) for n in names]))
+		for kind in kinds
+			println(io, "  ", rpad(kind, column), join([rpad(number(m, kind), width) for m in results]))
+		end
+	end
+	String(take!(io))
+end
+
+"""A model's results on held-out pages in a line: its mean average precision and the distance of its reading order."""
+function layout_test_line(m)
+	number(x) = x === nothing ? "-" : string(round(x; digits = 4))
+	string("mAP ", number(m.map), ", mAP50 ", number(m.map50), ", reading order distance ", number(m.reading_order))
+end
+
+"""
+	fine_tune_doclayout(source; model = :pp_doclayoutv4, validation = 1, held_out = 2, seed = 1, sets = nothing,
+		kinds = Dict(), new_kinds = :fail, epochs = 12, lag = 5, folder, output = joinpath(folder, "doclayout-fine-tuning"),
+		kwargs...) -> DocLayoutFineTuning
+
+Fine-tuning a layout analysis model in one call: PP-DocLayoutV4 (`model`, `:pp_doclayoutv4` or a folder of it) trained
+further on the regions, their kinds and their reading order of the pages of `source`, a folder of ALTO or PAGE files
+with their images.
+
+- Step 1: the base model, read, with its kinds.
+- Step 2: the pages, split by [`choose_pages`](@ref): `validation` pages drawn at random with `seed` (or `rng`) to
+  measure the model after each epoch, `held_out` pages kept out of the training, and the rest to train on; or as chosen
+  by hand with `sets`. The kinds of region of the pages are put in the model's by `kinds`, `kind => model's kind`; with
+  `new_kinds = :add`, a kind the model does not have becomes a new kind, else it is an error. The split is written to
+  `pages.json` in `output`.
+- Step 3: [`fine_tune`](@ref) of the model on the training pages, validated on the validation pages, its progress
+  written to `output` ([`training_progress`](@ref)) as it runs: at most `epochs` epochs, stopping once the mean average
+  precision on the validation pages has not risen for `lag` epochs, the model of the best epoch so far in the folder
+  `best`. The other keywords (`learning_rate`, `batch_size`, `cache`, `label`, `languages`...) are `fine_tune`'s. The
+  model is saved to the folder `model` in `output`, as PaddlePaddle publishes PP-DocLayoutV4, which
+  [`load_segmenter`](@ref) reads ([`save_model`](@ref)), and where it comes from with it.
+- Step 4: the base and fine-tuned models on the held-out pages ([`compare_doclayout_models`](@ref)): the mean average
+  precision of each, and how far the order of the regions each finds is from the pages' reading order, written to
+  `test.json` in `output` after each page. Without held-out pages, there is no test.
+
+```julia
+result = fine_tune_doclayout("~/pages/regions"; kinds = Dict("MainZone" => "text", "PageNumber" => "number"))
+tuned, report = fine_tune_doclayout("~/pages/regions"; new_kinds = :add, epochs = 30, lag = 8)
+```
+"""
+function fine_tune_doclayout(source::AbstractString; model::Union{Symbol, AbstractString} = :pp_doclayoutv4,
+		folder::AbstractString = pages_folder(expanduser(source)), validation::Integer = 1, held_out::Integer = 2,
+		seed::Integer = 1, rng = Random.Xoshiro(seed), sets::Union{NamedTuple, Nothing} = nothing,
+		kinds::AbstractDict = Dict{String, String}(), new_kinds::Symbol = :fail, epochs::Int = 12, lag::Union{Nothing, Int} = 5,
+		output::AbstractString = joinpath(folder, "doclayout-fine-tuning"), kwargs...)
+	new_kinds in (:fail, :add) || throw(ArgumentError("new_kinds is :fail or :add, not $(repr(new_kinds))."))
+	files = page_files(expanduser(source); extensions = (".xml",))
+	# the sets first, from the files alone, so that a wrong set stops before the model is read
+	split = choose_pages(files; validation, held_out, rng, sets)
+	base = run_step("Step 1: Base model") do
+		show_model_source(model, "layout analysis")
+		loaded = load_segmenter(model isa Symbol ? model : expanduser(model))
+		loaded isa DocLayoutSegmenter || throw(ArgumentError("$(model) is not PP-DocLayoutV4."))
+		println("Kinds of region: ", join(loaded.labels, ", "))
+		loaded
+	end
+	run_step("Step 2: Training pages") do
+		layouts = read_layout.(files)
+		region_kinds = unique(String[r.kind for layout in layouts for r in layout.regions])
+		println(length(files), length(files) == 1 ? " page: " : " pages: ", length(split.training), " to train on, ",
+			length(split.validation), " to validate on, ", length(split.held_out), " held out, ",
+			sets === nothing ? "drawn at random" : "as chosen")
+		println("Kinds of region: ", join(region_kinds, ", "))
+		renamed = [k => v for (k, v) in sort(collect(kinds); by = first) if k != v]
+		isempty(renamed) || println("Put in the model's kinds: ", join(["$(k) → $(v)" for (k, v) in renamed], ", "))
+		write_page_sets(output, split, sets === nothing ? seed : nothing; extra = Dict{String, Any}("kinds" => kinds))
+	end
+	tuned, report = run_step("Step 3: Training") do
+		progress = training_progress(output)
+		result = try
+			fine_tune(base, split.training; validation = split.validation, kinds, new_kinds, epochs, lag, rng,
+				on_epoch = progress, kwargs...)
+		catch error
+			progress(nothing, nothing; state = "failed", message = sprint(showerror, error))
+			rethrow()
+		end
+		progress(result[2], nothing; state = "finished")
+		saved = joinpath(output, saved_name(result[1], "model"))
+		save_model(saved, result[1])
+		println("Saved to ", saved)
+		result
+	end
+	test = isempty(split.held_out) ? nothing : run_step("Step 4: Test on the held-out pages") do
+		compare_doclayout_models(base, tuned, split.held_out; kinds, output)
+	end
+	DocLayoutFineTuning(tuned, base, report, split, test, abspath(output))
+end
+
+"""
+	compare_doclayout_models(base, tuned, files; kinds = Dict(), output = ".", names = ("Base model", "Fine-tuned model"))
+		-> (base, tuned, pages)
+
+Two layout analysis models, `base` and `tuned` (PP-DocLayoutV4), compared on the regions of the pages of the ALTO or
+PAGE files `files`, their kinds put in the models' by `kinds` ([`layout_pages`](@ref), a kind neither model has kept
+as a kind of its own): for each model, the mean average precision of the boxes it finds, as PaddleDetection measures
+it ([`layout_map`](@ref)), at overlaps of 0.50 to 0.95 (`map`) and at 0.50 (`map50`), and for each kind (`kinds`); and
+how far the order of the regions [`analyse_layout`](@ref) finds is from the pages' reading order, the kinds the model
+leaves out of its order left out ([`reading_order_distance`](@ref), `reading_order`, from 0, the same order, to 1),
+with each page's in `pages`. The pages are measured one at a time, both models on each, and after each page the
+results of the pages measured so far are written to `test.json` in `output`, with how many of the pages they cover
+(`measured` of `pages`), each model under its name in `names` (`models`), and to `test.txt` there, as printed at the
+end: a test stopped before its end keeps the pages it measured.
+"""
+function compare_doclayout_models(base::DocLayoutSegmenter, tuned::DocLayoutSegmenter, files::AbstractVector{<:AbstractString};
+		kinds::AbstractDict = Dict{String, String}(), output::AbstractString = ".", names = ("Base model", "Fine-tuned model"))
+	pages, labels = layout_pages(tuned, String.(collect(files)); kinds, new_kinds = :add)
+	isempty(pages) && throw(ArgumentError("No held-out pages to compare the models on."))
+	models = (base, tuned)
+	left_out = map(model -> [k - 1 for (k, label) in enumerate(labels) if label in model.settings.skip_order_labels], models)
+	detections = [Any[] for _ in models]
+	orders = [NamedTuple{(:name, :distance), Tuple{String, Float64}}[] for _ in models]
+	mkpath(output)
+	results = nothing
+	for (n, page) in enumerate(pages)
+		image = read_image(page.image)
+		for (i, model) in enumerate(models)
+			found = doclayout_outputs(model.network, doclayout_input(image))
+			push!(detections[i], layout_detections(found.logits, found.boxes, page.width, page.height))
+			append!(orders[i], reading_order_distance([analyse_layout(model, image).regions], [page]; left_out = left_out[i]).pages)
+		end
+		results = map(eachindex(models)) do i
+			m = layout_map_of(detections[i], pages[1:n], labels)
+			distance = isempty(orders[i]) ? nothing : sum(p -> p.distance, orders[i]) / length(orders[i])
+			(map = m.map, map50 = m.map50, kinds = m.kinds, reading_order = distance, pages = copy(orders[i]))
+		end
+		text = layout_test_text(results, names, n, length(pages))
+		write(joinpath(output, "test.txt"), text)
+		write(joinpath(output, "test.json"), JSON.json(Dict("measured" => n, "pages" => length(pages),
+			"models" => Dict(name => Dict("map" => m.map, "map50" => m.map50, "kinds" => m.kinds, "reading_order" => m.reading_order,
+				"pages" => [Dict("page" => p.name, "distance" => p.distance) for p in m.pages]) for (name, m) in zip(names, results)))))
+		println("Page ", n, " of ", length(pages), " measured: ", basename(page.image))
+	end
+	print(layout_test_text(results, names, length(pages), length(pages)))
+	(base = results[1], tuned = results[2], pages = basename.(String.(collect(files))))
+end

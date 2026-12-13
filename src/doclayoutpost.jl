@@ -679,7 +679,10 @@ end
 PaddlePaddle's PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8, as [`load_doclayout`](@ref) loads it: its
 network (`network`), the kinds of region it finds (`labels`), PaddleX's settings it takes them with (`settings`, the
 keywords of `load_doclayout`), the tensors it was read from (`tensors`), the file (`path`) and its checksum
-(`sha256`).
+(`sha256`), the metadata of the file (`metadata`, with, for a model fine-tuned by Seshat, where it comes from, as
+`seshat`), and the tensors that serve only in training as fine-tuning left them, in place of the file's
+(`training_tensors`: the heads of kinds and order of the decoder layers before the last, and the kinds of the
+denoising queries).
 """
 struct DocLayoutSegmenter <: AbstractSegmenter
 	network::DocLayoutNetwork
@@ -688,6 +691,8 @@ struct DocLayoutSegmenter <: AbstractSegmenter
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
 	path::String
 	sha256::String
+	metadata::Dict{String, String}
+	training_tensors::Dict{String, Tensor}
 end
 
 Base.show(io::IO, model::DocLayoutSegmenter) =
@@ -725,14 +730,14 @@ function load_doclayout(folder::AbstractString; threshold::Union{Real, AbstractD
 	layout_shape_mode in ("rect", "quad", "poly", "auto") ||
 		throw(ArgumentError("layout_shape_mode is \"rect\", \"quad\", \"poly\" or \"auto\", not \"$(layout_shape_mode)\"."))
 	bytes = read(path)
-	_, tensors = read_safetensors(bytes, path)
+	metadata, tensors = read_safetensors(bytes, path)
 	config = JSON.parsefile(joinpath(folder, "config.json"))
 	network, listed = doclayout_network(tensors, config, path)
 	labels = [String(config["id2label"][string(i)]) for i in 0:length(config["id2label"]) - 1]
 	settings = (threshold = threshold, layout_nms = layout_nms, layout_unclip_ratio = layout_unclip_ratio,
 		layout_merge_bboxes_mode = layout_merge_bboxes_mode, layout_shape_mode = String(layout_shape_mode),
 		filter_overlap_boxes = filter_overlap_boxes, skip_order_labels = String.(skip_order_labels))
-	DocLayoutSegmenter(network, labels, settings, listed, path, bytes2hex(SHA.sha256(bytes)))
+	DocLayoutSegmenter(network, labels, settings, listed, path, bytes2hex(SHA.sha256(bytes)), metadata, Dict{String, Tensor}())
 end
 
 segmentation_input(model::DocLayoutSegmenter, image::Array{UInt8, 3}) = (input = doclayout_input(image),)
@@ -909,7 +914,8 @@ metadata_entries(model::DocLayoutSegmenter) = Pair{String, Any}["model_type" => 
 
 model_vgsl(model::DocLayoutSegmenter) = nothing
 model_architecture(model::DocLayoutSegmenter) = "PP-DocLayoutV4"
-record_metadata(model::DocLayoutSegmenter) = Dict{String, Any}()
+record_metadata(model::DocLayoutSegmenter) =
+	haskey(model.metadata, "seshat") ? Dict{String, Any}("seshat" => model.metadata["seshat"]) : Dict{String, Any}()
 segmenter_topline(model::DocLayoutSegmenter) = nothing
 segmenter_kinds(model::DocLayoutSegmenter) = join(sort(model.labels), ", ")
 

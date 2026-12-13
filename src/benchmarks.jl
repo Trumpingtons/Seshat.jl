@@ -335,13 +335,21 @@ function reading_order_distance(found, truth; threshold::Real = 0.5)
 			continue
 		end
 		found_polygons = filter(!isnothing, line_polygon.(other.lines))
-		matches = matched_lines(truth_polygons, found_polygons, threshold)
-		order_truth = collect(1:length(truth_polygons))
-		order_found = [matches[j] for j in eachindex(found_polygons) if matches[j] !== nothing]
-		longer = max(length(order_truth), length(order_found))
-		push!(pages, (name = basename(page.image), distance = edit_distance(order_truth, order_found) / longer))
+		push!(pages, (name = basename(page.image), distance = order_edit_distance(truth_polygons, found_polygons, threshold)))
 	end
 	(pages = pages, distance = isempty(pages) ? nothing : sum(p -> p.distance, pages) / length(pages), left_out = left_out)
+end
+
+"""
+The edit distance between the order of the outlines `truth` (the numbers 1, 2...) and that of the outlines `found` they
+match ([`matched_lines`](@ref), at an intersection over union of at least `threshold`), each outline found by the number
+of the outline it matches, those that match none left out; divided by the length of the longer of the two lists.
+"""
+function order_edit_distance(truth, found, threshold::Real)
+	matches = matched_lines(truth, found, threshold)
+	order_truth = collect(1:length(truth))
+	order_found = [matches[j] for j in eachindex(found) if matches[j] !== nothing]
+	edit_distance(order_truth, order_found) / max(length(order_truth), length(order_found))
 end
 
 """To each of the outlines `found`, the number of the outline of `truth` it matches, or `nothing`: intersection over union at least `threshold`, the best pairs first, each once."""

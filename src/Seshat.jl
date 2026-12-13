@@ -61,7 +61,7 @@ export TrOCRRecogniser, load_trocr, load_ndlkotenocr
 export PaddleOCRVLRecogniser, load_paddleocr_vl, read_regions, read_page_regions, read_pages_regions, paddleocrvl_markdown, restructure_pages, write_parsed_document, PARSED_FORMATS
 export PyLaiaRecogniser, load_pylaia
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
-	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS
+	order_lines, segment_regions, analyse_pages, write_regions, LAYOUT_TEXT_KINDS, LayoutPage, parse_kinds, show_region_kinds
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
 export Lexicon, lexicon_words, LexiconSearch, CharacterLanguageModel, write_arpa, character_log_probability
 export Reading, read_outputs, apply_lexicon, apply_language_model
@@ -77,7 +77,7 @@ export baseline_scores, show_baseline_scores, text_edit_distance, reading_order_
 using ADTypes: NoAutoDiff, AutoEnzyme, AutoMooncake
 export NoAutoDiff, AutoEnzyme, AutoMooncake
 # the workflow of Steps 1 to 5 of Pollis's Transcribe a Document panel, from a REPL
-export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, compare_layout_models, read_layout
+export Document, document, analyse, evaluate, transcribe, Transcription, FineTuning, fine_tune_layout, choose_pages, model_merge, LayoutFineTuning, fine_tune_doclayout, DocLayoutFineTuning, compare_doclayout_models, layout_map, coco_map, compare_layout_models, read_layout
 # the steps of the Fine-Tune panels: the pages and the base model, a training in a process of its own, the test, the best model saved
 export layout_pages, load_base_segmenter, show_kinds, best_model_path, save_best_model, TrainingRun, start_training, show_training, stop_training,
 	line_pages, load_base_recogniser, compare_recognition_models
@@ -160,6 +160,11 @@ include("doclayoutcrops.jl")
 include("paddleocrvl_regions.jl")
 include("paddleocrvl_restructure.jl")
 include("layoutlines.jl")
+include("doclayout_pages.jl")
+include("doclayout_loss.jl")
+include("doclayout_training.jl")
+include("doclayout_eval.jl")
+include("doclayout_finetune.jl")
 include("identify.jl")
 include("workflow.jl")
 include("finetuning_steps.jl")

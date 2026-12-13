@@ -861,16 +861,17 @@ there, so that another process, or a panel, can follow it while it runs: after e
 so far (each epoch with its mean loss, character and word error rates on the validation lines, learning rate and
 seconds; the best epoch; the lines trained and validated on, and those left out; the characters added and removed; for
 a layout model, each epoch's mean IU, pixel accuracy, frequency-weighted IU and baseline precision, recall and F1, the
-pages trained and validated on, and its classes, with those added and removed),
+pages trained and validated on, and its classes, with those added and removed; for PP-DocLayoutV4, each epoch's
+mean average precision, validation loss and its parts, the pages trained and validated on, and its kinds, with those added),
 with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors` (a PyLaia
-model as the folder `best`, [`saved_name`](@ref)). Stopping the
+model or PP-DocLayoutV4 as the folder `best`, [`saved_name`](@ref)). Stopping the
 training keeps the model of the best epoch so far. Each file is written under another name, then put in place, so
 that it is never read half written. Once `fine_tune` returns, `progress(report, nothing; state = "finished")` marks the
 training finished; `state = "failed"` with a `message` says why it stopped.
 """
 training_progress(folder::AbstractString) = (mkpath(folder); TrainingProgress(abspath(folder), nothing))
 
-"""The name `model` is saved under in a folder, from `stem`: a safetensors file, or a folder for a PyLaia model."""
+"""The name `model` is saved under in a folder, from `stem`: a safetensors file, or a folder for a PyLaia model or PP-DocLayoutV4."""
 saved_name(model, stem::AbstractString) = stem * ".safetensors"
 
 """The progress of a training kept in a folder ([`training_progress`](@ref)): the report of its last epoch."""
@@ -888,7 +889,15 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 	end
 	summary = Dict{String, Any}("state" => state, "message" => message)
 	r = progress.report
-	if r !== nothing && hasproperty(r, :training_pages)
+	if r !== nothing && hasproperty(r, :added_kinds)
+		# PP-DocLayoutV4's: its losses, pages and kinds
+		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "map" => e.map, "map50" => e.map50,
+			"validation_loss" => e.validation_loss,
+			"class" => e.class, "coord" => e.coord, "geo" => e.geo, "relative" => e.relative, "successor" => e.successor,
+			"learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
+		merge!(summary, Dict{String, Any}("best" => r.best, "training_pages" => basename.(r.training_pages),
+			"validation_pages" => basename.(r.validation_pages), "labels" => r.labels, "added_kinds" => r.added_kinds))
+	elseif r !== nothing && hasproperty(r, :training_pages)
 		# a layout model's: its validation metrics, pages and classes
 		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "mean_iu" => e.mean_iu,
 			"accuracy" => e.accuracy, "freq_iu" => e.freq_iu, "precision" => e.precision, "recall" => e.recall, "f1" => e.f1,

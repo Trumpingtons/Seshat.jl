@@ -488,6 +488,22 @@ function quad_rects(quads::Matrix{Float32})
 end
 
 """
+What the decoder of PP-DocLayoutV4 reads of the prepared page `x` (3, side, side): the three maps of the hybrid
+encoder (`encoded`, the finest first); their projections to the decoder's channels, side by side (`memory`, channels ×
+positions, each map row by row); the size of each map (`shapes`, (width, height)) and where each starts among the
+positions (`starts`, from 0).
+"""
+function decoder_memory(net::DocLayoutNetwork, x::Array{Float32, 3})
+	workspace = PPOCRWorkspace()
+	encoded = hybrid_encoder(net, backbone_features(net, x, workspace), workspace)
+	sources = [net.decoder_input[i](encoded[i]) for i in eachindex(encoded)]
+	shapes = [(size(s, 2), size(s, 3)) for s in sources]
+	starts = cumsum([0; [w * h for (w, h) in shapes[1:end - 1]]])
+	memory = reduce(hcat, [reshape(s, size(s, 1), :) for s in sources])
+	encoded, memory, shapes, starts
+end
+
+"""
 The raw outputs of PP-DocLayoutV4 on the prepared page `x` (3, side, side): for each of its queries, the score of each
 kind (`logits`, kinds × queries, before the sigmoid) and its quadrilateral (`boxes`, 10 × queries: its centre, then
 the offsets of its four corners from it, plus 0.5, as fractions of the page); the order logits (`successor`, whether
@@ -496,12 +512,7 @@ query j comes directly after i, and `relative`, whether i comes before j, querie
 (`proposals`).
 """
 function doclayout_outputs(net::DocLayoutNetwork, x::Array{Float32, 3})
-	workspace = PPOCRWorkspace()
-	encoded = hybrid_encoder(net, backbone_features(net, x, workspace), workspace)
-	sources = [net.decoder_input[i](encoded[i]) for i in eachindex(encoded)]
-	shapes = [(size(s, 2), size(s, 3)) for s in sources]
-	starts = cumsum([0; [w * h for (w, h) in shapes[1:end - 1]]])
-	memory = reduce(hcat, [reshape(s, size(s, 1), :) for s in sources])
+	encoded, memory, shapes, starts = decoder_memory(net, x)
 	anchors, valid = quad_anchors(shapes)
 	proposals = net.enc_norm(net.enc_output(memory .* transpose(Float32.(valid))))
 	scores = net.enc_score(proposals)
@@ -541,6 +552,16 @@ adjacency of the successor links (their sigmoids, the diagonal zero, each row di
 powers summed `steps` deep, each damped by `damping`, made antisymmetric and weighed by `closure_weight`.
 """
 function s2r_fusion(relative::Matrix{Float32}, successor::Matrix{Float32}, closure_weight::Float32, steps::Int, damping::Float32)
+	closure = s2r_closure(successor, steps, damping)
+	closure_weight .* (closure .- transpose(closure)) .+ relative
+end
+
+"""
+The soft closure of the successor logits `successor` that S2R adds to the relative order: the soft adjacency of the
+successor links (their sigmoids, the diagonal zero, each row divided by its sum when above 1) and its powers, `steps`
+deep, each damped by `damping`, summed.
+"""
+function s2r_closure(successor::Matrix{Float32}, steps::Int, damping::Float32)
 	adjacency = NNlib.sigmoid.(successor)
 	adjacency[LinearAlgebra.diagind(adjacency)] .= 0.0f0
 	adjacency ./= max.(sum(adjacency; dims = 2), 1.0f0)
@@ -549,7 +570,7 @@ function s2r_fusion(relative::Matrix{Float32}, successor::Matrix{Float32}, closu
 		power = damping .* (adjacency * power)
 		closure .+= power
 	end
-	closure_weight .* (closure .- transpose(closure)) .+ relative
+	closure
 end
 
 """
