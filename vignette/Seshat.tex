@@ -174,8 +174,8 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
-  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), PP-OCRv5 Devanagari and PP-OCRv5
-  Thai (23 MB each), under the Apache 2.0 licence;
+  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu
+  and Tamil (23 MB each), under the Apache 2.0 licence;
   and the
   other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
   TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
@@ -726,17 +726,17 @@ Aramaic & Right to left & -- & -- & -- & -- & -- \\
 Hangul & Left to right or top to bottom & 1 & 1 & 1 & 1 & -- \\
 \multicolumn{7}{@{}l}{\textbf{Alphasyllabaries}} \\
 \multicolumn{7}{@{}l}{\textit{Brahmic Scripts}} \\
-\quad Devanagari & Left to right & 1 & 1 & 4 & 5 & 2 \\
+\quad Devanagari & Left to right & 2 & 2 & 4 & 5 & 2 \\
 \quad Gujarati & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Gurmukhi & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Bengali & Left to right & 1 & 1 & 2 & 2 & -- \\
 \quad Odia & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Sinhala & Left to right & 1 & 1 & 1 & 1 & -- \\
-\quad Tamil & Left to right & 1 & 1 & 1 & 1 & -- \\
-\quad Telugu & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Tamil & Left to right & 2 & 2 & 1 & 1 & -- \\
+\quad Telugu & Left to right & 2 & 2 & 1 & 1 & -- \\
 \quad Kannada & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Malayalam & Left to right & 2 & 2 & 1 & 1 & 1 \\
-\quad Thai & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Thai & Left to right & 2 & 2 & 1 & 1 & -- \\
 \quad Lao & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Burmese & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Khmer & Left to right & 1 & 1 & 1 & 1 & -- \\
@@ -2419,15 +2419,17 @@ epoch in \texttt{best.safetensors}. Saved unchanged, its 269 tensors are those o
 bit. Fine-tuned for one epoch on two pages of the Leipzig example (63 lines, 15 characters added) and read by
 Transformers, it gives Seshat's probabilities to within 0.0002 and the same character at every step of a line.
 
-\textbf{PP-OCRv5 for Devanagari and Thai.} PaddleOCR 3 (\nmcite{cui2025}{Cui et al., 2025}) publishes, beside its
+\textbf{PP-OCRv5 for Devanagari, Thai, Telugu and Tamil.} PaddleOCR 3 (\nmcite{cui2025}{Cui et al., 2025}) publishes, beside its
 multilingual models, mobile recognition models of PP-OCRv5 for one script each, saved as safetensors files with the
-names of their port to Transformers. \fn{load\_model(:ppocrv5\_devanagari)} and \fn{load\_model(:ppocrv5\_thai)} give
-a \fn{PPOCRV5Recogniser} of devanagari\_PP-OCRv5\_mobile\_rec (569 characters) or th\_PP-OCRv5\_mobile\_rec (525), each
-of 5.6 million weights: a backbone of PP-LCNetV3, whose blocks each sum several convolutions in training, summed into
+names of their port to Transformers. \fn{load\_model(:ppocrv5\_devanagari)}, \fn{load\_model(:ppocrv5\_thai)},
+\fn{load\_model(:ppocrv5\_telugu)} and \fn{load\_model(:ppocrv5\_tamil)} give a \fn{PPOCRV5Recogniser} of
+devanagari\_PP-OCRv5\_mobile\_rec (569 characters), th\_PP-OCRv5\_mobile\_rec (525), te\_PP-OCRv5\_mobile\_rec (541)
+or ta\_PP-OCRv5\_mobile\_rec (514), each of 5.6 million weights: a backbone of PP-LCNetV3, whose blocks each sum several convolutions in training, summed into
 one as Seshat reads them; a neck of two SVTR blocks between convolutions along the line; and a head read with CTC.
-Each line is cut as for PP-OCRv6\_medium\_rec and scaled to 48 pixels high. On 46 lines of a page in Hindi and 70 of a
-page in Thai, the same line images given to both, Seshat reads the same text as PaddleOCR 3.8.0 on every line, and its
-probabilities are within 0.0002 of those of the port to Transformers 5.8.1.
+Each line is cut as for PP-OCRv6\_medium\_rec and scaled to 48 pixels high. On 46 lines of a page in Hindi, 70 of a
+page in Thai, 13 of a page in Telugu and 34 of a page in Tamil, the same line images given to both, Seshat reads the
+same text as PaddleOCR 3.8.0 on every line, and its probabilities are within 0.0002 of those of the port to
+Transformers 5.8.1.
 
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,

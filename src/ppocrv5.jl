@@ -3,7 +3,7 @@
 # models/pp_ocrv5_mobile_rec/modeling_pp_ocrv5_mobile_rec.py), Copyright The HuggingFace Team, Apache License 2.0:
 # see NOTICE.md.
 # PP-OCRv5's mobile recognition models, those PaddlePaddle trained for one script each (devanagari_PP-OCRv5_mobile_rec,
-# th_PP-OCRv5_mobile_rec), as safetensors files with the names of the Transformers port: a backbone, PP-LCNetV3, of
+# th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec), as safetensors files with the names of the Transformers port: a backbone, PP-LCNetV3, of
 # depthwise separable convolutions, which turns the line, in colour and 48 pixels high, into one column of features for
 # every 8 pixels of its width; a neck (EncoderWithSVTR) of convolutions along the line and two Transformer blocks; and
 # a linear head, read by CTC. Each layer of the backbone sums, in training, several convolutions and its input (a
@@ -145,8 +145,8 @@ end
 """
 	PPOCRV5Recogniser
 
-A mobile recognition model of PP-OCRv5 that PaddlePaddle trained for one script, as devanagari_PP-OCRv5_mobile_rec
-or th_PP-OCRv5_mobile_rec, read from the folder PaddlePaddle publishes it in ([`load_paddleocr`](@ref)): its name, as
+A mobile recognition model of PP-OCRv5 that PaddlePaddle trained for one script, as devanagari_PP-OCRv5_mobile_rec,
+th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec, read from the folder PaddlePaddle publishes it in ([`load_paddleocr`](@ref)): its name, as
 PaddlePaddle names it (`name`); its backbone (`stem`, `blocks`), neck and head (`head_weight`, `head_bias`, an output
 for each label, the blank first); its `codec` (the text of each label); the `height` it reads its lines at, 48 pixels,
 in colour, as PaddleOCR prepares them; the `metadata` Seshat keeps of it; the tensors it was read from (`tensors`), as

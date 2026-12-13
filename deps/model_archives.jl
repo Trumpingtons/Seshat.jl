@@ -21,9 +21,10 @@ const COPIES = abspath.(ARGS[2:end])
 # A release of GitHub takes files under 2 GiB
 const PART = 2_000_000_000
 # The models installed with Seshat: all but TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian,
-# CASIA-HWDB2, PP-OCRv5 Devanagari, PP-OCRv5 Thai and the models of tessdata_best but Latin and English
+# CASIA-HWDB2, the models of PP-OCRv5 and the models of tessdata_best but Latin and English
 const EAGER = Set([[name for name in keys(Seshat.MODEL_ARTIFACTS) if name ∉ ("tridis-v2", "trocr-medieval-base", "ndlkotenocr", "pylaia-himanis",
-	"pylaia-newseye-austrian", "pylaia-casia-hwdb2", "ppocrv5-devanagari", "ppocrv5-thai")]; ["tesseract-lat", "tesseract-eng"]])
+	"pylaia-newseye-austrian", "pylaia-casia-hwdb2", "ppocrv5-devanagari", "ppocrv5-thai",
+	"ppocrv5-telugu", "ppocrv5-tamil")]; ["tesseract-lat", "tesseract-eng"]])
 
 sha256(path) = bytes2hex(open(SHA.sha256, path))
 

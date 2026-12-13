@@ -95,6 +95,22 @@ lazy = true
     sha256 = "4b47b95c2ccca2623c14fa2cb2a6a6c1d110636cd57b05fa7a1e70b237cfa12a"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-devanagari.tar.gz"
 
+[ppocrv5-tamil]
+git-tree-sha1 = "4db87bd5877685be1aeb66844ea26d7746297c4e"
+lazy = true
+
+    [[ppocrv5-tamil.download]]
+    sha256 = "61178830dcc6a17dd8a604f5f26e1dab64028286ab51a0b657a28d3378db4880"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-tamil.tar.gz"
+
+[ppocrv5-telugu]
+git-tree-sha1 = "6d0084568022919993e2213de6cb7a8f408ab877"
+lazy = true
+
+    [[ppocrv5-telugu.download]]
+    sha256 = "52205190504dcc76b6ae45982bd2dca34a38633ccf1aff9ccded7526c8508e66"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-telugu.tar.gz"
+
 [ppocrv5-thai]
 git-tree-sha1 = "8e8fbf5b1541f4a7a67a48c5c4c877aef73ab1af"
 lazy = true

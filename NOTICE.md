@@ -132,8 +132,9 @@ The models PP-OCRv6_medium_det and PP-OCRv6_medium_rec, which `load_segmenter(:p
 them (`ppocr/modeling/backbones/rec_lcnetv3.py`, `ppocr/modeling/necks/rnn.py`) and as the port to Transformers 5.8.1
 names their tensors (`models/pp_lcnet_v3`, `models/pp_ocrv5_mobile_rec`), Copyright PaddlePaddle Authors and The
 HuggingFace Team, under the Apache License 2.0, changed in being written in another language. The models
-devanagari_PP-OCRv5_mobile_rec and th_PP-OCRv5_mobile_rec, which `load_model(:ppocrv5_devanagari)` and
-`load_model(:ppocrv5_thai)` download, are PaddlePaddle's, under the same licence.
+devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec and ta_PP-OCRv5_mobile_rec, which
+`load_model(:ppocrv5_devanagari)`, `load_model(:ppocrv5_thai)`, `load_model(:ppocrv5_telugu)` and
+`load_model(:ppocrv5_tamil)` download, are PaddlePaddle's, under the same licence.
 
 `src/doclayout.jl` and `src/doclayoutpost.jl` are ports to Julia of PaddlePaddle's PP-DocLayoutV4 as the port to
 Transformers 5.27 builds it (`models/pp_doclayout_v4`, `models/hgnet_v2`), Copyright The HuggingFace Team and
