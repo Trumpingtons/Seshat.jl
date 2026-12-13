@@ -2391,7 +2391,12 @@ pipeline in PaddleX 3.8 reads them, a port of its code: each region cut out (\fn
 under another, aligned on one side, joined into one image and read together; each read with the prompt of its kind, a
 formula first cut to its ink; images, charts and seals left unread; an answer that ends repeating itself cut; the
 delimiters of LaTeX written as \texttt{\$} and \texttt{\$\$}; and the OTSL of a table written as HTML.
-\fn{paddleocrvl\_markdown} writes the page's Markdown from them, as PaddleX writes it. On three crops (a line of folio
+\fn{paddleocrvl\_markdown} writes the page's Markdown from them, as PaddleX writes it, and \fn{read\_page\_regions}
+does the three in one call: the regions found, read and written. Given the regions Seshat found and the answers its
+PaddleOCR-VL-1.8 wrote, PaddleX 3.8's pipeline writes the same Markdown as Seshat, to the byte, on four pages (page 3
+of this vignette, with its table of 15 rows; a page of 12 formulas and their numbers; a page of three paragraphs; and
+page 28, with its figure, written as PaddleX's \texttt{<img>} tag), and joins the same regions of text into the same
+images on made-up pages; Seshat reads such a page in about 3 minutes on an Apple M4, 2.5 of them for the table. On three crops (a line of folio
 228r of Leipzig, Universitätsbibliothek, Ms 758, a paragraph of a page of this vignette and a formula of two cases),
 Seshat prepares the same pixel values as Transformers 5.8.1, their sum to the last digit, and writes the same tokens,
 with the same five most probable at every step; the image's tokens after the projector come out within 0.0002, and the

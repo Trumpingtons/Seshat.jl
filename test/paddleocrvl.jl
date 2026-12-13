@@ -67,5 +67,35 @@ end
 	@test (Seshat.crop_margin(image), Seshat.crop_margin(grey)) == (image[:, 3:5, 2:4], grey)
 end
 
+# PaddleX 3.8's PaddleOCR-VL pipeline on the regions Seshat found and the answers its PaddleOCR-VL-1.8 wrote
+# (paddleocrvl_paddlex.json): on doclayout_page.jpg, formula_bent.jpg, paddleocr_page.jpg and page 28 of Seshat's
+# vignette, the Markdown PaddleX's MarkdownConverter wrote from the answers as its pipeline cleans them up; and, on
+# made-up regions of a made-up page, the regions PaddleX's merge_blocks joins and a checksum of each image it gives
+
+@testset "PaddleOCR-VL: pages written in Markdown as PaddleX writes them" begin
+	reference = Seshat.JSON.parsefile(joinpath(DATA, "paddleocrvl_paddlex.json"))
+	block(i, b) = (region = LayoutRegion(b["label"], 0, 0.9f0, Tuple(Int.(b["box"])), nothing, i), group = b["group"],
+		text = b["raw"] === nothing ? "" : Seshat.paddleocrvl_answer(b["raw"], b["label"]))
+	written = Dict(name => paddleocrvl_markdown([block(i, b) for (i, b) in enumerate(p["blocks"])], p["width"]) for (name, p) in reference["pages"])
+	@test written == Dict(name => p["markdown"] for (name, p) in reference["pages"])
+end
+
+@testset "PaddleOCR-VL: regions of text joined as PaddleX joins them" begin
+	reference = Seshat.JSON.parsefile(joinpath(DATA, "paddleocrvl_paddlex.json"))["merges"]
+	# a page of 1000 by 1000 pixels whose every pixel differs from its neighbours, so that the images joined are checked
+	page = Array{UInt8, 3}(undef, 3, 1000, 1000)
+	for x in 0:999, y in 0:999
+		page[:, x + 1, y + 1] = UInt8.([(x + 11y) % 256, (3x + 5y) % 256, (7x + 13y) % 256])
+	end
+	function joined(regions)
+		found = [LayoutRegion(String(r[1]), 0, 0.9f0, Tuple(Int.(r[2])), nothing, i) for (i, r) in enumerate(regions)]
+		# as PaddleX gives them: the group the place of its first region from 0, an image's size as (height, width)
+		[Dict("label" => b.region.label, "box" => collect(b.region.box), "group" => b.group === nothing ? nothing : b.group - 1,
+			"size" => b.image === nothing ? nothing : [size(b.image, 3), size(b.image, 2)],
+			"sha" => b.image === nothing ? nothing : bytes2hex(Seshat.SHA.sha256(vec(b.image)))) for b in Seshat.merge_blocks(region_crops(page, found))]
+	end
+	@test Dict(name => joined(case["regions"]) for (name, case) in reference) == Dict(name => case["paddlex"] for (name, case) in reference)
+end
+
 # PaddleOCR-VL-1.8, downloaded the first time it is used (1.9 GB): with SESHAT_TEST_PADDLEOCRVL=true
 get(ENV, "SESHAT_TEST_PADDLEOCRVL", "false") == "true" && include("paddleocrvl_model.jl")

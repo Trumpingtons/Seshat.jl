@@ -533,3 +533,23 @@ function paddleocrvl_markdown(blocks::AbstractVector, width::Integer)
 	end
 	markdown
 end
+
+"""
+	read_page_regions(model::PaddleOCRVLRecogniser, page; layout = nothing, merge = true) -> (; regions, markdown)
+
+The page `page` (a path, or an image of bands, width and height, as `read_image` reads it) read as PaddleOCR-VL-1.8's
+pipeline in PaddleX 3.8 reads it: its regions found by PP-DocLayoutV4 with the pipeline's settings
+(`PADDLEOCR_VL_LAYOUT`), `layout` the [`DocLayoutSegmenter`](@ref) to find them with, loaded with `load_segmenter(:pp_doclayoutv4)`
+when `nothing`; each read by `model` as [`read_regions`](@ref) reads it, those of text that go together joined unless
+`merge = false`; and the page written as Markdown, as [`paddleocrvl_markdown`](@ref) writes it. `regions` holds, for
+each region in reading order, its `region`, its `group` and its `text`. The page is not straightened, as the
+pipeline does not by default.
+"""
+function read_page_regions(model::PaddleOCRVLRecogniser, page::Union{AbstractString, AbstractArray{UInt8, 3}};
+		layout::Union{Nothing, DocLayoutSegmenter} = nothing, merge::Bool = true)
+	image = page isa AbstractString ? read_image(page) : Array{UInt8, 3}(page)
+	layout === nothing && (layout = load_segmenter(:pp_doclayoutv4))
+	found = analyse_layout(layout, image; PADDLEOCR_VL_LAYOUT...)
+	regions = read_regions(model, image, found.regions; layout_shape_mode = layout.settings.layout_shape_mode, merge)
+	(regions = regions, markdown = paddleocrvl_markdown(regions, size(image, 2)))
+end

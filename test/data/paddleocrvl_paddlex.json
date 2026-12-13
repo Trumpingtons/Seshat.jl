@@ -1,0 +1,1069 @@
+{
+  "pages": {
+    "doclayout_page": {
+      "width": 1241,
+      "blocks": [
+        {
+          "label": "table",
+          "box": [
+            96,
+            89,
+            1141,
+            1433
+          ],
+          "group": null,
+          "raw": "<fcel>Step<fcel>Function<fcel>What it does<nl><fcel>Example<fcel>example_document<fcel>An example document downloaded by name, its page images and, in ground_truth, an ALTO file of each page's transcription: :leipzig_ms758, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0)<nl><fcel>Design<fcel>model_specification, model_path<fcel>What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once<nl><fcel>Models<fcel>load_segmenter, load_model<fcel>The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default ( :default_segmentation) from Kraken's repository (5 MB), CATMuS Medieval ( :catmus_medieval) from Zenodo (16 MB), PP-OCRv6 [Medium] ( :ppocr_medium) from Zenodo (64 MB), and CATMuS-Print [Large] ( :catmus_print_large) from Zenodo (23 MB). load_model with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file<nl><fcel>Lines<fcel>segment, write_alto, write_page_xml<fcel>The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it<nl><fcel>Page file<fcel>read_page, read_image, page_files<fcel>The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers<nl><fcel>Line image<fcel>cut_line, prepare_line<fcel>Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model's height and padded, ready for the network<nl><fcel>Text<fcel>probabilities, decode, recognise, write_predictions<fcel>How likely each character is at each column of the line; the text, taking the most likely character at each column (greedy CTC decoding); the text of every line of a page, read on several processor cores; and a JSON file of the lines and the text read<nl><fcel>Ink<fcel>word_colours, ink_colour, ink_colours, cut_columns, write_texts, write_tex<fcel>The colour of the ink of each word, red, black or black crossed out in red, measured on the colour image of the line, while the line is read or afterwards for a whole page; the columns of the line image where the network read each letter; and the text read written word by word into the page's ALTO or PAGE file, with red and crossed-out words marked, or into a LaTeX file<nl><fcel>Output<fcel>write_transcription, write_hocr, write_plain_text<fcel>The text read on a document's pages written in one folder, in the formats chosen: each page in ALTO and in PAGE XML, word by word as Kraken writes them, and all the pages in hOCR (the HTML of Kraken and Tesseract), as plain text and in LaTeX, each file printed as it is written<nl><fcel>Measuring<fcel>error_rates, write_comparison<fcel>The share of characters and of words read wrongly, against a transcription made by hand (the ground truth); and a JSON file of each page's text read beside its ground truth, lined up letter by letter, with what differs marked<nl><fcel>Ground truth<fcel>align_text, write_texts<fcel>A transcription of a page without its line breaks, such as an edition or a typed text, cut into the page's lines by lining it up with a model's reading; and the texts of the lines written into the page's ALTO or PAGE file<nl><fcel>Loss<fcel>ctc_loss, ctc_gradient<fcel>The measure of mistakes that Kraken's training uses (the CTC loss) on a batch of lines and their transcriptions, and which way each weight of the network should change to make it smaller (its gradient)<nl><fcel>Training<fcel>fine_tune, save_model<fcel>The model trained further on transcribed pages, as Kraken's ketos train -i trains it, with a report of each pass through the lines, and saved as a Kraken model file, safetensors or Core ML<nl><fcel>Description<fcel>write_model_summary, model_record<fcel>A JSON description of a reading or line-finding model, for programs that do not run Julia: its layers, each with what it does, its number of weights and the size of what it passes on, its alphabet or the kinds of object it finds, and the information stored with its weights; and the model as one row of a table of models, every entry of its metadata a column<nl>"
+        },
+        {
+          "label": "vision_footnote",
+          "box": [
+            102,
+            1448,
+            144,
+            1473
+          ],
+          "group": 2,
+          "raw": "Use"
+        },
+        {
+          "label": "text",
+          "box": [
+            101,
+            1478,
+            1137,
+            1577
+          ],
+          "group": 3,
+          "raw": "Seshat is installed from its repository, with Pkg.add(url = \"https://github.com/Trumpingtons/Seshat.jl\").\nStarted with julia -t auto, Julia uses every processor core to read the lines and to train. A page that already has an ALTO or PAGE file with its lines is read from it, recognise(model, read_page(\"folio_12r.xml\")); a page image alone has its lines found first:"
+        },
+        {
+          "label": "text",
+          "box": [
+            101,
+            1599,
+            226,
+            1624
+          ],
+          "group": 4,
+          "raw": "using Seshat"
+        },
+        {
+          "label": "footer",
+          "box": [
+            102,
+            1697,
+            506,
+            1719
+          ],
+          "group": 5,
+          "raw": "Pollis Domain Packages • Automated Text Recognition"
+        },
+        {
+          "label": "number",
+          "box": [
+            1121,
+            1698,
+            1136,
+            1718
+          ],
+          "group": 6,
+          "raw": "3"
+        }
+      ],
+      "markdown": "\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Step</td><td style='text-align: center; word-wrap: break-word;'>Function</td><td style='text-align: center; word-wrap: break-word;'>What it does</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Example</td><td style='text-align: center; word-wrap: break-word;'>example_document</td><td style='text-align: center; word-wrap: break-word;'>An example document downloaded by name, its page images and, in ground_truth, an ALTO file of each page&#x27;s transcription: :leipzig_ms758, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Design</td><td style='text-align: center; word-wrap: break-word;'>model_specification, model_path</td><td style='text-align: center; word-wrap: break-word;'>What a model is made of, read from its file without building it: what it does, its VGSL code (a short code for its layers), each layer with what it does and whether Seshat can run it, and its alphabet or the kinds of object it finds; and the file of a published model, downloaded once</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Models</td><td style='text-align: center; word-wrap: break-word;'>load_segmenter, load_model</td><td style='text-align: center; word-wrap: break-word;'>The published models, downloaded once and checked against their SHA-256 checksums: BLLA, the line-finding model Kraken runs by default ( :default_segmentation) from Kraken&#x27;s repository (5 MB), CATMuS Medieval ( :catmus_medieval) from Zenodo (16 MB), PP-OCRv6 [Medium] ( :ppocr_medium) from Zenodo (64 MB), and CATMuS-Print [Large] ( :catmus_print_large) from Zenodo (23 MB). load_model with a path reads any reading model Kraken runs whose layers Seshat computes, from a Core ML or safetensors file, and PP-OCRv6 from its safetensors file</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Lines</td><td style='text-align: center; word-wrap: break-word;'>segment, write_alto, write_page_xml</td><td style='text-align: center; word-wrap: break-word;'>The lines and blocks of text of a page image, each line with its baseline and outline, in reading order, saved as an ALTO or PAGE file as Kraken saves it</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Page file</td><td style='text-align: center; word-wrap: break-word;'>read_page, read_image, page_files</td><td style='text-align: center; word-wrap: break-word;'>The image and lines of an ALTO or PAGE file, each line with its baseline, outline and transcription, read as Kraken reads them (the image is also looked for in the folder above); and the pages of a document, a single file or the files of a folder in the order of their names, numbers in names taken as numbers</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Line image</td><td style='text-align: center; word-wrap: break-word;'>cut_line, prepare_line</td><td style='text-align: center; word-wrap: break-word;'>Each line cut out along its outline, straightened along its baseline, made grey, scaled to the model&#x27;s height and padded, ready for the network</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Text</td><td style='text-align: center; word-wrap: break-word;'>probabilities, decode, recognise, write_predictions</td><td style='text-align: center; word-wrap: break-word;'>How likely each character is at each column of the line; the text, taking the most likely character at each column (greedy CTC decoding); the text of every line of a page, read on several processor cores; and a JSON file of the lines and the text read</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Ink</td><td style='text-align: center; word-wrap: break-word;'>word_colours, ink_colour, ink_colours, cut_columns, write_texts, write_tex</td><td style='text-align: center; word-wrap: break-word;'>The colour of the ink of each word, red, black or black crossed out in red, measured on the colour image of the line, while the line is read or afterwards for a whole page; the columns of the line image where the network read each letter; and the text read written word by word into the page&#x27;s ALTO or PAGE file, with red and crossed-out words marked, or into a LaTeX file</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Output</td><td style='text-align: center; word-wrap: break-word;'>write_transcription, write_hocr, write_plain_text</td><td style='text-align: center; word-wrap: break-word;'>The text read on a document&#x27;s pages written in one folder, in the formats chosen: each page in ALTO and in PAGE XML, word by word as Kraken writes them, and all the pages in hOCR (the HTML of Kraken and Tesseract), as plain text and in LaTeX, each file printed as it is written</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Measuring</td><td style='text-align: center; word-wrap: break-word;'>error_rates, write_comparison</td><td style='text-align: center; word-wrap: break-word;'>The share of characters and of words read wrongly, against a transcription made by hand (the ground truth); and a JSON file of each page&#x27;s text read beside its ground truth, lined up letter by letter, with what differs marked</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Ground truth</td><td style='text-align: center; word-wrap: break-word;'>align_text, write_texts</td><td style='text-align: center; word-wrap: break-word;'>A transcription of a page without its line breaks, such as an edition or a typed text, cut into the page&#x27;s lines by lining it up with a model&#x27;s reading; and the texts of the lines written into the page&#x27;s ALTO or PAGE file</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Loss</td><td style='text-align: center; word-wrap: break-word;'>ctc_loss, ctc_gradient</td><td style='text-align: center; word-wrap: break-word;'>The measure of mistakes that Kraken&#x27;s training uses (the CTC loss) on a batch of lines and their transcriptions, and which way each weight of the network should change to make it smaller (its gradient)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Training</td><td style='text-align: center; word-wrap: break-word;'>fine_tune, save_model</td><td style='text-align: center; word-wrap: break-word;'>The model trained further on transcribed pages, as Kraken&#x27;s ketos train -i trains it, with a report of each pass through the lines, and saved as a Kraken model file, safetensors or Core ML</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Description</td><td style='text-align: center; word-wrap: break-word;'>write_model_summary, model_record</td><td style='text-align: center; word-wrap: break-word;'>A JSON description of a reading or line-finding model, for programs that do not run Julia: its layers, each with what it does, its number of weights and the size of what it passes on, its alphabet or the kinds of object it finds, and the information stored with its weights; and the model as one row of a table of models, every entry of its metadata a column</td></tr></table>\n\nUse\n\nSeshat is installed from its repository, with Pkg.add(url = \"https://github.com/Trumpingtons/Seshat.jl\").\n\nStarted with julia -t auto, Julia uses every processor core to read the lines and to train. A page that already has an ALTO or PAGE file with its lines is read from it, recognise(model, read_page(\"folio_12r.xml\")); a page image alone has its lines found first:\n\nusing Seshat"
+    },
+    "formula_bent": {
+      "width": 1023,
+      "blocks": [
+        {
+          "label": "text",
+          "box": [
+            162,
+            169,
+            857,
+            227
+          ],
+          "group": 1,
+          "raw": "The backward variables run the other way, from the last frame to the first:"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            250,
+            244,
+            669,
+            297
+          ],
+          "group": 2,
+          "raw": "\\[\\beta_{T}(|\\ell^{\\prime}|)=y_{\\ell_{|\\ell^{\\prime}|}^{\\prime}}^{T},\\qquad\\beta_{T}(|\\ell^{\\prime}|-1)=y_{\\ell_{|\\ell^{\\prime}|-1}}^{T},\\]"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            275,
+            294,
+            629,
+            335
+          ],
+          "group": 3,
+          "raw": "\\[\\beta_{t}(s)=\\left(\\beta_{t+1}(s)+\\beta_{t+1}(s+1)\\right)y_{\\ell_{s}^{\\prime}}^{t},\\]"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            274,
+            329,
+            767,
+            373
+          ],
+          "group": 4,
+          "raw": "\\[\\beta_{t}(s)=\\left(\\beta_{t+1}(s)+\\beta_{t+1}(s+1)+\\beta_{t+1}(s+2)\\right)y_{\\ell_{s}^{\\prime}}^{t},\\]"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            252,
+            373,
+            513,
+            457
+          ],
+          "group": 5,
+          "raw": "\\[p(\\ell\\mid x)=\\sum_{s=1}^{|\\ell^{\\prime}|}\\frac{\\alpha_{t}(s)\\beta_{t}(s)}{y_{\\ell_{s}^{\\prime}}^{t}}.\\]"
+        },
+        {
+          "label": "text",
+          "box": [
+            162,
+            454,
+            857,
+            523
+          ],
+          "group": 6,
+          "raw": "A line is cut from its page by the polygon around it, and its height brought to that of the model:"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            355,
+            539,
+            624,
+            594
+          ],
+          "group": 7,
+          "raw": "\\[h ^ {\\prime} = 4 8, \\quad w ^ {\\prime} = \\left\\lceil \\frac {4 8 w}{h} \\right\\rceil,\\]"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            296,
+            577,
+            725,
+            717
+          ],
+          "group": 8,
+          "raw": "\\[\\begin{aligned}{x^{\\prime}}&{{}=\\frac{xw^{\\prime}}{w},\\qquad y^{\\prime}=\\frac{y\\,h^{\\prime}}{h},}\\\\ {I^{\\prime}(x^{\\prime},y^{\\prime})}&{{}=\\sum_{i,j}I(x_{i},y_{j})\\,k(x-x_{i})\\,k(y-y_{j}).}\\\\ \\end{aligned}\\]"
+        },
+        {
+          "label": "formula_number",
+          "box": [
+            823,
+            594,
+            852,
+            622
+          ],
+          "group": 9,
+          "raw": "(1)"
+        },
+        {
+          "label": "text",
+          "box": [
+            164,
+            711,
+            560,
+            757
+          ],
+          "group": 10,
+          "raw": "The cubic kernel of the interpolation is"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            245,
+            762,
+            768,
+            871
+          ],
+          "group": 11,
+          "raw": "\\[k(u)=\\begin{cases}(a+2)|u|^{3}-(a+3)|u|^{2}+1,&|u|\\leq1,\\\\a|u|^{3}-5a|u|^{2}+8a|u|-4a,&1<|u|<2,\\\\0,&\\mathrm{otherwise},\\end{cases}\\]"
+        },
+        {
+          "label": "formula_number",
+          "box": [
+            823,
+            790,
+            852,
+            818
+          ],
+          "group": 12,
+          "raw": "(2)"
+        },
+        {
+          "label": "text",
+          "box": [
+            164,
+            875,
+            757,
+            915
+          ],
+          "group": 13,
+          "raw": "with \\(a = -0.75\\). Adam moves each weight by its moments,"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            344,
+            933,
+            617,
+            967
+          ],
+          "group": 14,
+          "raw": "\\[m_{t}=\\beta_{1}m_{t-1}+(1-\\beta_{1})g_{t},\\]"
+        },
+        {
+          "label": "formula_number",
+          "box": [
+            824,
+            918,
+            852,
+            945
+          ],
+          "group": 15,
+          "raw": "(3)"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            353,
+            966,
+            612,
+            1000
+          ],
+          "group": 16,
+          "raw": "\\[v_{t}=\\beta_{2}v_{t-1}+(1-\\beta_{2})g_{t}^{2},\\]"
+        },
+        {
+          "label": "formula_number",
+          "box": [
+            825,
+            952,
+            852,
+            977
+          ],
+          "group": 17,
+          "raw": "(4)"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            352,
+            999,
+            673,
+            1065
+          ],
+          "group": 18,
+          "raw": "\\[\\theta_{t}=\\theta_{t-1}-\\eta\\frac{m_{t}/(1-\\beta_{1}^{t})}{\\sqrt{v_{t}/(1-\\beta_{2}^{t})}+\\epsilon},\\]"
+        },
+        {
+          "label": "formula_number",
+          "box": [
+            824,
+            997,
+            852,
+            1025
+          ],
+          "group": 19,
+          "raw": "(5)"
+        },
+        {
+          "label": "text",
+          "box": [
+            171,
+            1065,
+            794,
+            1098
+          ],
+          "group": 20,
+          "raw": "and the rate η falls along a cosine from its first value to none:"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            400,
+            1119,
+            617,
+            1173
+          ],
+          "group": 21,
+          "raw": "\\[\\eta_{t}=\\frac{\\eta_{0}}{2}\\Big(1+\\operatorname{cos}\\frac{\\pi t}{T}\\Big),\\]"
+        },
+        {
+          "label": "display_formula",
+          "box": [
+            407,
+            1172,
+            609,
+            1227
+          ],
+          "group": 22,
+          "raw": "\\[\\eta_{t}=\\eta_{0}\\operatorname*{min}\\Bigl(1,\\frac{t}{t_{w}}\\Bigr).\\]"
+        },
+        {
+          "label": "number",
+          "box": [
+            502,
+            1276,
+            519,
+            1298
+          ],
+          "group": 23,
+          "raw": "2"
+        }
+      ],
+      "markdown": "The backward variables run the other way, from the last frame to the first:\n\n $$ \\beta_{T}(|\\ell^{\\prime}|)=y_{\\ell_{|\\ell^{\\prime}|}^{\\prime}}^{T},\\qquad\\beta_{T}(|\\ell^{\\prime}|-1)=y_{\\ell_{|\\ell^{\\prime}|-1}}^{T}, $$ \n\n $$ \\beta_{t}(s)=\\left(\\beta_{t+1}(s)+\\beta_{t+1}(s+1)\\right)y_{\\ell_{s}^{\\prime}}^{t}, $$ \n\n $$ \\beta_{t}(s)=\\left(\\beta_{t+1}(s)+\\beta_{t+1}(s+1)+\\beta_{t+1}(s+2)\\right)y_{\\ell_{s}^{\\prime}}^{t}, $$ \n\n $$ p(\\ell\\mid x)=\\sum_{s=1}^{|\\ell^{\\prime}|}\\frac{\\alpha_{t}(s)\\beta_{t}(s)}{y_{\\ell_{s}^{\\prime}}^{t}}. $$ \n\nA line is cut from its page by the polygon around it, and its height brought to that of the model:\n\n $$ h ^ {\\prime} = 4 8, \\quad w ^ {\\prime} = \\left\\lceil \\frac {4 8 w}{h} \\right\\rceil, $$ \n\n $$ \\begin{aligned}{x^{\\prime}}&{{}=\\frac{xw^{\\prime}}{w},\\qquad y^{\\prime}=\\frac{y\\,h^{\\prime}}{h},}\\\\ {I^{\\prime}(x^{\\prime},y^{\\prime})}&{{}=\\sum_{i,j}I(x_{i},y_{j})\\,k(x-x_{i})\\,k(y-y_{j}).}\\\\ \\end{aligned} $$ \n\nThe cubic kernel of the interpolation is\n\n $$ k(u)=\\begin{cases}(a+2)|u|^{3}-(a+3)|u|^{2}+1,&|u|\\leq1,\\\\a|u|^{3}-5a|u|^{2}+8a|u|-4a,&1<|u|<2,\\\\0,&\\mathrm{otherwise},\\end{cases} $$ \n\nwith  $ a = -0.75 $. Adam moves each weight by its moments,\n\n $$ m_{t}=\\beta_{1}m_{t-1}+(1-\\beta_{1})g_{t}, $$ \n\n $$ v_{t}=\\beta_{2}v_{t-1}+(1-\\beta_{2})g_{t}^{2}, $$ \n\n $$ \\theta_{t}=\\theta_{t-1}-\\eta\\frac{m_{t}/(1-\\beta_{1}^{t})}{\\sqrt{v_{t}/(1-\\beta_{2}^{t})}+\\epsilon}, $$ \n\nand the rate η falls along a cosine from its first value to none:\n\n $$ \\eta_{t}=\\frac{\\eta_{0}}{2}\\Big(1+\\operatorname{cos}\\frac{\\pi t}{T}\\Big), $$ \n\n $$ \\eta_{t}=\\eta_{0}\\operatorname*{min}\\Bigl(1,\\frac{t}{t_{w}}\\Bigr). $$ "
+    },
+    "paddleocr_page": {
+      "width": 1920,
+      "blocks": [
+        {
+          "label": "text",
+          "box": [
+            201,
+            0,
+            1702,
+            220
+          ],
+          "group": 1,
+          "raw": "1990年4月4日第七届全国人民代表大会第三次会议通过\n第七届全国人民代表大会第三次会议决定："
+        },
+        {
+          "label": "text",
+          "box": [
+            112,
+            248,
+            1787,
+            399
+          ],
+          "group": 2,
+          "raw": "一、批准香港特别行政区基本法起草委员会关于设立全国人民代表大会常务委员会香港特别行政区基本法委员会的建议。"
+        },
+        {
+          "label": "text",
+          "box": [
+            113,
+            426,
+            1786,
+            577
+          ],
+          "group": 3,
+          "raw": "二、在《中华人民共和国香港特别行政区基本法》实施时，设立全国人民代表大会常务委员会香港特别行政区基本法委员会。"
+        }
+      ],
+      "markdown": "1990年4月4日第七届全国人民代表大会第三次会议通过\n\n第七届全国人民代表大会第三次会议决定：\n\n一、批准香港特别行政区基本法起草委员会关于设立全国人民代表大会常务委员会香港特别行政区基本法委员会的建议。\n\n二、在《中华人民共和国香港特别行政区基本法》实施时，设立全国人民代表大会常务委员会香港特别行政区基本法委员会。"
+    },
+    "vignette_page_28": {
+      "width": 1241,
+      "blocks": [
+        {
+          "label": "text",
+          "box": [
+            98,
+            87,
+            1140,
+            416
+          ],
+          "group": 1,
+          "raw": "On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 3 (55 s) and 4 (43 s) of its workflow (1 min 1 s and 3 min 8 s with PP-OCRv6 [Medium]), Steps 3.7 and 4.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition only, Step 4 for Seshat, with the error rates computed, Step 5.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of the times of its progress bars. The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error rates over the six pages of the benchmark. CATMuS Medieval and PP-OCRv6 [Medium] each read the same text whichever engine runs them. Seshat reads with PP-OCRv6 [Medium] 1.8 times as fast as Kraken on the lines BLLA finds, and 2.0 times as fast on the benchmark's lines: less than with CATMuS Medieval, as much of its time goes to products of matrices, which Accelerate computes for both engines alike. Run by Kraken, on the lines BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 7.9 times slower than CATMuS Medieval run by Seshat, with 1.4 times as many mistakes; on the benchmark's lines, 2.8 times slower than CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twice as many mistakes. It writes the abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as Sntut for Sicut and uerla for uerba."
+        },
+        {
+          "label": "paragraph_title",
+          "box": [
+            102,
+            425,
+            188,
+            452
+          ],
+          "group": 2,
+          "raw": "Profiling"
+        },
+        {
+          "label": "image",
+          "box": [
+            104,
+            468,
+            1132,
+            943
+          ],
+          "group": null,
+          "raw": null
+        },
+        {
+          "label": "figure_title",
+          "box": [
+            100,
+            966,
+            1136,
+            1038
+          ],
+          "group": 4,
+          "raw": "Figure 1: The Transcription panel's flowchart after a run of all its steps on the seven pages of the example with Seshat 0.1.19, OpenBLAS and one thread, the models run a second time in the session: 4 min 37 s to find the lines (Step 2.7), 3 min 34 s to read them (Step 3.8) and 3 min 2 s to read the benchmark's own lines (Step 4.3)."
+        },
+        {
+          "label": "text",
+          "box": [
+            99,
+            1054,
+            1138,
+            1183
+          ],
+          "group": 5,
+          "raw": "Both engines were profiled on one page of the example, folio 228r, on one thread, the same day: BLLA finding its lines, and CATMuS Medieval 1.6.2 reading the 31 lines of the page's ALTO file, the same lines in both. Seshat was profiled with Julia's Profile, Kraken with PyTorch's profiler and Python's cProfile. Julia's profiler slows Seshat about twofold (79.6 s and 43.7 s on the page), so Seshat's parts are given as shares of the samples; Kraken's profilers slow it little (26.0 s and 19.3 s), so its parts are given in seconds, with their shares."
+        },
+        {
+          "label": "table",
+          "box": [
+            100,
+            1190,
+            1138,
+            1600
+          ],
+          "group": null,
+          "raw": "<fcel>Finding the lines, BLLA<fcel>Seshat<fcel>Kraken<nl><fcel>BLLA's network<fcel>29%<fcel>12.9 s (50%)<nl><fcel>of which convolutions<fcel>9%<fcel>8.8 s (34%)<nl><fcel>of which LSTM layers<fcel>17%<fcel>3.4 s (13%)<nl><fcel>Filters on the network's maps (Sato)<fcel>37%<fcel>4.5 s (17%)<nl><fcel>Outlines of the lines<fcel>13%<fcel>5.2 s (20%)<nl><fcel>Rest of turning the maps into lines<fcel>8%<fcel>1.1 s (4%)<nl><fcel>Reading and scaling the image, the rest<fcel>12%<fcel>2.3 s (9%)<nl><fcel>Reading the lines, CATMuS Medieval<fcel>Seshat<fcel>Kraken<nl><fcel>Convolutions<fcel>56%<fcel>7.5 s (39%)<nl><fcel>Max pooling<fcel>2%<fcel>2.1 s (11%)<nl><fcel>LSTM layers<fcel>27%<fcel>4.6 s (24%)<nl><fcel>Reading the image, cutting out and preparing the lines<fcel>14%<fcel>4.0 s (21%)<nl><fcel>Rest of the network<ecel><fcel>1.1 s (6%)<nl>"
+        },
+        {
+          "label": "vision_footnote",
+          "box": [
+            100,
+            1606,
+            1135,
+            1662
+          ],
+          "group": 7,
+          "raw": "The profiler does not slow every part alike, far more the code that allocates most than the network's matrix products, so the shares point to the slow parts, and each part of Seshat 0.1.19 was then timed on its own, with @timed, on folio 228r:"
+        },
+        {
+          "label": "footer",
+          "box": [
+            101,
+            1696,
+            507,
+            1720
+          ],
+          "group": 8,
+          "raw": "Pollis Domain Packages • Automated Text Recognition"
+        },
+        {
+          "label": "number",
+          "box": [
+            1113,
+            1698,
+            1136,
+            1718
+          ],
+          "group": 9,
+          "raw": "28"
+        }
+      ],
+      "markdown": "On the lines BLLA finds, segmentation and recognition is, for Seshat, Steps 3 (55 s) and 4 (43 s) of its workflow (1 min 1 s and 3 min 8 s with PP-OCRv6 [Medium]), Steps 3.7 and 4.8 of Pollis's Transcription panel; on the benchmark's lines nothing is segmented, so it is recognition only, Step 4 for Seshat, with the error rates computed, Step 5.3 of the panel. Kraken's also holds the start of Python and the loading of the models. Recognition is, for Kraken, the sum of the times of its progress bars. The times on the lines BLLA finds are over the seven pages, those on the benchmark's lines over its six, and the error rates over the six pages of the benchmark. CATMuS Medieval and PP-OCRv6 [Medium] each read the same text whichever engine runs them. Seshat reads with PP-OCRv6 [Medium] 1.8 times as fast as Kraken on the lines BLLA finds, and 2.0 times as fast on the benchmark's lines: less than with CATMuS Medieval, as much of its time goes to products of matrices, which Accelerate computes for both engines alike. Run by Kraken, on the lines BLLA finds, PP-OCRv6 [Medium] reads 2.5 times slower than CATMuS Medieval run by Kraken, and 7.9 times slower than CATMuS Medieval run by Seshat, with 1.4 times as many mistakes; on the benchmark's lines, 2.8 times slower than CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twice as many mistakes. It writes the abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as Sntut for Sicut and uerla for uerba.\n\n## Profiling\n\n<div style=\"text-align: center;\"><img src=\"imgs/img_in_image_box_104_468_1132_943.jpg\" alt=\"Image\" width=\"82%\" /></div>\n\n\n<div style=\"text-align: center;\">Figure 1: The Transcription panel's flowchart after a run of all its steps on the seven pages of the example with Seshat 0.1.19, OpenBLAS and one thread, the models run a second time in the session: 4 min 37 s to find the lines (Step 2.7), 3 min 34 s to read them (Step 3.8) and 3 min 2 s to read the benchmark's own lines (Step 4.3).</div>\n\n\nBoth engines were profiled on one page of the example, folio 228r, on one thread, the same day: BLLA finding its lines, and CATMuS Medieval 1.6.2 reading the 31 lines of the page's ALTO file, the same lines in both. Seshat was profiled with Julia's Profile, Kraken with PyTorch's profiler and Python's cProfile. Julia's profiler slows Seshat about twofold (79.6 s and 43.7 s on the page), so Seshat's parts are given as shares of the samples; Kraken's profilers slow it little (26.0 s and 19.3 s), so its parts are given in seconds, with their shares.\n\n\n<table border=1 style='margin: auto; word-wrap: break-word;'><tr><td style='text-align: center; word-wrap: break-word;'>Finding the lines, BLLA</td><td style='text-align: center; word-wrap: break-word;'>Seshat</td><td style='text-align: center; word-wrap: break-word;'>Kraken</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>BLLA&#x27;s network</td><td style='text-align: center; word-wrap: break-word;'>29%</td><td style='text-align: center; word-wrap: break-word;'>12.9 s (50%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>of which convolutions</td><td style='text-align: center; word-wrap: break-word;'>9%</td><td style='text-align: center; word-wrap: break-word;'>8.8 s (34%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>of which LSTM layers</td><td style='text-align: center; word-wrap: break-word;'>17%</td><td style='text-align: center; word-wrap: break-word;'>3.4 s (13%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Filters on the network&#x27;s maps (Sato)</td><td style='text-align: center; word-wrap: break-word;'>37%</td><td style='text-align: center; word-wrap: break-word;'>4.5 s (17%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Outlines of the lines</td><td style='text-align: center; word-wrap: break-word;'>13%</td><td style='text-align: center; word-wrap: break-word;'>5.2 s (20%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Rest of turning the maps into lines</td><td style='text-align: center; word-wrap: break-word;'>8%</td><td style='text-align: center; word-wrap: break-word;'>1.1 s (4%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Reading and scaling the image, the rest</td><td style='text-align: center; word-wrap: break-word;'>12%</td><td style='text-align: center; word-wrap: break-word;'>2.3 s (9%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Reading the lines, CATMuS Medieval</td><td style='text-align: center; word-wrap: break-word;'>Seshat</td><td style='text-align: center; word-wrap: break-word;'>Kraken</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Convolutions</td><td style='text-align: center; word-wrap: break-word;'>56%</td><td style='text-align: center; word-wrap: break-word;'>7.5 s (39%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Max pooling</td><td style='text-align: center; word-wrap: break-word;'>2%</td><td style='text-align: center; word-wrap: break-word;'>2.1 s (11%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>LSTM layers</td><td style='text-align: center; word-wrap: break-word;'>27%</td><td style='text-align: center; word-wrap: break-word;'>4.6 s (24%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Reading the image, cutting out and preparing the lines</td><td style='text-align: center; word-wrap: break-word;'>14%</td><td style='text-align: center; word-wrap: break-word;'>4.0 s (21%)</td></tr><tr><td style='text-align: center; word-wrap: break-word;'>Rest of the network</td><td style='text-align: center; word-wrap: break-word;'></td><td style='text-align: center; word-wrap: break-word;'>1.1 s (6%)</td></tr></table>\n\nThe profiler does not slow every part alike, far more the code that allocates most than the network's matrix products, so the shares point to the slow parts, and each part of Seshat 0.1.19 was then timed on its own, with @timed, on folio 228r:"
+    }
+  },
+  "merges": {
+    "left aligned, a table beside": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "table",
+          [
+            550,
+            150,
+            700,
+            250
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            210,
+            500,
+            300
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            190,
+            500
+          ],
+          "sha": "2abae4bbde73ed9fd59995d64b29332c428e4c8ab806fe899ff29ff5c4bc0c79"
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            210,
+            500,
+            300
+          ],
+          "group": 0,
+          "size": null,
+          "sha": null
+        },
+        {
+          "label": "table",
+          "box": [
+            550,
+            150,
+            700,
+            250
+          ],
+          "group": null,
+          "size": [
+            100,
+            150
+          ],
+          "sha": "4f36779c6bfcd5a00a10e6b7be832d21d0437a40171ceb8e59c1cb0c7b59eba3"
+        }
+      ]
+    },
+    "left aligned, no table": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            210,
+            500,
+            300
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            100,
+            500
+          ],
+          "sha": "14c0ed26b8dabea7a81e6b5cddde0afe0619d78dfd115532ee020f4438a8f4c8"
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            210,
+            500,
+            300
+          ],
+          "group": 1,
+          "size": [
+            90,
+            400
+          ],
+          "sha": "0374a3cc9e6ede562048c2c29badc307046793f856993c06a3548d548231e35d"
+        }
+      ]
+    },
+    "right aligned, a table beside": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "text",
+          [
+            200,
+            210,
+            600,
+            300
+          ]
+        ],
+        [
+          "table",
+          [
+            50,
+            150,
+            120,
+            250
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            190,
+            500
+          ],
+          "sha": "b9f9aa1e5e953f10add1923190fb010f5b7e08ef0709f58cd083186a4f3113c7"
+        },
+        {
+          "label": "text",
+          "box": [
+            200,
+            210,
+            600,
+            300
+          ],
+          "group": 0,
+          "size": null,
+          "sha": null
+        },
+        {
+          "label": "table",
+          "box": [
+            50,
+            150,
+            120,
+            250
+          ],
+          "group": null,
+          "size": [
+            100,
+            70
+          ],
+          "sha": "fcd586c87278d693b871e47ab087ed68e483f5760835b50dded33b03767c5158"
+        }
+      ]
+    },
+    "both sides aligned, a table beside": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            210,
+            600,
+            300
+          ]
+        ],
+        [
+          "table",
+          [
+            550,
+            150,
+            700,
+            250
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            100,
+            500
+          ],
+          "sha": "14c0ed26b8dabea7a81e6b5cddde0afe0619d78dfd115532ee020f4438a8f4c8"
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            210,
+            600,
+            300
+          ],
+          "group": 1,
+          "size": [
+            90,
+            500
+          ],
+          "sha": "196340ac31223f9eaef97fb099fdf57db64c90236df50291d3be96dba6213941"
+        },
+        {
+          "label": "table",
+          "box": [
+            550,
+            150,
+            700,
+            250
+          ],
+          "group": null,
+          "size": [
+            100,
+            150
+          ],
+          "sha": "4f36779c6bfcd5a00a10e6b7be832d21d0437a40171ceb8e59c1cb0c7b59eba3"
+        }
+      ]
+    },
+    "side by side": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            400,
+            300
+          ]
+        ],
+        [
+          "text",
+          [
+            420,
+            120,
+            700,
+            320
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            400,
+            300
+          ],
+          "group": 0,
+          "size": [
+            400,
+            300
+          ],
+          "sha": "d0abad5b3afe819cf2a7de5d976c71ee3d711c21c4fe2e94bc1d974024617319"
+        },
+        {
+          "label": "text",
+          "box": [
+            420,
+            120,
+            700,
+            320
+          ],
+          "group": 0,
+          "size": null,
+          "sha": null
+        }
+      ]
+    },
+    "three under one another, a table beside": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            210,
+            500,
+            300
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            310,
+            550,
+            400
+          ]
+        ],
+        [
+          "table",
+          [
+            560,
+            150,
+            800,
+            380
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            190,
+            500
+          ],
+          "sha": "2abae4bbde73ed9fd59995d64b29332c428e4c8ab806fe899ff29ff5c4bc0c79"
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            210,
+            500,
+            300
+          ],
+          "group": 0,
+          "size": null,
+          "sha": null
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            310,
+            550,
+            400
+          ],
+          "group": 2,
+          "size": [
+            90,
+            450
+          ],
+          "sha": "1454fe67b78a06bdec6f1d51a7935f2776ba7b0bf956d6ab1f0a1549b4424914"
+        },
+        {
+          "label": "table",
+          "box": [
+            560,
+            150,
+            800,
+            380
+          ],
+          "group": null,
+          "size": [
+            230,
+            240
+          ],
+          "sha": "544c642b235206c131935117fcb263f06d443b2d668b0351e6eb007e8f5e229a"
+        }
+      ]
+    },
+    "tall and narrow": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            200,
+            400
+          ]
+        ],
+        [
+          "text",
+          [
+            100,
+            410,
+            180,
+            800
+          ]
+        ],
+        [
+          "table",
+          [
+            190,
+            300,
+            300,
+            500
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            200,
+            400
+          ],
+          "group": null,
+          "size": [
+            300,
+            100
+          ],
+          "sha": "508bdb34a57a09cfe7546cf359916d79ee8a23679ca52de703ebe91431fb1585"
+        },
+        {
+          "label": "text",
+          "box": [
+            100,
+            410,
+            180,
+            800
+          ],
+          "group": null,
+          "size": [
+            390,
+            80
+          ],
+          "sha": "cdfe2c737ceb96a0230e7900ea90a637f1aacf8a227445e4c6e8f4d1b9dae884"
+        },
+        {
+          "label": "table",
+          "box": [
+            190,
+            300,
+            300,
+            500
+          ],
+          "group": null,
+          "size": [
+            200,
+            110
+          ],
+          "sha": "afc8d3923d4f7a7f43d92422019f71274a7bc8c9a77fb01817405421fc17c671"
+        }
+      ]
+    },
+    "text then a title": {
+      "regions": [
+        [
+          "text",
+          [
+            100,
+            100,
+            600,
+            200
+          ]
+        ],
+        [
+          "paragraph_title",
+          [
+            100,
+            210,
+            500,
+            300
+          ]
+        ],
+        [
+          "table",
+          [
+            550,
+            150,
+            700,
+            250
+          ]
+        ]
+      ],
+      "paddlex": [
+        {
+          "label": "text",
+          "box": [
+            100,
+            100,
+            600,
+            200
+          ],
+          "group": 0,
+          "size": [
+            100,
+            500
+          ],
+          "sha": "14c0ed26b8dabea7a81e6b5cddde0afe0619d78dfd115532ee020f4438a8f4c8"
+        },
+        {
+          "label": "paragraph_title",
+          "box": [
+            100,
+            210,
+            500,
+            300
+          ],
+          "group": 1,
+          "size": [
+            90,
+            400
+          ],
+          "sha": "0374a3cc9e6ede562048c2c29badc307046793f856993c06a3548d548231e35d"
+        },
+        {
+          "label": "table",
+          "box": [
+            550,
+            150,
+            700,
+            250
+          ],
+          "group": null,
+          "size": [
+            100,
+            150
+          ],
+          "sha": "4f36779c6bfcd5a00a10e6b7be832d21d0437a40171ceb8e59c1cb0c7b59eba3"
+        }
+      ]
+    }
+  }
+}
