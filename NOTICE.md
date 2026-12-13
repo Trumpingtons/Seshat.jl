@@ -128,6 +128,13 @@ Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed
 The models PP-OCRv6_medium_det and PP-OCRv6_medium_rec, which `load_segmenter(:pp_ocrv6_medium_det)` and
 `load_model(:pp_ocrv6_medium_rec)` download, are PaddlePaddle's, under the same licence.
 
+`src/ppocrv5.jl` is a port to Julia of PaddlePaddle's mobile recognition models of PP-OCRv5 as PaddleOCR 3.8 builds
+them (`ppocr/modeling/backbones/rec_lcnetv3.py`, `ppocr/modeling/necks/rnn.py`) and as the port to Transformers 5.8.1
+names their tensors (`models/pp_lcnet_v3`, `models/pp_ocrv5_mobile_rec`), Copyright PaddlePaddle Authors and The
+HuggingFace Team, under the Apache License 2.0, changed in being written in another language. The models
+devanagari_PP-OCRv5_mobile_rec and th_PP-OCRv5_mobile_rec, which `load_model(:ppocrv5_devanagari)` and
+`load_model(:ppocrv5_thai)` download, are PaddlePaddle's, under the same licence.
+
 `src/doclayout.jl` and `src/doclayoutpost.jl` are ports to Julia of PaddlePaddle's PP-DocLayoutV4 as the port to
 Transformers 5.27 builds it (`models/pp_doclayout_v4`, `models/hgnet_v2`), Copyright The HuggingFace Team and
 PaddlePaddle Authors, and of the steps of PaddleOCR 3.8's layout detection as PaddleX 3.8 computes them

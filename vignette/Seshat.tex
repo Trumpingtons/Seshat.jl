@@ -174,7 +174,8 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
-  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), under the Apache 2.0 licence;
+  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), PP-OCRv5 Devanagari and PP-OCRv5
+  Thai (23 MB each), under the Apache 2.0 licence;
   and the
   other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
   TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
@@ -2418,6 +2419,16 @@ epoch in \texttt{best.safetensors}. Saved unchanged, its 269 tensors are those o
 bit. Fine-tuned for one epoch on two pages of the Leipzig example (63 lines, 15 characters added) and read by
 Transformers, it gives Seshat's probabilities to within 0.0002 and the same character at every step of a line.
 
+\textbf{PP-OCRv5 for Devanagari and Thai.} PaddleOCR 3 (\nmcite{cui2025}{Cui et al., 2025}) publishes, beside its
+multilingual models, mobile recognition models of PP-OCRv5 for one script each, saved as safetensors files with the
+names of their port to Transformers. \fn{load\_model(:ppocrv5\_devanagari)} and \fn{load\_model(:ppocrv5\_thai)} give
+a \fn{PPOCRV5Recogniser} of devanagari\_PP-OCRv5\_mobile\_rec (569 characters) or th\_PP-OCRv5\_mobile\_rec (525), each
+of 5.6 million weights: a backbone of PP-LCNetV3, whose blocks each sum several convolutions in training, summed into
+one as Seshat reads them; a neck of two SVTR blocks between convolutions along the line; and a head read with CTC.
+Each line is cut as for PP-OCRv6\_medium\_rec and scaled to 48 pixels high. On 46 lines of a page in Hindi and 70 of a
+page in Thai, the same line images given to both, Seshat reads the same text as PaddleOCR 3.8.0 on every line, and its
+probabilities are within 0.0002 of those of the port to Transformers 5.8.1.
+
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
@@ -3122,6 +3133,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{chen1999}{Chen, S. F. and Goodman, J. (1999). An empirical study of smoothing techniques for language modeling. \emph{Computer Speech \& Language}, 13(4), 359--393. \nmdoi{10.1006/csla.1999.0128}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
+\nmref{cui2025}{Cui, C., Sun, T., Lin, M., Gao, T., Zhang, Y., Liu, J., Wang, X., Zhang, Z., Zhou, C., Liu, H., Zhang, Y., Lv, W., Huang, K., Zhang, Y., Zhang, J., Zhang, J., Liu, Y., Yu, D. and Ma, Y. (2025). PaddleOCR 3.0 technical report. arXiv:2507.05595. \href{https://doi.org/10.48550/arXiv.2507.05595}{\color{pblue}doi:10.48550/arXiv.2507.05595}}
 \nmref{cui2026}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X., Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language coverage for document parsing. arXiv:2612.04209. \href{https://doi.org/10.48550/arXiv.2612.04209}{\color{pblue}doi:10.48550/arXiv.2612.04209}}
 \nmref{derolez2003}{Derolez, A. (2003). \emph{The palaeography of Gothic manuscript books: from the twelfth to the early sixteenth century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge: Cambridge University Press.}
 \nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}

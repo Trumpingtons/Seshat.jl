@@ -367,6 +367,7 @@ const INVERSE_SQRT2 = Float32(1 / sqrt(2))
 @inline fast_activation(x::Float32, ::Val{:relu}) = max(x, 0.0f0)
 @inline fast_activation(x::Float32, ::Val{:gelu}) = x * 0.5f0 * (1.0f0 + erf32(x * INVERSE_SQRT2))
 @inline fast_activation(x::Float32, ::Val{:silu}) = x / (1.0f0 + exp32(-x))
+@inline fast_activation(x::Float32, ::Val{:hardswish}) = x * clamp(x + 3.0f0, 0.0f0, 6.0f0) / 6.0f0
 
 """Each value of `y` (channels, ...) plus its channel's `bias`, through the activation `A`, in place."""
 function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, ::Val{A}) where {A}
@@ -411,6 +412,7 @@ function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, activation::Sy
 	activation === :relu && return bias_activate!(y, bias, Val(:relu))
 	activation === :gelu && return bias_activate!(y, bias, Val(:gelu))
 	activation === :silu && return bias_activate!(y, bias, Val(:silu))
+	activation === :hardswish && return bias_activate!(y, bias, Val(:hardswish))
 	error("The activation $(activation) is not one Seshat computes.")
 end
 

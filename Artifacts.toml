@@ -87,6 +87,22 @@ git-tree-sha1 = "bd75798d80bcfeb2938072695b5361d4a944bc0b"
     sha256 = "dcbbdb718a08cbc30f6a80470d92df6dae6917e43d6fa80224aefb758c7b2611"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv6-medium-rec.tar.gz"
 
+[ppocrv5-devanagari]
+git-tree-sha1 = "831f259499a0fb7908696c8353facfa24ecc14de"
+lazy = true
+
+    [[ppocrv5-devanagari.download]]
+    sha256 = "4b47b95c2ccca2623c14fa2cb2a6a6c1d110636cd57b05fa7a1e70b237cfa12a"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-devanagari.tar.gz"
+
+[ppocrv5-thai]
+git-tree-sha1 = "8e8fbf5b1541f4a7a67a48c5c4c877aef73ab1af"
+lazy = true
+
+    [[ppocrv5-thai.download]]
+    sha256 = "da6b5abcda4f2678757037b58cc3ca84d5b7ee8a0b45d3026cbff993191b3ee2"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-thai.tar.gz"
+
 [pylaia-casia-hwdb2]
 git-tree-sha1 = "40b51a86ecc2550083924f1243342b6330131ab3"
 lazy = true

@@ -178,8 +178,9 @@ recognition model, the only one of the file, is built from its VGSL specificatio
 Convolutions, max-pooling, reshape, group normalisation, bidirectional LSTMs, dropout and the output layer are read;
 another kind of layer is an error. A model of Tesseract (.traineddata) is loaded as [`load_tesseract`](@ref) loads it,
 a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.yaml`, as NDLOCR-Lite's, as a
-[`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
-[`load_paddleocr`](@ref) loads it, a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
+[`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, or
+the folder of one of its mobile recognition models of PP-OCRv5, as [`load_paddleocr`](@ref) loads it, a folder of a
+TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
 a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
 the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it, and an ONNX file
 Seshat wrote of a PyLaia model, of a recognition model in Kraken's format or of a PP-OCRv6 model ([`save_onnx`](@ref)) as the model it was

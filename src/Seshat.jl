@@ -54,7 +54,7 @@ export pages_folder, document_path, layout_files, mirror_pages, write_descriptio
 export licence_name, writing_direction, transcription_kind
 export read_pages, recognise_pages, write_transcriptions, show_transcription, write_plain_text, write_transcription, write_hocr
 export show_layers, written_vgsl, show_rules, show_tensors, show_record
-export PPOCRRecogniser, free_buffers!, KrakenMuon
+export PPOCRRecogniser, PPOCRV5Recogniser, free_buffers!, KrakenMuon
 export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_paddledet, show_graph, write_graph_summary
 export RTMDetSegmenter, load_rtmdet
 export TrOCRRecogniser, load_trocr, load_ndlkotenocr
@@ -135,6 +135,7 @@ include("ppocr.jl")
 include("guided.jl")
 include("ppocr_training.jl")
 include("paddleocr.jl")
+include("ppocrv5.jl")
 include("paddledet.jl")
 include("parseq.jl")
 include("trocr.jl")
