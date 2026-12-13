@@ -181,7 +181,9 @@ a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.
 [`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
 [`load_paddleocr`](@ref) loads it, a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
 a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
-and the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it.
+the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it, and an ONNX file
+Seshat wrote of a PyLaia model or of a recognition model in Kraken's format ([`save_onnx`](@ref)) as the model it was
+written from.
 """
 function load_model(path::AbstractString)
 	# A model of Tesseract, which Tesseract reads and runs
@@ -201,6 +203,8 @@ function load_model(path::AbstractString)
 	isdir(path) && return load_parseq_folder(path)
 	# A PyLaia model Seshat wrote as ONNX
 	is_pylaia_onnx(path) && return load_pylaia_onnx(path)
+	# A recognition model in Kraken's format Seshat wrote as ONNX
+	is_kraken_onnx(path) && return load_kraken_onnx(path)
 	# An ONNX file of PARSeq, whose characters are given apart
 	endswith(lowercase(path), ".onnx") &&
 		throw(ArgumentError("$(path) is an ONNX file: load a PARSeq model with load_parseq(path; characters), or NDLOCR-Lite's with load_model(:ndlocr_lite)."))

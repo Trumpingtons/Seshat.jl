@@ -146,12 +146,15 @@ model; Kraken and [`load_model`](@ref) read it:
   read from, so that a model read from a Core ML file is converted, as Kraken's `convert_models` converts it;
 - `.mlmodel`, for a model read from a Core ML file: that file, with the weights of its network, its output labels, its
   codec (`codec`), its VGSL specification (`vgsl`) and Kraken's metadata (`kraken_meta`) as they now are. A model
-  saved as it was read gives that file again, byte for byte.
+  saved as it was read gives that file again, byte for byte;
+- `.onnx`, an ONNX model, which ONNX Runtime and the other runtimes of ONNX run and only Seshat reads back, not
+  Kraken ([`save_onnx`](@ref)).
 """
 function save_model(path::AbstractString, model::LineRecogniser)
 	extension = lowercase(splitext(path)[2])
 	extension == ".safetensors" && return save_safetensors(path, model)
-	extension == ".mlmodel" || throw(ArgumentError("save_model writes a .safetensors or .mlmodel file, not $(repr(basename(path)))."))
+	extension == ".onnx" && return save_onnx(path, model)
+	extension == ".mlmodel" || throw(ArgumentError("save_model writes a .safetensors, .mlmodel or .onnx file, not $(repr(basename(path)))."))
 	isempty(model.file) && throw(ArgumentError("The model was read from safetensors; Seshat writes a Core ML file " *
 		"only from the one a model was read from. Save it as .safetensors."))
 	save_coreml(path, model)

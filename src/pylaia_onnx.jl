@@ -286,18 +286,25 @@ function save_onnx(path::AbstractString, model::PyLaiaRecogniser)
 		"seshat_pylaia" => JSON.json(Dict("settings" => Dict(k => json_setting(v) for (k, v) in settings),
 			"height" => model.height, "name" => model.name, "tracked" => get(model.kept, "tracked", Dict{String, Int64}()),
 			"epoch" => get(model.kept, "epoch", nothing), "global_step" => get(model.kept, "global_step", nothing)))]
-	bytes = protobuf_message() do io
+	write(path, onnx_model_bytes(pylaia_onnx_graph(model), metadata))
+	path
+end
+
+"""
+The bytes of an ONNX model (a ModelProto, IR version 8, opset 17) of the graph `graph` (a GraphProto's bytes), made
+by Seshat at its version, with the metadata `metadata` (pairs of texts) as its `metadata_props`.
+"""
+function onnx_model_bytes(graph::Vector{UInt8}, metadata)
+	protobuf_message() do io
 		write_field(io, 1, 8)
 		write_field(io, 2, codeunits("Seshat.jl"))
 		write_field(io, 3, codeunits(string(pkgversion(@__MODULE__))))
-		write_field(io, 7, pylaia_onnx_graph(model))
+		write_field(io, 7, graph)
 		write_field(io, 8, protobuf_message(o -> (write_field(o, 1, codeunits("")); write_field(o, 2, 17))))
 		for (k, v) in metadata
 			write_field(io, 14, protobuf_message(e -> (write_field(e, 1, codeunits(k)); write_field(e, 2, codeunits(v)))))
 		end
 	end
-	write(path, bytes)
-	path
 end
 
 """The metadata of the ONNX model `bytes` (its `metadata_props`), by key."""

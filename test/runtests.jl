@@ -9,7 +9,7 @@
 # published files. The gradient is
 # Seshat's own backward pass; with SESHAT_TEST_BACKENDS=true, it is also tested by automatic differentiation,
 # with Enzyme and Mooncake, which takes some minutes more, most of them compiling.
-# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; PyTorch's legacy format, the fine-tuning and saving of PyLaia's models, as folders and as ONNX, and with SESHAT_TEST_PYLAIA a PyLaia model, its gradient and its saving, in pylaia.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; Kraken's binarisation, nlbin, in nlbin.jl; the licences printed before a model is downloaded from where it was published in licences.jl; with SESHAT_TEST_BIBLIA=true, BiblIA_01 on a drawn line of Hebrew and BiblIAlong02's toplines on a drawn page in biblia.jl; OpenITI Printed Arabic on a drawn line of Arabic in openiti.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
+# Tesseract's Latin and vertical Japanese models and its layout analysis are tested in tesseract.jl, NDLOCR-Lite's PARSeq networks in parseq.jl, NDLkotenOCR-Lite's RTMDet and PARSeq in ndlkotenocr.jl, PaddlePaddle's PP-OCRv6 in paddleocr.jl; PyTorch's legacy format, the fine-tuning and saving of PyLaia's models, as folders and as ONNX, and with SESHAT_TEST_PYLAIA a PyLaia model, its gradient and its saving, in pylaia.jl; recognition models in Kraken's format saved as ONNX, against ONNX Runtime, in kraken_onnx.jl; with SESHAT_TEST_TROCR=true, TRIDIS v2 and NDLkotenOCR in trocr.jl; Kraken's binarisation, nlbin, in nlbin.jl; the licences printed before a model is downloaded from where it was published in licences.jl; with SESHAT_TEST_BIBLIA=true, BiblIA_01 on a drawn line of Hebrew and BiblIAlong02's toplines on a drawn page in biblia.jl; OpenITI Printed Arabic on a drawn line of Arabic in openiti.jl; with SESHAT_WORKFLOW=true, Steps 1 to 4 on
 # the example in workflow.jl. The kernels' types and allocations are tested in performance/runtests.jl, in an environment
 # of its own.
 using Seshat, Test, JSON, Random
@@ -656,6 +656,7 @@ end
 	include("lexicon.jl")
 	include("character_model.jl")
 	include("pylaia.jl")
+	include("kraken_onnx.jl")
 	include("parseq.jl")
 	include("ndlkotenocr.jl")
 	include("paddleocr.jl")
