@@ -944,6 +944,31 @@ above): \texttt{base\_direction = :R}. On a line of Arabic drawn by macOS's Core
 prepares and reads it as Kraken 7.2 does, the likeliest character at each step of the line the same, with the same
 probability to four decimals, and the same text.
 
+The Open Islamicate Texts Initiative's transcriptions of lines of seven printed books of classical Arabic, made for its
+study of Arabic-script OCR (\nmcite{romanov2017}{Romanov et al., 2017}), are on GitHub (\texttt{OpenITI/\allowbreak
+OCR\_GS\_Data}, CC BY-NC-SA 4.0), each line an image cut from its page. None of the seven books is among those the
+model was trained on. Each line was read whole by \fn{recognise}, as one line from right to left
+(\texttt{base\_direction = :R}) with its baseline at three quarters of its height, and scored by \fn{error\_rates}
+against its transcription, the errors of each book counted together. The transcriptions hold eight vowel signs in all;
+the last column leaves out the vowel signs, shadda and sukun (U+064B to U+0652) of both texts, so it no longer counts
+those the model reads where the transcription has none. Character error rates, with word error rates in brackets:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{27mm} >{\raggedleft\arraybackslash}p{27mm}@{}}
+Book & Lines & Characters & As read & Without vowel signs \\ \midrule
+Ibn al-Athir, \emph{al-Kamil} & 794 & 58,293 & 6.63\% (23.34\%) & 6.58\% (23.10\%) \\
+Ibn al-Faqih, \emph{al-Buldan} & 1,466 & 92,686 & 2.20\% (12.41\%) & 1.91\% (10.98\%) \\
+Ibn Qutayba, \emph{Adab} & 790 & 41,728 & 12.56\% (47.40\%) & 11.34\% (45.69\%) \\
+al-Jahiz, \emph{al-Hayawan} & 992 & 58,375 & 7.85\% (34.39\%) & 4.39\% (23.45\%) \\
+al-Ya'qubi, \emph{Tarikh} & 1,050 & 65,696 & 3.75\% (20.28\%) & 3.38\% (18.82\%) \\
+al-Dhahabi, \emph{Tarikh} & 1,110 & 55,046 & 3.57\% (14.94\%) & 3.26\% (14.00\%) \\
+Ibn al-Jawzi, \emph{al-Muntazam} & 938 & 62,568 & 3.75\% (14.36\%) & 3.68\% (14.12\%) \\ \midrule
+All & 7,140 & 434,392 & 5.18\% (22.77\%) & 4.42\% (20.33\%) \\
+\end{valuetable}
+On 20 lines of al-Jahiz and 20 of Ibn Qutayba, Kraken 7.2, given the same lines, reads the same text as Seshat on all
+40. The transcriptions of Ibn Qutayba put a space before each full stop and on both sides of each guillemet, spaces the
+model does not read and the commonest of its errors, and the model reads the opening guillemet as lam-alif 128 times.
+The study reports accuracies in the high nineties for models trained on each book, which is what fine-tuning the model
+on a book's typeface is for.
+
 \nmsub{Top to Bottom: Columns from the Right}
 With \texttt{text\_direction = "vertical-rl"}, the lines are columns: where the maps do not settle it, a column starts
 at its top; of two columns side by side, the right one comes first; of two one above the other, as on a page written
@@ -3064,6 +3089,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{pinche2026}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G. (2026). CATMuS Medieval 1.6.2. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{pletschacher2010}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements) Format Framework. In \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE. \nmdoi{10.1109/ICPR.2010.72}}
 \nmref{puigcerver2017}{Puigcerver, J. (2017). Are multidimensional recurrent layers really necessary for handwritten text recognition? \emph{2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR)}, 67--72. \nmdoi{10.1109/ICDAR.2017.20}}
+\nmref{romanov2017}{Romanov, M., Miller, M. T., Savant, S. B. and Kiessling, B. (2017). Important New Developments in Arabographic Optical Character Recognition (OCR). arXiv. \nmdoi{10.48550/arXiv.1703.09550}}
 \nmref{sanchez2016}{Sánchez, J. A., Romero, V., Toselli, A. H. and Vidal, E. (2016). ICFHR2016 competition on handwritten text recognition on the READ dataset. \emph{2016 15th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 630--635. \nmdoi{10.1109/ICFHR.2016.0120}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
