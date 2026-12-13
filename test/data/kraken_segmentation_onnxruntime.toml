@@ -1,0 +1,24 @@
+# ONNX Runtime 1.32.0's outputs on segmentation models in Kraken's format Seshat saved as ONNX, and the nodes of
+# each graph, as onnx 1.23.2's onnx.load counts them. `segmentation`: the network of segmentation.safetensors on the drawn
+# page of fixtures.json and on segment_page.png, each prepared as Kraken prepares it: the size of its heatmaps (classes,
+# height, width), and the largest value of each map, to six decimals, and its sum, to two. `blla`: BLLA on segment_page.png:
+# the baselines Seshat finds from ONNX Runtime's heatmaps, each a list of points (x, y) on the page
+
+[segmentation]
+nodes = 88
+operators = {Add = 3, Cast = 4, Concat = 4, Conv = 4, Div = 1, Floor = 1, Gather = 13, InstanceNormalization = 3, LSTM = 4, Min = 1, Mul = 4, Range = 1, Relu = 3, Reshape = 14, Shape = 14, Sigmoid = 1, Sub = 1, Transpose = 12}
+
+[segmentation.drawn]
+size = [6, 96, 310]
+maximum = [0.541133, 0.498189, 0.531474, 0.504946, 0.514586, 0.519021]
+sum = [15347.14, 13414.33, 15097.89, 14352.34, 14502.38, 14969.92]
+
+[segmentation.segment_page]
+size = [6, 96, 137]
+maximum = [0.538467, 0.502623, 0.520987, 0.505322, 0.514678, 0.519211]
+sum = [6774.46, 5905.24, 6643.57, 6331.6, 6422.14, 6628.51]
+
+[blla]
+nodes = 112
+operators = {Add = 6, Cast = 4, Concat = 4, Conv = 7, Div = 1, Floor = 1, Gather = 13, InstanceNormalization = 6, LSTM = 4, Min = 1, Mul = 7, Range = 1, Relu = 6, Reshape = 20, Shape = 17, Sigmoid = 1, Sub = 1, Transpose = 12}
+baselines = [[[28, 60], [69, 61], [151, 58], [222, 58]], [[28, 91], [93, 90], [156, 88], [222, 88]], [[29, 120], [70, 120], [144, 118], [222, 117]], [[28, 151], [89, 150], [158, 148], [222, 147]], [[28, 181], [84, 180], [151, 178], [222, 177]], [[28, 210], [86, 210], [161, 208], [222, 208]], [[268, 72], [305, 72], [361, 68], [395, 67], [471, 69]], [[268, 102], [319, 101], [396, 97], [471, 99]], [[268, 132], [311, 132], [364, 128], [393, 127], [471, 128]], [[268, 162], [319, 161], [388, 158], [429, 158], [471, 159]], [[268, 192], [312, 191], [368, 188], [401, 187], [470, 189]], [[268, 222], [311, 221], [391, 217], [441, 218], [471, 219]], [[58, 320], [183, 319], [323, 320], [440, 318]]]

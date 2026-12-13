@@ -1984,8 +1984,8 @@ files; and \texttt{top} (10), the lines read better and worse listed in the test
 
 \nmsection{Saving a fine-tuned model}
 \fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
-\fn{load\_model} read, or a PyLaia model as a folder, which PyLaia and \fn{load\_model} read, or as an ONNX file,
-which ONNX Runtime runs and \fn{load\_model} reads.
+\fn{load\_model} read, or a PyLaia model as a folder, which PyLaia and \fn{load\_model} read; and either as an ONNX
+file, which ONNX Runtime runs and \fn{load\_model} reads.
 \begin{itemize}
 \item \textbf{As \texttt{.safetensors}}, Kraken 7.2's default, it writes the groups of weights (\emph{tensors}) of each
   layer laid out as PyTorch lays them out and named as Kraken names them
@@ -2026,6 +2026,15 @@ which ONNX Runtime runs and \fn{load\_model} reads.
   settings, height and name, and the epoch, step and counts of its batch normalisations. \fn{load\_model} reads the
   file as the model it was saved from, so that saved again as a folder it gives the same three files. Himanis as ONNX
   is 21~MB.
+\item \textbf{As \texttt{.onnx}, for a model in Kraken's format}, it writes the network as an ONNX graph (opset 17)
+  of the same kind, which takes \texttt{image}, the lines as Kraken prepares them, padded to the widest, and
+  \texttt{widths}, and gives \texttt{probabilities} (steps, lines, labels), Kraken's softmax, and \texttt{lengths}.
+  Before each convolution the graph sets the columns past each line's width to zero, leaves them out of the means and
+  variances of each group normalisation, and stops each LSTM along the width at the line's end, so that a line reads as
+  it reads alone. The file's metadata hold the VGSL code, the alphabet and Kraken's metadata, from which
+  \fn{load\_model} reads it back; Kraken does not read it. On the two lines of the drawn page and the first 300 columns of the first, read together,
+  ONNX Runtime 1.32.0 gives CATMuS Medieval's labels as Seshat does at every step, its probabilities within
+  $2.3 \times 10^{-6}$.
 \end{itemize}
 
 The model \fn{fine\_tune} returns carries the metadata Kraken gives a model it has trained: \texttt{metrics}, the
@@ -2099,7 +2108,10 @@ lines and of the regions, at the network's resolution, the pixel accuracy, the m
 which chooses the best epoch, and that mean weighted by the pixels of each map; and the baselines found on the maps,
 matched one to one to the page's by the best assignment of their scores, their precision, recall and F1.
 \texttt{epochs} is the most epochs trained (Kraken's fixed 50 by default), and \texttt{lag} stops training once the
-mean IU has not improved for that many epochs. \fn{save\_model} writes the model as a safetensors file that Kraken reads.
+mean IU has not improved for that many epochs. \fn{save\_model} writes the model as a safetensors file that Kraken reads,
+or as an ONNX file, whose graph takes the page as the network takes it and gives its maps at the page's size, upsampled
+as PyTorch upsamples them and put through a sigmoid, which \fn{load\_segmenter} reads back. From the maps ONNX Runtime
+1.32.0 gives, BLLA finds on \texttt{segment\_page.png} the same 13 lines as from Seshat's, each point within a pixel.
 
 \begin{valuetable}{@{}P{58mm} L@{}}
 Check, on folio 228r of Leipzig, Ms 758, with BLLA & Result \\ \midrule

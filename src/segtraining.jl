@@ -753,11 +753,15 @@ Writes the segmentation model `model` to `path` as a safetensors file, as Kraken
 Kraken and [`load_segmenter`](@ref) read: its tensors in PyTorch's layout, named as Kraken names them, under the prefix
 it was read with (a new one for a model read from a Core ML file), with Kraken's metadata (`kraken_meta`), its class
 mapping and VGSL specification as they now are. The biases of an LSTM read from a Core ML file, which keeps their sum,
-are written as Kraken loads them, the recurrent bias the sum and the input bias 0.
+are written as Kraken loads them, the recurrent bias the sum and the input bias 0. A `path` ending with `.onnx` is written
+as an ONNX model, which ONNX Runtime and the other runtimes of ONNX run and only Seshat reads back, not Kraken
+([`save_onnx`](@ref)).
 """
 function save_model(path::AbstractString, model::BaselineSegmenter)
-	lowercase(splitext(path)[2]) == ".safetensors" ||
-		throw(ArgumentError("save_model writes a segmentation model as .safetensors, not $(repr(basename(path)))."))
+	extension = lowercase(splitext(path)[2])
+	extension == ".onnx" && return save_onnx(path, model)
+	extension == ".safetensors" ||
+		throw(ArgumentError("save_model writes a segmentation model as .safetensors or .onnx, not $(repr(basename(path)))."))
 	prefix = isempty(model.prefix) ? string(UUIDs.uuid4()) : model.prefix
 	blocks = vgsl_blocks(model.vgsl, path)
 	biases = isempty(model.biases) ? coreml_biases(blocks, model.layers) : model.biases

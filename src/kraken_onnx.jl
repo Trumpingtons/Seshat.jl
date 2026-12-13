@@ -1,8 +1,10 @@
-# A recognition model in Kraken's format as an ONNX graph (opset 17), which ONNX Runtime and the other runtimes of
-# ONNX run, written with pylaia_onnx.jl's builder, and read back by Seshat as the model it was written from. The graph is
-# the network as Seshat computes it after Kraken 7.2 (kraken/lib/vgsl/layers.py), lines padded to the widest read as
-# each is read alone: the convolutions, max-poolings, group normalisations, reshapes, bidirectional LSTMs along the
-# width or the height, and the output layer, with Kraken's softmax. Kraken has no ONNX export of its own.
+# A model in Kraken's format, for recognition or for segmentation, as an ONNX graph (opset 17), which ONNX Runtime and
+# the other runtimes of ONNX run, written with pylaia_onnx.jl's builder, and read back by Seshat as the model it was
+# written from. The graph is the network as Seshat computes it after Kraken 7.2 (kraken/lib/vgsl/layers.py): the
+# convolutions, max-poolings, group normalisations, reshapes, bidirectional LSTMs along the width or the height, and
+# the output layer; for recognition, lines padded to the widest read as each is read alone, with Kraken's softmax; for
+# segmentation, one page, its maps upsampled to the page as PyTorch's nearest interpolation upsamples them, then put
+# through a sigmoid (kraken/lib/vgsl/spred.py). Kraken has no ONNX export of its own.
 
 """The dimension `j` (from 0) of `x`, a tensor of one 64-bit integer, added to the graph; its name."""
 dimension!(b::ONNXBuilder, x::String, j::Int) = node!(b, "Gather", [node!(b, "Shape", [x]), integers!(b, [j])])
@@ -80,13 +82,28 @@ function onnx_group_norm!(b::ONNXBuilder, x::String, w::String, layer::GroupNorm
 end
 
 """
+`x` (pages, channels, height, width) normalised by the group normalisation `layer` over all its columns, as PyTorch
+normalises a page: an instance normalisation of each group of channels, with PyTorch's epsilon of 1e-5, then scaled
+and shifted, channel by channel, by the tensors `name.weight` and `name.bias`.
+"""
+function onnx_group_norm!(b::ONNXBuilder, x::String, ::Nothing, layer::GroupNorm, rows::Int, name::AbstractString)
+	channels, groups = length(layer.weight), layer.groups
+	y = node!(b, "Reshape", [x, integers!(b, [0, groups, -1])])
+	y = node!(b, "InstanceNormalization", [y, floats!(b, [groups], ones(groups)), floats!(b, [groups], zeros(groups))], "epsilon" => 1f-5)
+	y = node!(b, "Reshape", [y, node!(b, "Shape", [x])])
+	y = node!(b, "Mul", [y, initializer!(b, name * ".weight", [channels, 1, 1], layer.weight)])
+	node!(b, "Add", [y, initializer!(b, name * ".bias", [channels, 1, 1], layer.bias)])
+end
+
+"""
 `x` (lines, channels, height, width) through the bidirectional LSTM `layer`, whose tensors ONNX joins as `name.W`,
 `name.R` and `name.B` (each direction's input and recurrent biases apart, `ih` and `hh` of the forward direction then
 `ih_reverse` and `hh_reverse` of the backward one, in PyTorch's order of the gates): along the width, each row of each
-line read to its width `w`, as a line is read alone, or along the height (`layer.vertical`), each column read whole;
-(lines, 2 × units, height, width), the forward hidden state before the backward one.
+line read to its width `w` (each row read whole for `w` nothing), as a line is read alone, or along the height
+(`layer.vertical`), each column read whole; (lines, 2 × units, height, width), the forward hidden state before the
+backward one.
 """
-function onnx_lstm!(b::ONNXBuilder, x::String, w::String, layer::BidirectionalLSTM, name::AbstractString, biases)
+function onnx_lstm!(b::ONNXBuilder, x::String, w::Union{String, Nothing}, layer::BidirectionalLSTM, name::AbstractString, biases)
 	h, inputs = size(layer.forward.recurrent, 2), size(layer.forward.input, 2)
 	gates = onnx_gates(h)
 	directions = (layer.forward, layer.backward)
@@ -105,59 +122,63 @@ function onnx_lstm!(b::ONNXBuilder, x::String, w::String, layer::BidirectionalLS
 	end
 	# each row of each line a sequence along the width, as long as the line: (width, lines × height, channels)
 	sequences = node!(b, "Reshape", [node!(b, "Transpose", [x], "perm" => [3, 0, 2, 1]), integers!(b, [0, -1, inputs])])
-	rows = node!(b, "Concat", [dimension!(b, x, 0), dimension!(b, x, 2)], "axis" => 0)
-	lengths = node!(b, "Reshape", [node!(b, "Expand", [node!(b, "Unsqueeze", [w, integers!(b, [1])]), rows]), integers!(b, [-1])])
-	y = node!(b, "LSTM", [sequences; tensors; node!(b, "Cast", [lengths], "to" => ONNX_INT32)], "hidden_size" => h, "direction" => "bidirectional")
+	if w !== nothing
+		rows = node!(b, "Concat", [dimension!(b, x, 0), dimension!(b, x, 2)], "axis" => 0)
+		lengths = node!(b, "Reshape", [node!(b, "Expand", [node!(b, "Unsqueeze", [w, integers!(b, [1])]), rows]), integers!(b, [-1])])
+		push!(tensors, node!(b, "Cast", [lengths], "to" => ONNX_INT32))
+	end
+	y = node!(b, "LSTM", [sequences; tensors], "hidden_size" => h, "direction" => "bidirectional")
 	y = node!(b, "Transpose", [y], "perm" => [0, 2, 1, 3])
 	y = node!(b, "Reshape", [y, node!(b, "Concat", [integers!(b, [0]), dimension!(b, x, 0), dimension!(b, x, 2), integers!(b, [2h])], "axis" => 0)])
 	node!(b, "Transpose", [y], "perm" => [1, 3, 2, 0])
 end
 
-"""The activation `activation` of a convolution of Seshat's on `x` as an ONNX node; the name of its output."""
+"""
+The activation `activation` of a convolution of Seshat's on `x` as an ONNX node; the name of its output. A sigmoid is
+not applied, as Seshat's `activate` does not apply it: Kraken keeps the outputs of a convolution with a sigmoid as logits.
+"""
 function onnx_activation!(b::ONNXBuilder, x::String, activation::Symbol)
-	activation === :linear && return x
-	op = get(Dict(:relu => "Relu", :tanh => "Tanh", :sigmoid => "Sigmoid"), activation, nothing)
+	activation in (:linear, :sigmoid) && return x
+	op = get(Dict(:relu => "Relu", :tanh => "Tanh"), activation, nothing)
 	op === nothing && error("ONNX export does not take the activation $(activation).")
 	node!(b, op, [x])
 end
 
 """
-The ONNX graph of the recognition model `model` (a GraphProto): its inputs `image`, the lines (lines, channels, the
-model's height, width), each as the network takes it (scaled to the model's height, 16 columns of paper on each side,
-its values 1 − x/255, ink near 1, paper 0) and padded to the widest with 0, and `widths`, the width of each line before
-the padding, from which on the columns of each line are set to zero before each convolution and left out of each group
-normalisation, so that each line is read as it is read alone; its outputs `probabilities` (steps, lines, labels), the
-softmax of the network's output, and `lengths`, the steps of each line, after which its values are those of the padding.
-Its tensors are named as Kraken names them (`nn.C_0.co.weight`), but for each LSTM's, which ONNX joins
-(`nn.L_12.layer.W`, `.R`, `.B`), and the output layer's weight, transposed (`nn.O_18.lin.weight_t`).
+The network of a model in Kraken's format, its layers `layers` of the VGSL blocks `blocks` and the input and recurrent
+biases `biases` of its LSTMs, added to the graph on `x`, whose size, in PyTorch's order, is `shape` for one column: with
+`w` the width of each line, the columns of each line from it on set to zero before each convolution and left out of
+each group normalisation, so that each line is read as it is read alone; with `w` nothing, one page read whole. The
+name of its output, the width of each line after it (nothing for a page), the size of the output for one column, and
+whether it ends with an output layer of labels, whose softmax is the graph's output `probabilities`. Its tensors are
+named as Kraken names them (`nn.C_0.co.weight`), but for each LSTM's, which ONNX joins (`nn.L_12.layer.W`, `.R`, `.B`),
+and the output layer's weight, transposed (`nn.O_18.lin.weight_t`).
 """
-function kraken_onnx_graph(model::LineRecogniser)
-	blocks = vgsl_blocks(model.vgsl, "the model")
-	length(blocks) == length(model.layers) ||
-		error("The model has $(length(model.layers)) layers but its VGSL specification $(length(blocks)) blocks.")
-	# the input and recurrent biases of each LSTM as safetensors_layers reads them and save_model writes them
-	tensors = layer_tensors(blocks, model.layers, model.biases, "m")
-	b = ONNXBuilder()
-	x, w = "image", "widths"
-	# the size of the tensor, in PyTorch's order, for a line 1 column wide: its channels and height
-	shape = (1, model.channels, model.height, 1)
+function onnx_network!(b::ONNXBuilder, blocks::Vector{VGSLBlock}, layers::Vector{Any}, biases::AbstractDict, x::String,
+		w::Union{String, Nothing}, shape::NTuple{4, Int})
+	length(blocks) == length(layers) ||
+		error("The model has $(length(layers)) layers but its VGSL specification $(length(blocks)) blocks.")
+	# the input and recurrent biases of each LSTM as safetensors_layers reads them and save_model writes them (for a model
+	# read from a Core ML file, which keeps their sum, as Kraken loads them)
+	isempty(biases) && (biases = coreml_biases(blocks, layers))
+	tensors = layer_tensors(blocks, layers, biases, "m")
 	output = false
-	for (block, layer) in zip(blocks, model.layers)
+	for (block, layer) in zip(blocks, layers)
 		name = "nn.$(block.name)"
 		if layer isa Convolution
 			kw, kh, in, out = size(layer.weight)
 			(pw, ph), (sw, sh) = layer.pad, layer.stride
-			x = masked!(b, x, w)
+			w === nothing || (x = masked!(b, x, w))
 			x = node!(b, "Conv", [x, initializer!(b, name * ".co.weight", [out, in, kh, kw], vec(layer.weight)),
 				initializer!(b, name * ".co.bias", [out], layer.bias)], "kernel_shape" => [kh, kw], "pads" => [ph, pw, ph, pw],
 				"strides" => [sh, sw], "dilations" => [1, 1])
 			x = onnx_activation!(b, x, layer.activation)
-			w = onnx_width!(b, w, kw, pw, sw)
+			w === nothing || (w = onnx_width!(b, w, kw, pw, sw))
 			shape = (1, out, fld(shape[3] + 2ph - kh, sh) + 1, 1)
 		elseif layer isa MaxPool
 			(pw, ph), (sw, sh) = layer.window, layer.stride
 			x = node!(b, "MaxPool", [x], "kernel_shape" => [ph, pw], "strides" => [sh, sw])
-			w = onnx_width!(b, w, pw, 0, sw)
+			w === nothing || (w = onnx_width!(b, w, pw, 0, sw))
 			shape = (1, shape[2], fld(shape[3] - ph, sh) + 1, 1)
 		elseif layer isa GroupNorm
 			x = onnx_group_norm!(b, x, w, layer, shape[3], name * ".layer")
@@ -176,39 +197,101 @@ function kraken_onnx_graph(model::LineRecogniser)
 			x = node!(b, "Reshape", [node!(b, "Transpose", [x], "perm" => [3, 0, 2, 1]), integers!(b, [0, 0, -1])])
 			x = node!(b, "MatMul", [x, initializer!(b, name * ".lin.weight_t", [inputs, labels], vec(layer.weight))])
 			x = node!(b, "Add", [x, initializer!(b, name * ".lin.bias", [labels], layer.bias)])
-			node!(b, "Softmax", [x], "axis" => 2; output = "probabilities")
+			x = node!(b, "Softmax", [x], "axis" => 2; output = "probabilities")
 			output = true
 		elseif !(layer isa Dropout)
 			error("ONNX export does not take a layer $(typeof(layer)) of a Kraken model.")
 		end
 	end
-	output || error("The model has no output layer: it is not a recognition model.")
-	node!(b, "Identity", [w]; output = "lengths")
+	x, w, shape, output
+end
+
+"""The graph (a GraphProto) of the nodes and tensors of `b`, named `name`, with the inputs and outputs `inputs` and `outputs`."""
+function onnx_graph_message(b::ONNXBuilder, name::AbstractString, inputs::AbstractVector, outputs::AbstractVector)
 	protobuf_message() do io
 		foreach(n -> write_field(io, 1, n), b.nodes)
-		write_field(io, 2, codeunits("TorchVGSLModel"))
+		write_field(io, 2, codeunits(name))
 		foreach(t -> write_field(io, 5, t), b.initializers)
-		write_field(io, 11, onnx_value_info("image", ONNX_FLOAT, Any["lines", model.channels, model.height, "width"]))
-		write_field(io, 11, onnx_value_info("widths", ONNX_INT64, Any["lines"]))
-		write_field(io, 12, onnx_value_info("probabilities", ONNX_FLOAT, Any["steps", "lines", length(model.codec)]))
-		write_field(io, 12, onnx_value_info("lengths", ONNX_INT64, Any["lines"]))
+		foreach(i -> write_field(io, 11, i), inputs)
+		foreach(o -> write_field(io, 12, o), outputs)
 	end
 end
 
 """
-	save_onnx(path, model::LineRecogniser) -> path
+The ONNX graph of the recognition model `model` (a GraphProto): its inputs `image`, the lines (lines, channels, the
+model's height, width), each as the network takes it (scaled to the model's height, 16 columns of paper on each side,
+its values 1 − x/255, ink near 1, paper 0) and padded to the widest with 0, and `widths`, the width of each line before
+the padding, from which on the columns of each line are set to zero before each convolution and left out of each group
+normalisation, so that each line is read as it is read alone; its outputs `probabilities` (steps, lines, labels), the
+softmax of the network's output, and `lengths`, the steps of each line, after which its values are those of the padding.
+"""
+function kraken_onnx_graph(model::LineRecogniser)
+	b = ONNXBuilder()
+	_, w, _, output = onnx_network!(b, vgsl_blocks(model.vgsl, "the model"), model.layers, model.biases, "image", "widths",
+		(1, model.channels, model.height, 1))
+	output || error("The model has no output layer: it is not a recognition model.")
+	node!(b, "Identity", [w]; output = "lengths")
+	onnx_graph_message(b, "TorchVGSLModel",
+		[onnx_value_info("image", ONNX_FLOAT, Any["lines", model.channels, model.height, "width"]),
+			onnx_value_info("widths", ONNX_INT64, Any["lines"])],
+		[onnx_value_info("probabilities", ONNX_FLOAT, Any["steps", "lines", length(model.codec)]),
+			onnx_value_info("lengths", ONNX_INT64, Any["lines"])])
+end
 
-Writes the recognition model `model`, in Kraken's format, to `path` as an ONNX model (IR version 8, opset 17), which ONNX
-Runtime and the other runtimes of ONNX run, and [`load_model`](@ref) reads back as `model`; `save_model(path, model)`
-writes it so when `path` ends with `.onnx`. Its graph ([`kraken_onnx_graph`](@ref)) takes `image`, the lines (lines,
-channels, height, width), each as Kraken prepares it, scaled to the model's height, with 16 columns of paper on each
-side, its grey values inverted and scaled, 1 − x/255, and padded to the widest with 0, and `widths`, the width of each
-before the padding, from which on the graph sets each line to zero before each convolution and leaves it out of each
-group normalisation, so that a line is read as it is read alone; it gives `probabilities` (steps, lines, labels), the
-probability of each label at each step, label 0 the blank, read with CTC, and `lengths`, the steps of each line. The
-model's metadata (`metadata_props`) say so, and hold its VGSL specification (`vgsl`), its codec as Kraken keeps it
-(`codec`), Kraken's metadata (`kraken_meta`) and the prefix of its tensors (`seshat_kraken`). A model read from a
-Core ML file is read back without that file, so that it is saved again as `.safetensors`.
+"""
+The ONNX graph of the segmentation model `model` (a GraphProto): its input `image`, the page (1, channels, the model's
+height, width) as the network takes it (scaled to the model's height, its values from 0 to 1 with ink high), and its
+output `heatmaps` (1, classes, the model's height, width), the network's output upsampled to the size of `image` as
+PyTorch's nearest interpolation upsamples it (each row and column of the output that of the network's output at its
+position times the ratio of their sizes, in single precision, rounded down), then put through a sigmoid, as Kraken
+computes its heatmaps; the map of each kind of object at the index of `model.class_mapping`.
+"""
+function kraken_onnx_graph(model::BaselineSegmenter)
+	any(l -> l isa Linear, model.layers) && error("The model has an output layer of labels: it is not a segmentation model.")
+	b = ONNXBuilder()
+	x, _, shape, _ = onnx_network!(b, vgsl_blocks(model.vgsl, "the model"), model.layers, model.biases, "image", nothing,
+		(1, model.channels, model.height, 1))
+	classes, rows = shape[2], shape[3]
+	x = node!(b, "Sigmoid", [x])
+	# the rows, of a known number, as Seshat's nearest computes them
+	x = node!(b, "Gather", [x, integers!(b, [nearest(j, rows, model.height) for j in 0:model.height - 1])], "axis" => 2)
+	# the columns: floor(position × (network's width / page's width)), in single precision, at most the last
+	columns = dimension!(b, x, 3)
+	scale = node!(b, "Div", [node!(b, "Cast", [columns], "to" => ONNX_FLOAT), node!(b, "Cast", [dimension!(b, "image", 3)], "to" => ONNX_FLOAT)])
+	positions = node!(b, "Cast", [positions!(b, "image", 3)], "to" => ONNX_FLOAT)
+	index = node!(b, "Cast", [node!(b, "Floor", [node!(b, "Mul", [positions, scale])])], "to" => ONNX_INT64)
+	index = node!(b, "Min", [index, node!(b, "Sub", [columns, integers!(b, [1])])])
+	node!(b, "Gather", [x, index], "axis" => 3; output = "heatmaps")
+	onnx_graph_message(b, "TorchVGSLModel",
+		[onnx_value_info("image", ONNX_FLOAT, Any[1, model.channels, model.height, "width"])],
+		[onnx_value_info("heatmaps", ONNX_FLOAT, Any[1, classes, model.height, "width"])])
+end
+
+"""
+	save_onnx(path, model::LineRecogniser) -> path
+	save_onnx(path, model::BaselineSegmenter) -> path
+
+Writes the model `model`, in Kraken's format, to `path` as an ONNX model (IR version 8, opset 17), which ONNX Runtime
+and the other runtimes of ONNX run, and [`load_model`](@ref) (a recognition model) or [`load_segmenter`](@ref) (a
+segmentation model) reads back as `model`; `save_model(path, model)` writes it so when `path` ends with `.onnx`.
+
+The graph of a recognition model ([`kraken_onnx_graph`](@ref)) takes `image`, the lines (lines, channels, height,
+width), each as Kraken prepares it, scaled to the model's height, with 16 columns of paper on each side, its grey values
+inverted and scaled, 1 − x/255, and padded to the widest with 0, and `widths`, the width of each before the padding,
+from which on the graph sets each line to zero before each convolution and leaves it out of each group normalisation,
+so that a line is read as it is read alone; it gives `probabilities` (steps, lines, labels), the probability of each
+label at each step, label 0 the blank, read with CTC, and `lengths`, the steps of each line.
+
+The graph of a segmentation model, such as BLLA, takes `image`, the page (1, channels, height, width) as Kraken prepares
+it, scaled to the model's height and the width in proportion, its values from 0 to 1 with ink high (the largest value
+of the page less each value), as [`segmentation_input`](@ref) gives it; it gives `heatmaps` (1, classes, height,
+width), the probability of each kind of object at each pixel of the scaled page, as Kraken computes its heatmaps, the
+maps from which Seshat finds the lines and regions.
+
+The model's metadata (`metadata_props`) say so, and hold its VGSL specification (`vgsl`), Kraken's metadata
+(`kraken_meta`), with a segmentation model's class mapping, and the prefix of its tensors (`seshat_kraken`), and a
+recognition model's codec as Kraken keeps it (`codec`). A model read from a Core ML file is read back without that
+file, so that it is saved again as `.safetensors`.
 """
 function save_onnx(path::AbstractString, model::LineRecogniser)
 	length(model.codec) == length(last(l for l in model.layers if l isa Linear).bias) ||
@@ -228,17 +311,45 @@ function save_onnx(path::AbstractString, model::LineRecogniser)
 	path
 end
 
-"""Whether the file `path` is a recognition model in Kraken's format that Seshat wrote as ONNX ([`save_onnx`](@ref))."""
-is_kraken_onnx(path::AbstractString) =
-	isfile(path) && endswith(lowercase(path), ".onnx") && (bytes = read(path); haskey(onnx_metadata(view(bytes, 1:length(bytes))), "seshat_kraken"))
+function save_onnx(path::AbstractString, model::BaselineSegmenter)
+	kraken = Dict{String, Any}(model.metadata)
+	kraken["class_mapping"] = model.class_mapping
+	kraken["topline"] = model.topline
+	kraken["bounding_regions"] = model.bounding_regions
+	kraken["vgsl"] = model.vgsl
+	metadata = [
+		"model" => "Kraken TorchVGSLModel, segmentation",
+		"input" => "image: the page, (1, $(model.channels), $(model.height), width), scaled to $(model.height) rows and the " *
+			"width in proportion, from 0 to 1 with ink high (the largest value of the page less each value)",
+		"output" => "heatmaps: (1, classes, $(model.height), width), the probability of each kind of object at each pixel of " *
+			"the scaled page, its index in class_mapping",
+		"vgsl" => model.vgsl,
+		"class_mapping" => JSON.json(model.class_mapping),
+		"kraken_meta" => JSON.json(kraken),
+		"seshat_kraken" => JSON.json(Dict("task" => "segmentation", "prefix" => model.prefix))]
+	write(path, onnx_model_bytes(kraken_onnx_graph(model), metadata))
+	path
+end
+
+"""The task, `"recognition"` or `"segmentation"`, of the model in Kraken's format that Seshat wrote to the ONNX file `path` ([`save_onnx`](@ref)), or nothing for another file."""
+function kraken_onnx_task(path::AbstractString)
+	(isfile(path) && endswith(lowercase(path), ".onnx")) || return nothing
+	bytes = read(path)
+	metadata = onnx_metadata(view(bytes, 1:length(bytes)))
+	haskey(metadata, "seshat_kraken") ? String(JSON.parse(metadata["seshat_kraken"])["task"]) : nothing
+end
+
+"""Whether the file `path` is a model in Kraken's format that Seshat wrote as ONNX ([`save_onnx`](@ref))."""
+is_kraken_onnx(path::AbstractString) = kraken_onnx_task(path) !== nothing
 
 """
-	load_kraken_onnx(path) -> LineRecogniser
+	load_kraken_onnx(path) -> Union{LineRecogniser, BaselineSegmenter}
 
-The recognition model in Kraken's format that Seshat wrote to the ONNX file `path` ([`save_onnx`](@ref)): its layers
-built from its VGSL specification, as from a safetensors file, their weights from the tensors of its graph, put back
-in PyTorch's layouts, each LSTM's gates in PyTorch's order and its input and recurrent biases as they were written; its
-codec, Kraken's metadata and the prefix of its tensors from the file's metadata.
+The model in Kraken's format that Seshat wrote to the ONNX file `path` ([`save_onnx`](@ref)): its layers built from its
+VGSL specification, as from a safetensors file, their weights from the tensors of its graph, put back in PyTorch's
+layouts, each LSTM's gates in PyTorch's order and its input and recurrent biases as they were written; Kraken's
+metadata and the prefix of its tensors from the file's metadata, with a recognition model's codec and a segmentation
+model's class mapping.
 """
 function load_kraken_onnx(path::AbstractString)
 	bytes = read(path)
@@ -279,8 +390,9 @@ function load_kraken_onnx(path::AbstractString)
 		end
 	end
 	layers, biases = safetensors_layers(vgsl_blocks(vgsl, path), tensors, "onnx", path)
+	kraken = Dict{String, Any}(String(k) => v for (k, v) in JSON.parse(metadata["kraken_meta"]))
+	record["task"] == "segmentation" && return baseline_segmenter(layers, vgsl, kraken, String(record["prefix"]), biases, path)
 	codec = JSON.parse(metadata["codec"])
 	height, _, channels = input_shape(vgsl, path)
-	kraken = Dict{String, Any}(String(k) => v for (k, v) in JSON.parse(metadata["kraken_meta"]))
 	LineRecogniser(layers, codec_labels(codec, path), height, channels, vgsl, kraken, UInt8[], String(record["prefix"]), biases)
 end

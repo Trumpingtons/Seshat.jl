@@ -204,7 +204,9 @@ function load_model(path::AbstractString)
 	# A PyLaia model Seshat wrote as ONNX
 	is_pylaia_onnx(path) && return load_pylaia_onnx(path)
 	# A recognition model in Kraken's format Seshat wrote as ONNX
-	is_kraken_onnx(path) && return load_kraken_onnx(path)
+	task = kraken_onnx_task(path)
+	task == "segmentation" && error("$(path) is a segmentation model: load it with load_segmenter.")
+	task === nothing || return load_kraken_onnx(path)
 	# An ONNX file of PARSeq, whose characters are given apart
 	endswith(lowercase(path), ".onnx") &&
 		throw(ArgumentError("$(path) is an ONNX file: load a PARSeq model with load_parseq(path; characters), or NDLOCR-Lite's with load_model(:ndlocr_lite)."))

@@ -41,12 +41,14 @@ end
 The segmentation model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
 as blla.mlmodel, the file of BLLA, or a safetensors file (.safetensors), whose segmentation model, the only one of the
 file, is built from its VGSL specification. Its layers are read as `load_model` reads them, and its class mapping from
-Kraken's metadata. An ONNX file (.onnx) is read as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults. A
+Kraken's metadata. An ONNX file (.onnx) that Seshat wrote of a segmentation model in Kraken's format ([`save_onnx`](@ref)) is read
+as the model it was written from, and another as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults. A
 folder of PaddlePaddle's safetensors repository, or its `model.safetensors`, is read as PP-DocLayoutV4 with
 [`load_doclayout`](@ref), or as PP-OCRv6's detection model with [`load_paddledet`](@ref), with their defaults.
 """
 function load_segmenter(path::AbstractString)
-	endswith(lowercase(path), ".onnx") && return load_rtmdet(path)
+	# a model in Kraken's format Seshat wrote as ONNX, or else an RTMDet network
+	endswith(lowercase(path), ".onnx") && return kraken_onnx_task(path) == "segmentation" ? load_kraken_onnx(path) : load_rtmdet(path)
 	# a folder of PaddlePaddle's PP-DocLayoutV4, or its model.safetensors
 	isdir(path) && is_doclayout_folder(path) && return load_doclayout(path)
 	basename(path) == "model.safetensors" && is_doclayout_folder(dirname(abspath(path))) && return load_doclayout(dirname(abspath(path)))
@@ -67,15 +69,25 @@ function load_segmenter(path::AbstractString)
 		vgsl = user["vgsl"]
 		layers = nothing
 	end
+	layers === nothing && (layers = read_layers(network, path))
+	baseline_segmenter(layers, vgsl, metadata, String(prefix), biases, path)
+end
+
+"""
+The segmentation model in Kraken's format of the network `layers` of the VGSL specification `vgsl`, with Kraken's
+metadata `metadata`, from which its class mapping, toplines and bounding regions, the prefix of its tensors `prefix`
+and the input and recurrent biases of its LSTMs `biases`, read from `path`.
+"""
+function baseline_segmenter(layers::AbstractVector, vgsl::AbstractString, metadata::AbstractDict, prefix::String,
+		biases::Dict{String, NTuple{2, Vector{Float32}}}, path::AbstractString)
 	height, width, channels = input_shape(vgsl, path)
 	height > 1 && width == 0 || error("$(path) does not scale its pages to a fixed height, which Seshat requires.")
 	channels in (1, 3) || error("$(path) takes $(channels) channels; Seshat reads models of 1 or 3.")
-	layers === nothing && (layers = read_layers(network, path))
 	mapping = Dict{String, Dict{String, Int}}(String(kind) => Dict{String, Int}(String(name) => Int(index) for (name, index) in names)
 		for (kind, names) in json_value(metadata["class_mapping"]))
 	bounding = get(metadata, "bounding_regions", nothing)
 	BaselineSegmenter(layers, height, channels, mapping, get(metadata, "topline", false),
-		bounding === nothing ? String[] : String.(json_value(bounding)), vgsl, metadata, String(prefix), biases)
+		bounding === nothing ? String[] : String.(json_value(bounding)), vgsl, metadata, prefix, biases)
 end
 
 """
