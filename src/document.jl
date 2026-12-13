@@ -451,6 +451,11 @@ function show_rules(specification)
 		println("Input: each line scaled to ", specification.height, " pixels high, ", colours)
 		println("Output: ", specification.outputs, " labels at each step, ", length(specification.alphabet), " characters or marks and the blank, at output ",
 			specification.blank, "; a character Tesseract codes as several outputs, as a letter with a breathing and an accent, written by them in turn")
+	elseif specification.architecture == "PaddleOCR-VL"
+		println("Input: each line scaled, keeping its aspect, to multiples of 28 pixels each way, between 112,896 and 1,003,520 pixels in all, ",
+			colours, ", read as an image in the prompt OCR:")
+		println("Output: the line's text, one of ", length(specification.alphabet), " tokens at a time, each the most probable after those written",
+			" before it, until the end of the text")
 	elseif specification.architecture == "PARSeq"
 		println("Input: each line scaled to ", specification.height, " pixels high and ", join(specification.widths, ", ", " or "),
 			" pixels wide, by its length, ", colours)

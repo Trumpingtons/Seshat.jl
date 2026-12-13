@@ -261,12 +261,12 @@ end
 
 """
 The checks of the recognition model `model`, read from `file`, against its file and the characters `text` of the
-document: the weights of a VGSL network against the layers of its specification, those of PP-OCRv6, PARSeq, TrOCR
-and Tesseract against their tensors.
+document: the weights of a VGSL network against the layers of its specification, those of PP-OCRv6, PARSeq, TrOCR,
+PaddleOCR-VL and Tesseract against their tensors.
 """
 recognition_checks(model::LineRecogniser, file, text) =
 	check_model(model, model_specification(file).vgsl; text, source = file, architecture = file)
-recognition_checks(model::Union{PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, TesseractRecogniser}, file, text) =
+recognition_checks(model::Union{PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, PaddleOCRVLRecogniser, TesseractRecogniser}, file, text) =
 	check_model(model; text, source = file)
 
 """

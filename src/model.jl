@@ -180,6 +180,7 @@ another kind of layer is an error. A model of Tesseract (.traineddata) is loaded
 a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.yaml`, as NDLOCR-Lite's, as a
 [`PARSeqRecogniser`](@ref), PaddlePaddle's PP-OCRv6 recognition model, its folder or a file Seshat saved it to, as
 [`load_paddleocr`](@ref) loads it, a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
+a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
 and the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it.
 """
 function load_model(path::AbstractString)
@@ -191,6 +192,8 @@ function load_model(path::AbstractString)
 	is_trocr_folder(path) && return load_trocr(path)
 	# NDLkotenOCR's folder model-ver2, as its archive holds it
 	is_ndlkotenocr_folder(path) && return load_ndlkotenocr(path)
+	# A PaddleOCR-VL model, as PaddlePaddle publishes it
+	is_paddleocrvl_folder(path) && return load_paddleocr_vl(path)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
 	# A PyLaia model's folder, as PyLaia publishes them
 	is_pylaia_folder(path) && return load_pylaia(path)

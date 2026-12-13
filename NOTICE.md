@@ -142,6 +142,20 @@ and `src/doclayoutcrops.jl` of its crops of the regions (`CropByBoxes`, `rectify
 `pipelines/components/common/crop_image_regions.py`), Copyright PaddlePaddle Authors, under the Apache License 2.0,
 changed in being written in another language.
 
+`src/paddleocrvl.jl` is a port to Julia of PaddlePaddle's PaddleOCR-VL
+([huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8):
+`modeling_paddleocr_vl.py`, `image_processing_paddleocr_vl.py`, `chat_template.jinja`), Copyright PaddlePaddle Authors,
+and of its port to transformers 5.8.1 (`models/paddleocr_vl`), Copyright The PaddlePaddle Team and The HuggingFace
+Team; `src/paddleocrvl_tokens.jl` of the BPE model and decoders of Hugging Face's
+[tokenizers](https://github.com/huggingface/tokenizers) as they read PaddleOCR-VL's `tokenizer.json`, Copyright The
+HuggingFace Team; and `src/paddleocrvl_regions.jl` of PaddleX 3.8's PaddleOCR-VL pipeline (`merge_blocks`,
+`merge_images`, `crop_margin`, `truncate_repetitive_content`, `convert_otsl_to_html` and the prompts by kind of region
+of `pipelines/paddleocr_vl/pipeline.py` and `utils.py`; `calculate_projection_overlap_ratio` of
+`pipelines/layout_parsing/utils.py`; and its Markdown, `MarkdownConverter` and `markdown_format_funcs.py` of
+`common/result/converter`), Copyright PaddlePaddle Authors; all under the Apache License 2.0, changed in being written
+in another language. The model PaddleOCR-VL-1.8, which `load_model(:paddleocr_vl)` downloads, is PaddlePaddle's, under
+the same licence.
+
 ## Files ported from transformers
 
 `src/trocr.jl` is a port to Julia of Hugging Face's [transformers](https://github.com/huggingface/transformers) 5.8.1:

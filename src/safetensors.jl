@@ -15,8 +15,22 @@ struct Tensor
 end
 
 """
+The values of a tensor of the type `dtype` from its bytes `raw`, as `Float32`s: 32-bit floats, or bfloat16, each
+value's 16 bits the upper half of a 32-bit float, which holds it exactly.
+"""
+function tensor_values(raw::AbstractVector{UInt8}, dtype::AbstractString)
+	if dtype == "F32"
+		values = Vector{Float32}(undef, length(raw) ÷ 4)
+		copyto!(values, reinterpret(Float32, raw))
+		return values .= ltoh.(values)
+	end
+	dtype == "BF16" || error("Seshat reads tensors of F32 and BF16, not $(dtype).")
+	[reinterpret(Float32, UInt32(ltoh(h)) << 16) for h in reinterpret(UInt16, raw)]
+end
+
+"""
 The metadata (`__metadata__`, names to texts) and the tensors (names to `Tensor`s) of the safetensors file `bytes`,
-read from `source`. Tensors of 32-bit floats are read; another type is an error.
+read from `source`. Tensors of 32-bit floats and of bfloat16 are read (`tensor_values`); another type is an error.
 """
 function read_safetensors(bytes::Vector{UInt8}, source::AbstractString)
 	length(bytes) >= 8 || error("$(source) is too short to be a safetensors file.")
@@ -30,11 +44,10 @@ function read_safetensors(bytes::Vector{UInt8}, source::AbstractString)
 		name == "__metadata__" && continue
 		# the count of a batch normalisation's training batches, which inference does not use
 		entry["dtype"] == "I64" && endswith(name, "num_batches_tracked") && continue
-		entry["dtype"] == "F32" || error("The tensor $(name) of $(source) is of type $(entry["dtype"]); Seshat reads F32.")
+		dtype = entry["dtype"]
+		dtype in ("F32", "BF16") || error("The tensor $(name) of $(source) is of type $(dtype); Seshat reads F32 and BF16.")
 		from, to = entry["data_offsets"]
-		values = Vector{Float32}(undef, (to - from) ÷ 4)
-		copyto!(values, reinterpret(Float32, view(bytes, start + from + 1:start + to)))
-		tensors[String(name)] = Tensor(Int.(entry["shape"]), ltoh.(values))
+		tensors[String(name)] = Tensor(Int.(entry["shape"]), tensor_values(view(bytes, start + from + 1:start + to), dtype))
 	end
 	metadata, tensors
 end

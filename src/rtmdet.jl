@@ -686,7 +686,7 @@ model: with `vgsl` empty, as [`model_specification`](@ref) gives it for such a m
 `check_model(model; text, source)`, so that one call checks any model; `architecture` is not read. A VGSL
 specification given is an error, as such a network cannot be checked against one.
 """
-function check_model(model::Union{PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser}, vgsl::AbstractString; text::Union{AbstractString, Nothing} = nothing,
+function check_model(model::Union{PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, PaddleOCRVLRecogniser}, vgsl::AbstractString; text::Union{AbstractString, Nothing} = nothing,
 		source::Union{AbstractString, Nothing} = nothing, architecture::Union{AbstractString, Nothing} = nothing)
 	isempty(strip(vgsl)) || throw(ArgumentError("$(model_architecture(model)) has no VGSL specification to check its weights against."))
 	check_model(model; text, source)
