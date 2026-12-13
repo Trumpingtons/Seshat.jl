@@ -2247,8 +2247,11 @@ Table of Contents as \texttt{content}, each also in the other spellings of the f
 foot of a page that begins the next, which PP-DocLayoutV4 lacks, became a 26th kind, \texttt{catchword}
 (\texttt{new\_kinds = :add}). What the decoder reads of the 778 pages took 4.9 GB on disk. Trained for ten epochs on an
 Apple M4 with 16 GB, of 277 to 416 seconds each, the model's mean average precision on the validation pages rose from
-0.492 after the first epoch to 0.641 after the sixth, the best, whose model is kept; the held-out pages were not
-measured.
+0.492 after the first epoch to 0.641 after the sixth, the best, whose model is kept. On ten of the held-out pages,
+every ninth, from ten books, \fn{compare\_doclayout\_models} gives PP-DocLayoutV4 a mean average precision of 0.124
+(0.257 at an overlap of 0.50) and the fine-tuned model 0.444 (0.832), and the average precision of each kind rises for
+all but images: text from 0.298 to 0.761, footnotes from 0.032 to 0.677, page numbers from 0.011 to 0.345, running
+titles from 0 to 0.334 and catchwords, which PP-DocLayoutV4 lacks, from 0 to 0.196; images fall from 0.405 to 0.350.
 
 \begin{valuetable}{@{}r r r r >{\raggedleft\arraybackslash}X@{}}
 Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
