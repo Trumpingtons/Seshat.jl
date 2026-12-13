@@ -15,6 +15,8 @@ using Seshat
 import Downloads, Pkg, SHA
 
 const OUT = abspath(ARGS[1])
+# Where the archives are published
+const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1"
 const COPIES = abspath.(ARGS[2:end])
 # A release of GitHub takes files under 2 GiB
 const PART = 2_000_000_000
@@ -73,7 +75,7 @@ function make(name)
 	sum, size = sha256(tarball), filesize(tarball)
 	lazy = name ∉ EAGER
 	if size < PART
-		Pkg.Artifacts.bind_artifact!(Seshat.ARTIFACTS_TOML, name, made; download_info = [("$(Seshat.MODELS_RELEASE)/$(name).tar.gz", sum)],
+		Pkg.Artifacts.bind_artifact!(Seshat.ARTIFACTS_TOML, name, made; download_info = [("$(MODELS_RELEASE)/$(name).tar.gz", sum)],
 			lazy, force = true)
 	else
 		parts = Dict{String, Any}[]
@@ -89,7 +91,7 @@ function make(name)
 						left -= write(out, read(io, min(left, 1 << 24)))
 					end
 				end
-				push!(parts, Dict("url" => "$(Seshat.MODELS_RELEASE)/$(basename(file))", "sha256" => sha256(file)))
+				push!(parts, Dict("url" => "$(MODELS_RELEASE)/$(basename(file))", "sha256" => sha256(file)))
 			end
 		end
 		rm(tarball)
@@ -103,7 +105,8 @@ function make(name)
 end
 
 mkpath(OUT)
-names = [sort!(collect(keys(Seshat.MODEL_ARTIFACTS))); tesseract_artifacts()]
+# BiblIA_01 and BiblIAlong02 have no archive: Seshat downloads them from where they were published
+names = [sort!(filter(name -> name ∉ Seshat.FOLDER_MODELS, collect(keys(Seshat.MODEL_ARTIFACTS)))); tesseract_artifacts()]
 for name in names
 	make(name)
 end

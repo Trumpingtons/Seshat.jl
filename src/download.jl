@@ -49,6 +49,14 @@ const MODELS = Dict(
 		"BiblIA_01.mlmodel",
 		"bb48c481d8c46b41465920482e253dc990163405c584d24700cfb0d9b4ca9147",
 		"biblia-01", "Hebrew, Aramaic", "BiblIA", ["SBJLK...2021a"], "biblia"),
+	# OpenITI Printed Arabic (Zenodo 10.5281/zenodo.7050296, CC0 1.0), Benjamin Kiessling's base model of printed Arabic,
+	# trained on the Arabic lines of OpenITI's arabic_print_data, about 23,000 in many typefaces, with 600 drawn in Tahoma,
+	# fine-tuned from his model of printed Arabic-script text
+	:openiti_arabic => PublishedModel(
+		"https://zenodo.org/api/records/7050296/files/arabic_best.mlmodel/content",
+		"arabic_best.mlmodel",
+		"673064a58bde5bb0d5dbbe72c9e4c14cfba97065e8145ea982d64576fe7f89e1",
+		"openiti-printed-arabic", "Arabic", "OpenITI arabic_print_data", ["Kie2022a"], "openiti-arabic"),
 	# BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, which finds toplines and
 	# takes binarised pages, as the repository of Sofer Mahir publishes it (models/, CC BY-NC-SA 4.0 by its README),
 	# at its commit 0a16ec6
@@ -350,7 +358,8 @@ const MODELS = Dict(
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
 	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
-	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8", :biblia => "BiblIA_01")
+	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8", :biblia => "BiblIA_01",
+	:openiti_arabic => "OpenITI Printed Arabic")
 
 # Earlier names of the published models, which still load them
 # and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
@@ -377,6 +386,7 @@ const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "
 const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/licenses/by/4.0/", nothing),
 	"CC BY-SA 4.0" => ("https://creativecommons.org/licenses/by-sa/4.0/", nothing),
 	"CC BY-NC-SA 4.0" => ("https://creativecommons.org/licenses/by-nc-sa/4.0/", nothing),
+	"CC0 1.0" => ("https://creativecommons.org/publicdomain/zero/1.0/", nothing),
 	"Apache 2.0" => ("https://www.apache.org/licenses/LICENSE-2.0", "Apache-2.0.txt"),
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
 
@@ -399,6 +409,7 @@ const MODEL_ARTIFACTS = Dict(
 	"biblia" => ("BiblIA_01, Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts", "CC BY-SA 4.0"),
 	"biblialong02" => ("BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, " *
 		"from the repository of Sofer Mahir, for non-commercial use only", "CC BY-NC-SA 4.0"),
+	"openiti-arabic" => ("OpenITI Printed Arabic, Benjamin Kiessling's base model of printed Arabic", "CC0 1.0"),
 	"ndlocr-lite" => ("NDLOCR-Lite 2, by the National Diet Library: its three PARSeq networks and its characters", "CC BY 4.0"),
 	"ndlkotenocr-lite-layout" => ("NDLkotenOCR-Lite's RTMDet network, by the National Diet Library", "CC BY 4.0"),
 	"ndlkotenocr-lite" => ("NDLkotenOCR-Lite's PARSeq network and its characters, by the National Diet Library", "CC BY 4.0"),
@@ -679,7 +690,8 @@ end
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
 is asked for, or, for BiblIA_01 and BiblIAlong02, in Seshat's folder of models ([`models_folder`](@ref)), downloaded the
-first time with their licence printed: a file, `:catmus_medieval`, `:biblia`, `:biblialong02`, `:default_segmentation` (also by its earlier names `:blla` and
+first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
+`:biblialong02`, `:openiti_arabic`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
 `:ndlkotenocr_lite_recognition`, `:ndlkotenocr_lite_characters`), of PaddlePaddle's PP-OCRv6_medium_rec
@@ -778,8 +790,9 @@ end
 """
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser, PaddleOCRVLRecogniser}
 
-The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large` or `:biblia` (BiblIA_01, Daniel
-Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script), each a [`LineRecogniser`](@ref),
+The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large`, `:biblia` (BiblIA_01, Daniel
+Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script) or `:openiti_arabic` (OpenITI Printed
+Arabic, Benjamin Kiessling's base model of printed Arabic), each a [`LineRecogniser`](@ref),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a

@@ -165,10 +165,11 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
 \texttt{Artifacts.toml}.
 \begin{itemize}
 \item \textbf{Installed with Seshat}: BLLA, under the Apache 2.0 licence, as Kraken 7.2 ships it; CATMuS Medieval and
-  CATMuS-Print [Large], under the Creative Commons Attribution 4.0 licence; PP-OCRv6 [Medium], PP-OCRv6\_medium\_det,
+  CATMuS-Print [Large], under the Creative Commons Attribution 4.0 licence; OpenITI Printed Arabic, under CC0 1.0;
+  PP-OCRv6 [Medium], PP-OCRv6\_medium\_det,
   PP-OCRv6\_medium\_rec and PP-DocLayoutV4, under the Apache 2.0 licence; NDLOCR-Lite and NDLkotenOCR-Lite, with its
   layout network, under the Creative Commons Attribution 4.0 licence; and Tesseract's models of Latin and English, from
-  tessdata\_best, under the Apache 2.0 licence. Together about 710 MB.
+  tessdata\_best, under the Apache 2.0 licence. Together about 725 MB.
 \item \textbf{Installed the first time they are used}: TRIDIS v2 (2.3 GB), TrOCR Medieval Base (1.3 GB) and Teklia's
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
@@ -930,6 +931,18 @@ BiblIAlong02 finds nearly every transcribed line and few others. The other two a
 the ends of the lines of the facing page, titles and notes added later, the library's stamps and printed labels. The
 outlines of the dataset were probably drawn with BiblIAlong02 and then corrected, and it may have been trained on these
 pages, so the comparison favours it.
+
+\nmsub{Printed Arabic: OpenITI Printed Arabic}
+\fn{load\_model(:openiti\_arabic)} reads OpenITI Printed Arabic (\nmcite{kiessling2022}{Kiessling, 2022}, CC0 1.0),
+Benjamin Kiessling's base model of printed Arabic, a reading model Kraken runs, installed with Seshat. It
+was trained on the Arabic lines of the Open Islamicate Texts Initiative's printed data (\texttt{OpenITI/\allowbreak
+arabic\_print\_data} on GitHub), about 23,000 lines in a variety of typefaces, with 600 lines drawn in Tahoma, by
+fine-tuning his model of printed Arabic-script text; its file records an accuracy of 96.43\% on the lines held out in
+training. Made from many typefaces, it is meant above all as a model to fine-tune for a given typeface (see
+Fine-tuning). Its transcriptions are in NFD. A line of Arabic is read from right to left, as a line of Hebrew is (see
+above): \texttt{base\_direction = :R}. On a line of Arabic drawn by macOS's CoreText in Geeza Pro, Seshat cuts,
+prepares and reads it as Kraken 7.2 does, the likeliest character at each step of the line the same, with the same
+probability to four decimals, and the same text.
 
 \nmsub{Top to Bottom: Columns from the Right}
 With \texttt{text\_direction = "vertical-rl"}, the lines are columns: where the maps do not settle it, a column starts
@@ -3033,6 +3046,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
+\nmref{kiessling2022}{Kiessling, B. (2022). Printed Arabic base model trained on the OpenITI corpus. Recognition model, CC0 1.0. Zenodo. \nmdoi{10.5281/zenodo.7050296}}
 \nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
 \nmref{kneser1995}{Kneser, R. and Ney, H. (1995). Improved backing-off for M-gram language modeling. \emph{1995 International Conference on Acoustics, Speech, and Signal Processing}, 1, 181--184. \nmdoi{10.1109/ICASSP.1995.479394}}

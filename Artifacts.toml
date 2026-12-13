@@ -48,6 +48,13 @@ git-tree-sha1 = "fbb1c3fb85b6b7663787777beea4ede354ee7f90"
     sha256 = "ceeed23a93394a65291a6db99a81d95b5e6b779818a2bb1f8ef32390dd2bc81b"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlocr-lite.tar.gz"
 
+[openiti-arabic]
+git-tree-sha1 = "e5d4cc178af370726279788102754372a534428c"
+
+    [[openiti-arabic.download]]
+    sha256 = "fb105f659afba0baa624e416c8709749763fd1808e4890b842c588b5fdf95b34"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/openiti-arabic.tar.gz"
+
 ["paddleocr-vl-1.8"]
 git-tree-sha1 = "1b26ab9032de9d07147e299c06739b94c57b0944"
 lazy = true
