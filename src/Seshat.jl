@@ -44,7 +44,7 @@ export Character, load_model, probabilities, decode, transcription, cut_line, pr
 export TextLine, Page, Prediction, read_page, page_files, read_image, recognise, write_predictions, model_path, example_document
 export model_artifact, download_models, install_model
 export word_colours, ink_colour, cut_columns, ink_colours
-export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml
+export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml, nlbin
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
 export ctc_loss, ctc_gradient, fine_tune, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
@@ -93,6 +93,7 @@ include("download.jl")
 include("examples.jl")
 include("pillow.jl")
 include("filters.jl")
+include("nlbin.jl")
 include("segmenter.jl")
 include("lines.jl")
 include("xml.jl")

@@ -4,11 +4,11 @@
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
 # that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian,
-# CASIA-HWDB2, PaddleOCR-VL-1.8 and the models of tessdata_best but Latin and English
+# CASIA-HWDB2, PaddleOCR-VL-1.8, BiblIA_01, BiblIAlong02 and the models of tessdata_best but Latin and English
 # the first time they are used, or by download_models. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR
-# Medieval Base, have no archive: their files are downloaded from where they were published, at the commit MODELS
-# names, checked against their checksums, and packed on the computer into the folder of their artifact, of the tree
-# hash its entry in Artifacts.toml gives.
+# Medieval Base, and BiblIA_01 and BiblIAlong02, have no archive: their files are downloaded from where they were published, at the
+# commit or the record MODELS names, checked against their checksums, and packed on the computer into the folder of
+# their artifact, of the tree hash its entry in Artifacts.toml gives.
 
 """
 A published model: where it was published, its file name and its SHA-256 checksum; and where it comes from, which
@@ -39,6 +39,22 @@ const MODELS = Dict(
 		"227d10f15a936c2492105b7796a6152647c742f248af117856f417008eadbc9c",
 		"catmus-medieval-1.6.2", "Latin, Old French, Middle French, Italian, Castilian, Catalan, Navarrese",
 		"CATMuS Medieval", ["CPVCC...2024a"], "catmus-medieval-1.6.2"),
+	# BiblIA_01 (Zenodo 10.5281/zenodo.5468286, CC BY-SA 4.0), Daniel Stökl Ben Ezra's general model of medieval Hebrew
+	# manuscripts in square script, in Ashkenazi and Sephardi hands and hands written in Italy, trained on the BiblIA
+	# dataset (Zenodo 10.5281/zenodo.5167263), whose texts are in Hebrew and Aramaic; no archive, downloaded from its record
+	:biblia => PublishedModel(
+		"https://zenodo.org/api/records/5468286/files/BiblIA_01.mlmodel/content",
+		"BiblIA_01.mlmodel",
+		"bb48c481d8c46b41465920482e253dc990163405c584d24700cfb0d9b4ca9147",
+		"biblia-01", "Hebrew, Aramaic", "BiblIA", ["SBJLK...2021a"], "biblia"),
+	# BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, which finds toplines and
+	# takes binarised pages, as the repository of Sofer Mahir publishes it (models/, CC BY-NC-SA 4.0 by its README),
+	# at its commit 0a16ec6
+	:biblialong02 => PublishedModel(
+		"https://raw.githubusercontent.com/dstoekl/sofer_mahir/0a16ec61ef40fda900ee6f4e7eba9213808ee393/models/BiblIAlong02_se3_2_tl.mlmodel",
+		"BiblIAlong02_se3_2_tl.mlmodel",
+		"b8d5cd0da405ab86a202352015da7a306abde6f007deadb9a94f21cd10d86a99",
+		"biblialong02", "", "", String[], "biblialong02"),
 	# The default segmentation model, as Kraken 7.2 ships it, the file blla.mlmodel (Apache 2.0)
 	:default_segmentation => PublishedModel(
 		"https://raw.githubusercontent.com/mittagessen/kraken/7.2/kraken/blla.mlmodel",
@@ -332,7 +348,7 @@ const MODELS = Dict(
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
 	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
-	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8")
+	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8", :biblia => "BiblIA_01")
 
 # Earlier names of the published models, which still load them
 # and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
@@ -355,8 +371,10 @@ const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "
 	:paddleocr_vl => "paddleocr-vl-1.8")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
-# for their text to go with the files (Apache 2.0, MIT); CC BY 4.0 asks for a link to it
+# for their text to go with the files (Apache 2.0, MIT); CC BY 4.0, CC BY-SA 4.0 and CC BY-NC-SA 4.0 ask for a link to it
 const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/licenses/by/4.0/", nothing),
+	"CC BY-SA 4.0" => ("https://creativecommons.org/licenses/by-sa/4.0/", nothing),
+	"CC BY-NC-SA 4.0" => ("https://creativecommons.org/licenses/by-nc-sa/4.0/", nothing),
 	"Apache 2.0" => ("https://www.apache.org/licenses/LICENSE-2.0", "Apache-2.0.txt"),
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
 
@@ -376,6 +394,9 @@ const MODEL_ARTIFACTS = Dict(
 	"kiessling-2020" => ("Kraken's default segmentation model, blla.mlmodel, as Kraken 7.2 ships it", "Apache 2.0"),
 	"pp-ocrv6-medium" => ("PP-OCRv6 [Medium]", "Apache 2.0"),
 	"catmus-print-large" => ("CATMuS-Print [Large]", "CC BY 4.0"),
+	"biblia" => ("BiblIA_01, Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts", "CC BY-SA 4.0"),
+	"biblialong02" => ("BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, " *
+		"from the repository of Sofer Mahir, for non-commercial use only", "CC BY-NC-SA 4.0"),
 	"ndlocr-lite" => ("NDLOCR-Lite 2, by the National Diet Library: its three PARSeq networks and its characters", "CC BY 4.0"),
 	"ndlkotenocr-lite-layout" => ("NDLkotenOCR-Lite's RTMDet network, by the National Diet Library", "CC BY 4.0"),
 	"ndlkotenocr-lite" => ("NDLkotenOCR-Lite's PARSeq network and its characters, by the National Diet Library", "CC BY 4.0"),
@@ -567,8 +588,8 @@ end
 The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`, `"tesseract-lat"`), installed when
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
-checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which
-have no archive, their files downloaded from where they were published (`download_published`).
+checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, BiblIA_01 and
+BiblIAlong02, which have no archive, their files downloaded from where they were published (`download_published`).
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
@@ -583,7 +604,7 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
-is asked for: a file, `:catmus_medieval`, `:default_segmentation` (also by its earlier names `:blla` and
+is asked for: a file, `:catmus_medieval`, `:biblia`, `:biblialong02`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
 `:ndlkotenocr_lite_recognition`, `:ndlkotenocr_lite_characters`), of PaddlePaddle's PP-OCRv6_medium_rec
@@ -626,7 +647,8 @@ end
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
-(65 MB) and NewsEye Austrian (70 MB), which are otherwise downloaded the first time they are used, and any of those
+(65 MB), NewsEye Austrian (70 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first time they are
+used, and any of those
 installed with Seshat that is missing; and the models of tessdata_best named in `tesseract` (`["grc", "script/Greek"]`),
 those of Latin and English coming with Seshat. The folders of their artifacts.
 """
@@ -642,8 +664,9 @@ end
 Install the model `name` (as [`load_model`](@ref) names it, `:catmus_medieval`, or the name of its artifact,
 `"tesseract-grc"`) from `source`, copied otherwise than by Seshat, as for a computer without the internet: its archive
 from the release models-1 of Seshat's GitHub repository, `<artifact>.tar.gz`, checked against its SHA-256 checksum;
-for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which have no archive, a folder of their files as they were
-published (`config.json`, `model.safetensors`, `tokenizer.json`), each checked against its SHA-256 checksum. The
+for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, BiblIA_01 and BiblIAlong02, which have no archive, a folder of
+their files as they were published (`config.json`, `model.safetensors`, `tokenizer.json`; `BiblIA_01.mlmodel`;
+`BiblIAlong02_se3_2_tl.mlmodel`), each checked against its SHA-256 checksum. The
 folder made is checked against its tree hash. The folder of the model's artifact.
 """
 function install_model(name::Union{Symbol, AbstractString}, source::AbstractString)
@@ -662,7 +685,8 @@ end
 """
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser, PaddleOCRVLRecogniser}
 
-The published recognition model `name`, `:catmus_medieval` or `:catmus_print_large` (a [`LineRecogniser`](@ref)),
+The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large` or `:biblia` (BiblIA_01, Daniel
+Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script), each a [`LineRecogniser`](@ref),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
@@ -675,7 +699,7 @@ medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecognis
 modern Chinese handwriting, which reads lines scaled to 128 rows, the height it was trained at) or `:paddleocr_vl`
 (PaddlePaddle's vision-language model PaddleOCR-VL-1.8, a [`PaddleOCRVLRecogniser`](@ref) that reads a line or a region
 whole, [`load_paddleocr_vl`](@ref)), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
-Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2 and PaddleOCR-VL-1.8, downloaded the first time. The language model of
+Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8 and BiblIA_01, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
 `CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the
@@ -693,9 +717,11 @@ end
 """
 	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
 
-The published segmentation model `name` (`:default_segmentation`, the default segmentation model, or
-`:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
+The published segmentation model `name` (`:default_segmentation`, the default segmentation model; `:biblialong02`,
+BiblIAlong02, Daniel Stökl Ben Ezra's model of medieval Hebrew manuscripts from the repository of Sofer Mahir, under
+CC BY-NC-SA 4.0, for non-commercial use only, which finds toplines and takes binarised pages, binarised by `segment`
+with [`nlbin`](@ref), downloaded the first time; or `:ndlkotenocr_lite_layout`, NDLkotenOCR-Lite's RTMDet, an [`RTMDetSegmenter`](@ref); or `:pp_ocrv6_medium_det`,
 PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref); or `:pp_doclayoutv4`, PaddlePaddle's
-PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat.
+PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat but BiblIAlong02.
 """
 load_segmenter(name::Symbol) = load_segmenter(model_path(name))

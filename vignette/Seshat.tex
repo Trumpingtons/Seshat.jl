@@ -173,10 +173,14 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
-  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), under the Apache 2.0 licence; and the
+  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), under the Apache 2.0 licence;
+  BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence; BiblIAlong02 (5 MB), under the
+  Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence, for non-commercial use only; and the
   other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
   TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
-  SHA-256 checksum, and packed into their folder on the computer.
+  SHA-256 checksum, and packed into their folder on the computer. BiblIA\_01 has none either: its one file is
+  downloaded from its record on Zenodo in the same way, and BiblIAlong02's from the repository of Sofer Mahir on
+  GitHub, at the commit Seshat names.
 \end{itemize}
 An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
 \fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
@@ -367,6 +371,61 @@ Sobel, in \fn{image\_features} & scikit-image \fn{filters.sobel} & The edges of 
 \fn{erode\_cross} & SciPy \fn{binary\_erosion} & The outside of a region, shrunk by the cross of four neighbours \\
 \fn{rotate\_patch} & SciPy \fn{affine\_transform} & A patch turned level, for the cut along the line \\
 \end{valuetable}
+
+\nmsub{Pages in black and white: Kraken's binarisation}
+Some line-finding models were trained on pages in black and white, each pixel ink or paper, and take such pages
+only: their files say so (their colour mode, \texttt{one\_channel\_mode}, is \texttt{"1"}), as do those of the models
+of Sofer Mahir, BiblIAlong02 among them. Kraken does not binarise a page when it finds its lines: its users binarise
+it first, with \texttt{kraken binarize} or Kraken's \texttt{nlbin}, as eScriptorium does. \fn{segment} binarises the
+page itself for such a model, with \fn{nlbin}, Kraken's \texttt{nlbin} rewritten in Julia, before it scales the page
+for the network; the outlines are then cut on the page in black and white, as Kraken cuts them. \fn{nlbin(page)} can
+also be called alone, and gives the page as one band of 0 (ink) and 255 (paper). \texttt{nlbin} (from OCRopus)
+estimates the paper and the ink of the page rather than taking one shade of grey as the line between them, so that a
+stain or a page darker at one end is not taken for ink:
+\begin{itemize}
+\item \textbf{The page in grey}, from 0 to 1, stretched so that its darkest pixel is 0 and its lightest 1. A page of two
+  colours already is returned as it is.
+\item \textbf{The paper.} The page is halved in size (\texttt{zoom = 0.5}); a pixel is replaced by the value below which
+  80\% of its neighbours lie (\texttt{perc = 80}), over 20 by 2 pixels and then 2 by 20 (\texttt{range = 20}), which
+  removes the strokes and keeps the paper; the result is scaled back to the size of the page.
+\item \textbf{The page flattened}: the page less its paper, plus one, cut to between 0 and 1, so that the paper is
+  white everywhere.
+\item \textbf{Where the writing is.} Within the flattened page, less a border of 10\% on each side
+  (\texttt{border = 0.1}), the places where it varies most: the square root of a Gaussian blur (of 20 pixels) of its
+  squared distance from its own blur, kept where it is above 0.3 of its largest value and widened by 50 pixels
+  across and down.
+\item \textbf{Black and white.} The flattened page stretched so that the 5th percentile of its values in those places
+  is 0 and the 90th is 1 (\texttt{low = 5}, \texttt{high = 90}), and each pixel above one half (\texttt{threshold =
+  0.5}) made paper, the rest ink.
+\end{itemize}
+The keywords of \fn{nlbin} are Kraken's, with its values. Each step calculates as SciPy and NumPy do, each written in
+Julia:
+\begin{valuetable}{@{}P{38mm} P{42mm} L@{}}
+Seshat & Ported from & In \fn{nlbin} \\ \midrule
+\fn{spline\_zoom} & SciPy \fn{zoom}, cubic spline & The page halved \\
+\fn{nlbin\_percentile\_filter} & SciPy \fn{percentile\_filter} & The paper, over 20 by 2 and 2 by 20 pixels \\
+\fn{spline\_scale} & SciPy \fn{affine\_transform}, cubic spline & The paper scaled back to the page \\
+\fn{nlbin\_gaussian\_filter} & SciPy \fn{gaussian\_filter} & Where the page varies most \\
+\fn{line\_dilation} & SciPy \fn{binary\_dilation} & Those places widened \\
+\fn{numpy\_percentile} & NumPy \fn{percentile} & The 5th and 90th percentiles \\
+\end{valuetable}
+Each keeps its library's treatment of the edges of the page: the splines are mirrored at the edges and give 0 beyond
+them, the filters reflect the page there. On a page drawn for Seshat's tests, eight lines of Hebrew on a shaded
+background with a stain, every step gives the values SciPy gives, within $10^{-15}$, and the page in black and white is
+Kraken's, all 1,300,000 pixels.
+
+\nmsub{Toplines}
+A line-finding model draws a line along the baseline, the line its letters stand on, or, if it was trained so, along
+the \emph{topline}, the line its letters hang from, as Hebrew letters hang from the line ruled for them; its file says
+which (\texttt{topline} is true). The network finds a topline as it finds a baseline, and \fn{segment} draws it in the
+same way, from the start of the line to its end. Only the outline changes, as in Kraken's
+\texttt{calculate\_polygonal\_environment}: the letters lie below a topline, not above. For a baseline, the cut above the
+line starts 8 pixels above the baseline, so that the letters stay in, and the cut below starts from the baseline itself;
+for a topline, the cut below starts 8 pixels below the topline, and the cut above from the topline itself. Where the
+room below is shallower, the cut starts less far from the line. The two cuts are simplified and moved 4 pixels outwards,
+as for a baseline. The lines go into ALTO and PAGE files as Kraken writes them, the topline in place of the baseline.
+\fn{load\_segmenter(:biblialong02)} reads such a model (see Medieval Hebrew: BiblIAlong02). On the drawn page above, it
+finds the same 10 toplines and 2 blocks of text as Kraken 7.2, with the same points and outlines, to the pixel.
 
 \nmsection{Reading the lines}
 \begin{itemize}
@@ -784,7 +843,7 @@ transcription in display order before training on it, both with \texttt{reorder 
 first strong character). As in Kraken, validation compares the text the network reads with the
 transcriptions in display order. A line written only from left to right is the same in both orders, except that the
 algorithm leaves out invisible formatting characters (class BN), such as a soft hyphen or a zero-width joiner, as
-Kraken's does. The rewritten version was not checked against Kraken's on right-to-left lines. \fn{segment} takes
+Kraken's does. The rewritten version was checked against Kraken's on a line of Hebrew drawn for Seshat's tests and read by BiblIA\_01: the same text in display order and in the order of reading. \fn{segment} takes
 Kraken's \texttt{text\_direction = "horizontal-rl"}, which orders the lines and blocks of a page written from right to
 left starting from the right.
 
@@ -805,6 +864,61 @@ page, which on a line of Hebrew is where the line ends. A Hebrew line that ends 
 Latin alphabet is then taken as written from left to right, and its text comes out in the wrong order.
 \texttt{base\_direction = :R} gives every line of a Hebrew, Syriac or Arabic manuscript the direction right to left,
 whatever its characters, as Kraken's documentation advises: the direction of the training data.
+
+\nmsub{Medieval Hebrew: BiblIA\_01}
+\fn{load\_model(:biblia)} reads BiblIA\_01 (\href{https://doi.org/10.5281/zenodo.5468286}{\color{pblue}Zenodo
+10.5281/zenodo.5468286}, CC BY-SA 4.0), Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square
+script, a reading model Kraken runs, installed the first time it is used. It was trained on the BiblIA dataset
+(\nmcite{stoklbenezra2021}{Stökl Ben Ezra et al., 2021}): 202 pages of 94 manuscripts of the Bibliothèque nationale de
+France and the Vatican Library, most of them of the Hebrew Bible, in Hebrew and Aramaic, in Ashkenazi and Sephardi
+hands and hands written in Italy. Its transcriptions keep the consonants and the abbreviations as written, without the
+vowel points, and the ligature of alef and lamed; its lines are marked by their topline, as Hebrew letters hang from a
+ruled line. The dataset's catalogue marks 19 of its pages for testing. Each line of these pages, cut along its outline
+in the dataset's ALTO files, was read by \fn{recognise} and scored by \fn{error\_rates} against its transcription, the
+errors of each hand counted together; beside BiblIA\_01, the model of the same authors for Sephardi hands
+(\href{https://doi.org/10.5281/zenodo.5468665}{\color{pblue}Zenodo 10.5281/zenodo.5468665}, CC BY-SA 4.0). Character
+error rates, with word error rates in brackets:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{17mm} >{\raggedleft\arraybackslash}p{27mm} >{\raggedleft\arraybackslash}p{27mm}@{}}
+Hand & Lines & Characters & BiblIA\_01 & Sephardi\_01 \\ \midrule
+Ashkenazi & 408 & 7,789 & 3.24\% (10.02\%) & 6.59\% (20.34\%) \\
+Written in Italy & 268 & 9,381 & 3.93\% (13.10\%) & 12.37\% (36.29\%) \\
+Sephardi & 500 & 11,425 & 1.51\% (6.76\%) & 1.64\% (7.30\%) \\ \midrule
+All & 1,176 & 28,595 & 2.78\% (9.70\%) & 6.50\% (20.26\%) \\
+\end{valuetable}
+The general model reads the three hands well, and Sephardi hands as well as the model made for them, which falls off on
+the other two. The article gives BiblIA\_01 an accuracy of 97.24\% on its test pages, a character error rate of
+2.76\%, and of 96.45\%, 96.39\% and 98.48\% on the pages of Ashkenazi hands, of hands written in Italy and of Sephardi hands; whether its test pages are the
+19 of the catalogue it does not say. Its word error rate, 8.5\% on all, counts 5,852 words where \fn{error\_rates}
+counts 6,311.
+
+\nmsub{Medieval Hebrew: BiblIAlong02}
+\fn{load\_segmenter(:biblialong02)} reads BiblIAlong02, Daniel Stökl Ben Ezra's line-finding model of medieval Hebrew
+manuscripts, from the repository of Sofer Mahir on GitHub (\texttt{dstoekl/\allowbreak sofer\_mahir}, under CC
+BY-NC-SA 4.0, for non-commercial use only), installed the first time it is used. It takes pages in black and white,
+which \fn{segment} binarises with \fn{nlbin}, and finds toplines, of one kind, and blocks of text of the kind
+\texttt{Main}:
+{\small\begin{verbatim}
+segmenter = load_segmenter(:biblialong02)
+lines = segment(segmenter, read_image("page.jpg"); text_direction = "horizontal-rl", torch_threads = 8)
+\end{verbatim}
+}
+\noindent On the 19 test pages of BiblIA, its lines, those of SoferMahirCleanFL06Eb, the other model of Sofer Mahir's
+repository, which also finds lines of corrections and blocks of the kinds \texttt{Paratext} and \texttt{Margin}, and
+those of BLLA were read by BiblIA\_01 and set against the 1,176 transcribed lines of the dataset. A line found is paired
+with a transcribed line when their outlines overlap by at least half of what they cover together (the largest overlaps
+first, each line in one pair at most). The error rate of the characters is given on the lines paired, and with the
+characters of each transcribed line left unpaired counted as errors. The lines of the two models of Sofer Mahir were found by
+Kraken 7.2, those of BLLA by Seshat.
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{9mm} >{\raggedleft\arraybackslash}p{14mm} >{\raggedleft\arraybackslash}p{17mm}@{}}
+Model & Found & Paired & Missed & Extra & CER paired & CER with missed \\ \midrule
+BiblIAlong02 & 1,202 & 1,165 & 11 & 37 & 2.97\% & 3.76\% \\
+SoferMahirCleanFL06Eb & 1,646 & 1,127 & 49 & 519 & 3.79\% & 7.77\% \\
+BLLA & 1,869 & 1,071 & 105 & 798 & 5.57\% & 14.37\% \\
+\end{valuetable}
+BiblIAlong02 finds nearly every transcribed line and few others. The other two also find what is not transcribed:
+the ends of the lines of the facing page, titles and notes added later, the library's stamps and printed labels. The
+outlines of the dataset were probably drawn with BiblIAlong02 and then corrected, and it may have been trained on these
+pages, so the comparison favours it.
 
 \nmsub{Top to Bottom: Columns from the Right}
 With \texttt{text\_direction = "vertical-rl"}, the lines are columns: where the maps do not settle it, a column starts
@@ -1045,6 +1159,46 @@ $\alpha$ (\texttt{weight}) and $\beta$ (\texttt{bonus}) are in no file of a mode
 argument of its decoding, and torchaudio's score of a word, the bonus, stays at its default, 0, as PyLaia does not set
 it. They are chosen on lines whose text is known, as the weight of 0.5 and bonus of 1 of NewsEye Austrian above, and a
 language model estimated from texts of another kind than the lines may need a lower weight.
+
+\nmsub{When a language model makes the reading worse}
+A language model of characters does not always lower the error rate. johnlockejrr's PyLaia model of CATMuS Medieval
+(\href{https://huggingface.co/johnlockejrr/pylaia_catmus_medieval}{\color{pblue}johnlockejrr/pylaia\_catmus\_medieval},
+MIT), trained on the lines of CATMuS Medieval (\nmcite{clerice2024}{Clérice et al., 2024}), writes in CATMuS's
+graphematic conventions, as Kraken's CATMuS Medieval does, and is published with a language model of six-grams of
+characters estimated from the text of CATMuS's training lines. Both were read by \fn{recognise} on the 7,059 lines of
+the test pages of the ICDAR 2026 competition (\nmcite{clerice2026}{Clérice and Kiessling, 2026}), and scored as
+\emph{The character error rate of CATMuS Medieval on the test pages} scores CATMuS Medieval: each line against its
+transcription checked by the MUFI checker, in NFD, the lines of each language counted together. The PyLaia model was
+read greedily, and with its language model at a weight of 1 and a bonus of 0, as no settings are published with it.
+Character error rates, with word error rates in brackets:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{25mm} >{\raggedleft\arraybackslash}p{25mm} >{\raggedleft\arraybackslash}p{30mm}@{}}
+Language & Lines & CATMuS Medieval (Kraken) & CATMuS PyLaia & CATMuS PyLaia and its six-grams \\ \midrule
+French & 2,231 & 3.98\% (17.63\%) & 4.84\% (19.37\%) & 5.35\% (18.85\%) \\
+Latin & 1,674 & 12.92\% (43.40\%) & 15.30\% (48.68\%) & 17.07\% (47.85\%) \\
+Spanish & 957 & 10.97\% (35.70\%) & 15.23\% (41.77\%) & 18.90\% (43.97\%) \\
+Occitan & 904 & 7.92\% (36.84\%) & 12.18\% (43.92\%) & 15.19\% (44.62\%) \\
+Czech & 1,293 & 25.92\% (78.98\%) & 25.57\% (78.40\%) & 32.92\% (88.16\%) \\ \midrule
+Task 1, the mean of French, Latin and Spanish & & 9.29\% & 11.79\% & 13.77\% \\
+\end{valuetable}
+Read greedily, the PyLaia model is behind CATMuS Medieval in every language but Czech, in which neither was trained,
+where the two are level. Its language model raises the character error rate in every language, while it lowers the
+word error rate a little in French and Latin. The texts read show why: of the 259,591 characters of the
+transcriptions, the greedy reading writes 252,766 and the reading with the language model 237,810, some 15,000 fewer;
+of their 8,027 combining marks, the signs of abbreviation, 5,344 and 4,153. The language model makes the beam search
+leave characters out, for three reasons that add up:
+\begin{itemize}
+\item \textbf{Each character costs, and nothing pays it back.} Each character read adds the logarithm of its probability
+  in the language model, always negative, times the weight; without a bonus to offset it, a shorter text has the better
+  score, and the characters the network was unsure of are dropped. A combining mark, a token of its own and a rarer
+  one, pays most.
+\item \textbf{The weight and the bonus are not chosen for this model.} A weight of 1 and a bonus of 0 are defaults, not
+  values chosen on lines whose text is known, as NewsEye Austrian's are.
+\item \textbf{The language model draws an uncertain reading towards the frequent forms of its training text}, mostly
+  French and Latin: on a page of the Spanish task written in Catalan, \emph{đ} and \emph{dł} are read as \emph{de}, and
+  \emph{Gerona} as \emph{ueron}. The languages least like that text, Spanish, Occitan and Czech, lose the most.
+\end{itemize}
+A weight and a bonus chosen on CATMuS's validation lines, never on the test lines, are what would show whether the
+language model can help this model at all.
 
 \nmsub{Making a language model of characters}
 \fn{estimate\_language\_model}\texttt{(texts; order = 6)} makes a new model from lines of text, with interpolated
@@ -2058,6 +2212,26 @@ narrower than its decoder, whose attention to the image reads the encoder's outp
 layer of its own, its input embeddings serving as one, as Transformers ties them; and its beam search is that of its
 configuration, four texts kept and lines of 64 tokens at most. It writes the abbreviations as CATMuS transcribes them, with their marks.
 
+\textbf{The two TrOCR models on Leipzig, Ms 758.} Read by \fn{recognise} on the 223 lines of folios 228r to 230v
+of Leipzig, Universitätsbibliothek, Ms 758, as CREMMA Medieval LAT's ALTO files give them, and measured by
+\fn{error\_rates} against CREMMA's transcription, which keeps the abbreviations, TrOCR Medieval Base reads with half
+the errors of TRIDIS v2. The comparison favours it twice over: it writes the abbreviations as the transcription does,
+while TRIDIS v2 writes them out, each word written out an error; and CATMuS Medieval, on which it was fine-tuned,
+holds 15 pages of this manuscript among its training pages. On the words the transcription writes without an
+abbreviation, compared in lower case, \emph{u} as \emph{v} and \emph{i} as \emph{j}, TRIDIS v2 reads better:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{4}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
+\toprule
+\textbf{Model} & \textbf{CER} & \textbf{WER} & \textbf{Words without abbreviation wrong} & \textbf{Their letters wrong} \\
+\midrule
+TrOCR Medieval Base & 7.5\% & 35.7\% & 19.6\% & 10.2\% \\
+TRIDIS v2 & 15.7\% & 51.9\% & 12.4\% & 6.0\% \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The character error rate counts the 11,774 characters of the transcription, the word error rate its 1,898 words; the
+last two columns its 1,309 words without abbreviation and their 6,762 letters.
+
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
 version, downloaded the first time it is used (397 MB). Its decoder is a RoBERTa, 256 wide, that writes a
@@ -2256,7 +2430,9 @@ Lanczos scaling, the reading of ALTO and PAGE files, the lines of a small drawn 
 CTC loss of Kraken's training on those lines, its gradient and two steps of training, the gradient of a small network
 with group normalisation that Kraken built, the line-finding network on that page, and the lines, blocks and ALTO file
 that Kraken makes from drawn maps standing in for the network's, and the two drawn lines read by PP-OCRv6 [Medium],
-with the places of their characters and their confidences, and the loss of guided training on a small decoder of Kraken's \texttt{NRTRHead} and its gradient. They also save a model, unchanged and changed, and read
+with the places of their characters and their confidences, and the loss of guided training on a small decoder of Kraken's \texttt{NRTRHead} and its gradient, and a drawn page of
+Hebrew binarised by \fn{nlbin}. With \texttt{SESHAT\_TEST\_BIBLIA=true}, BiblIA\_01 reads a drawn line of Hebrew and
+BiblIAlong02 finds the toplines and outlines of that page as Kraken does. They also save a model, unchanged and changed, and read
 it back. With \texttt{SESHAT\_TEST\_BACKENDS=true}, the gradients by Enzyme and Mooncake are tested against
 PyTorch's too.
 
@@ -2383,7 +2559,7 @@ from.
   pages, the lines and baselines are those BLLA finds when Kraken runs it, but 2 of the 6,924 outlines, and the blocks of 10 of the 91 pages, differ
   slightly.
 \item \textbf{Other models.} Reading was compared with CATMuS Medieval, PP-OCRv6 [Medium] and CATMuS-Print [Large], and finding the
-  lines with BLLA. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
+  lines with BLLA, and with BiblIAlong02 on one drawn page, with \fn{nlbin} before it. PP-OCRv6 was compared on the seven pages of the example only, and its small and tiny sizes not at all.
   PyLaia's training was compared with Himanis on one line, its saving on 20 lines and as ONNX on 4, with no other
   PyLaia model; a model that reads each line at its own height only on small networks of fixed weights, as no such
   model was at hand. ONNX files were run with ONNX Runtime alone, on its processor (CPU), and not with other runtimes.
@@ -2858,6 +3034,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
+\nmref{stoklbenezra2021}{Stökl Ben Ezra, D., Brown-DeVost, B., Jablonski, P., Lapin, H., Kiessling, B. and Lolli, E. (2021). BiblIA -- a General Model for Medieval Hebrew Manuscripts and an Open Annotated Dataset. In \emph{The 6th International Workshop on Historical Document Imaging and Processing}, 61--66. ACM. \nmdoi{10.1145/3476887.3476896}}
 \nmref{stolcke2002}{Stolcke, A. (2002). SRILM -- an extensible language modeling toolkit. \emph{7th International Conference on Spoken Language Processing (ICSLP 2002)}, 901--904. \nmdoi{10.21437/ICSLP.2002-303}}
 \nmref{tarride2024}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C. (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 14808, 387--404. arXiv:2404.18722. \href{https://doi.org/10.48550/arXiv.2404.18722}{\color{pblue}doi:10.48550/arXiv.2404.18722}}
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}

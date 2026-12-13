@@ -70,7 +70,6 @@ function load_segmenter(path::AbstractString)
 	height, width, channels = input_shape(vgsl, path)
 	height > 1 && width == 0 || error("$(path) does not scale its pages to a fixed height, which Seshat requires.")
 	channels in (1, 3) || error("$(path) takes $(channels) channels; Seshat reads models of 1 or 3.")
-	get(metadata, "one_channel_mode", nothing) == "1" && error("$(path) takes binarised pages, which Seshat does not make.")
 	layers === nothing && (layers = read_layers(network, path))
 	mapping = Dict{String, Dict{String, Int}}(String(kind) => Dict{String, Int}(String(name) => Int(index) for (name, index) in names)
 		for (kind, names) in json_value(metadata["class_mapping"]))
@@ -80,14 +79,24 @@ function load_segmenter(path::AbstractString)
 end
 
 """
+	binarised(model) -> Bool
+
+Whether the segmentation model `model` takes binarised pages: its `one_channel_mode` is `"1"`.
+"""
+binarised(model::BaselineSegmenter) = get(model.metadata, "one_channel_mode", nothing) == "1"
+
+"""
 	segmentation_input(model, image) -> (; input, scaled)
 
-The page `image` (bytes, bands × width × height) as Kraken's input transforms prepare it for `model`: in the model's
-colour mode, resized by Pillow's Lanczos filter to the model's height and the width in proportion, then as the network
-takes it, (width, height, channels, 1), from 0 to 1 with ink high (the largest value of the page less each value).
-`scaled` is the resized page in grey (width, height), on which the outlines of the lines are computed.
+The page `image` (bytes, bands × width × height) as Kraken's input transforms prepare it for `model`: binarised first
+by [`nlbin`](@ref) when the model takes binarised pages (its `one_channel_mode` is `"1"`, as it is for the models of
+Sofer Mahir), as their users binarise a page with Kraken before Kraken segments it; then in the model's colour mode,
+resized by Pillow's Lanczos filter to the model's height and the width in proportion, then as the network takes it,
+(width, height, channels, 1), from 0 to 1 with ink high (the largest value of the page less each value). `scaled` is
+the resized page in grey (width, height), on which the outlines of the lines are computed.
 """
 function segmentation_input(model::BaselineSegmenter, image::Array{UInt8, 3})
+	binarised(model) && (image = nlbin(image))
 	bands, w, h = size(image)
 	page = model.channels == 3 ? (bands == 3 ? image : repeat(image, 3, 1, 1)) : reshape(grey(image), 1, w, h)
 	height = model.height
