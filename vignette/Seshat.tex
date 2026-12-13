@@ -967,7 +967,17 @@ On 20 lines of al-Jahiz and 20 of Ibn Qutayba, Kraken 7.2, given the same lines,
 40. The transcriptions of Ibn Qutayba put a space before each full stop and on both sides of each guillemet, spaces the
 model does not read and the commonest of its errors, and the model reads the opening guillemet as lam-alif 128 times.
 The study reports accuracies in the high nineties for models trained on each book, which is what fine-tuning the model
-on a book's typeface is for.
+on a book's typeface is for. The 790 lines of Ibn Qutayba, shuffled with a fixed seed, were split into 553 to train on,
+79 to validate on and 158 held out. \fn{fine\_tune} trained the model on the first 553, from right to left, stopping
+after three epochs without a gain (\texttt{lag = 3}); its accuracy on the 79 was best, 98.22\%, after the sixth of nine
+epochs, and it added no character to the model's labels and removed none. On the 158 lines held out, 8,136 characters,
+character error rates with word error rates in brackets:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{30mm} >{\raggedleft\arraybackslash}p{30mm}@{}}
+Model & As read & Without vowel signs \\ \midrule
+OpenITI Printed Arabic & 12.01\% (46.89\%) & 11.03\% (45.27\%) \\
+Fine-tuned on Ibn Qutayba & 1.68\% (7.73\%) & 1.68\% (7.73\%) \\
+\end{valuetable}
+Leaving out the vowel signs changes none of the fine-tuned model's rates.
 
 \nmsub{Top to Bottom: Columns from the Right}
 With \texttt{text\_direction = "vertical-rl"}, the lines are columns: where the maps do not settle it, a column starts
