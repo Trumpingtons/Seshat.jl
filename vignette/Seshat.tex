@@ -173,15 +173,15 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
-  under the Creative Commons Attribution 4.0 licence; and the other models of tessdata\_best, one for each language
-  or script. TRIDIS v2's archive is larger than GitHub takes in one file, so it is published in two parts, which Seshat
-  joins and checks before it unpacks them.
+  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), under the Apache 2.0 licence; and the
+  other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
+  TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
+  SHA-256 checksum, and packed into their folder on the computer.
 \end{itemize}
 An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
 \fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
 lose its connection, and \fn{download\_models(tesseract = ["grc", "script/Greek"])} also the Tesseract models
-named. \fn{install\_model} installs a model from its archive, or its parts, copied from another computer, on one that
-cannot reach GitHub at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
+named. \fn{install\_model} installs a model from its archive, or the three largest from a folder of their files, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
 or folder that \fn{load\_model} and \fn{load\_segmenter} read. Where the depot is, and so where the models are, is the
 same on macOS, Linux and Windows (\texttt{.julia} in the home folder) unless \texttt{JULIA\_DEPOT\_PATH} says otherwise.
 Julia's \texttt{Pkg.gc()} removes an artifact only once no environment on the computer has had, for a week, a version of Seshat
@@ -918,8 +918,8 @@ its own, and the models differ in it:
   publishes one with twelve of its PyLaia models, six-grams estimated from the text of the training lines (see
   \emph{PyLaia Engine Models}): it lowers the character error rate of CASIA-HWDB2 from 4.61\% to 1.53\% and of Himanis
   from 9.87\% to 8.87\%, and raises Esposalles's from 0.76\% to 1.04\%.
-\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR) and PARSeq's
-  (NDLOCR-Lite): each character or piece of a word is written given those written before it (and, for PARSeq, read
+\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR), PARSeq's
+  (NDLOCR-Lite) and PaddleOCR-VL's: each character or piece of a word is written given those written before it (and, for PARSeq, read
   again given those after), so a language model is learnt inside the network, with it, from its training lines alone;
   none can be added to it (see \emph{Models of other kinds}).
 \end{itemize}
@@ -2196,6 +2196,34 @@ region costs a run of the model for each region: about five times as long on a p
 In one call, \fn{transcribe}\texttt{(source; layout = :pp\_doclayoutv4)} runs the Layout Phase as step 2, by
 \fn{analyse}, and puts the lines in the order of the regions, or with \texttt{by\_region = true} finds them region by
 region; without \texttt{layout}, as by default, it leaves the Layout Phase out.
+
+\textbf{Regions read whole: PaddleOCR-VL-1.8.} PaddleOCR-VL-1.8 (\nmcite{cui2026}{Cui et al., 2026}), whose
+regions PP-DocLayoutV4 finds, reads a region of a page, or a line, as a whole and writes its
+text, as a language model answers a question about an image. \fn{load\_model(:paddleocr\_vl)} gives a
+\fn{PaddleOCRVLRecogniser} of it, downloaded the first time it is used (1.9 GB): its weights, its configuration and its
+tokenizer, as PaddlePaddle published them, which \fn{load\_paddleocr\_vl}\texttt{(folder)} also reads from a folder of
+one's own. Its vision encoder, of SigLIP's design, cuts the image, scaled by Pillow's bicubic filter to a multiple of
+28 pixels each way, its area between 112,896 and 1,003,520 pixels and its aspect kept, into patches of 14 by 14 pixels,
+which attend to one another with rotary positions in two dimensions; a projector joins each block of 2 by 2 patches
+into one token; and the decoder, ERNIE-4.5 0.3B, reads a prompt with the image's tokens in it and writes the answer a
+token at a time, each the most probable of 103,424. The prompt says what to read: \texttt{task = "OCR:"} for text, as
+by default, \texttt{"Table Recognition:"} for a table, written in the tokens of OTSL, \texttt{"Formula Recognition:"}
+for a formula, written in LaTeX, and \texttt{"Chart Recognition:"}, \texttt{"Seal Recognition:"} or
+\texttt{"Spotting:"}. Its 905.6 million weights stay in bfloat16, as the file holds them, each turned into a 32-bit
+number as it is used. \fn{recognise} reads a page with it line by line, each line cut as the box around its outline,
+as TrOCR's are; like TrOCR, it does not say where on a line it read a character, and it cannot be fine-tuned.
+\fn{read\_regions} reads instead the regions \fn{analyse\_layout} found with PP-DocLayoutV4, as PaddleOCR-VL-1.8's
+pipeline in PaddleX 3.8 reads them, a port of its code: each region cut out (\fn{region\_crops}); regions of text one
+under another, aligned on one side, joined into one image and read together; each read with the prompt of its kind, a
+formula first cut to its ink; images, charts and seals left unread; an answer that ends repeating itself cut; the
+delimiters of LaTeX written as \texttt{\$} and \texttt{\$\$}; and the OTSL of a table written as HTML.
+\fn{paddleocrvl\_markdown} writes the page's Markdown from them, as PaddleX writes it. On three crops (a line of folio
+228r of Leipzig, Universitätsbibliothek, Ms 758, a paragraph of a page of this vignette and a formula of two cases),
+Seshat prepares the same pixel values as Transformers 5.8.1, their sum to the last digit, and writes the same tokens,
+with the same five most probable at every step; the image's tokens after the projector come out within 0.0002, and the
+decoder's outputs at the first step within 0.00006. A crop takes 12 to 13 s on 8 threads of an Apple M4, 4 s of them
+in the encoder. \fn{check\_model} sets each of its 608 tensors against the shape its configuration implies: all those of
+its file but SigLIP's pooling head and the positions of packed images, which the model does not use.
 
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines

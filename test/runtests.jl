@@ -659,6 +659,7 @@ end
 	include("parseq.jl")
 	include("ndlkotenocr.jl")
 	include("paddleocr.jl")
+	include("paddleocrvl.jl")
 	include("doclayout.jl")
 	include("finetuning_steps.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)

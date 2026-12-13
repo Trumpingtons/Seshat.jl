@@ -48,6 +48,10 @@ git-tree-sha1 = "fbb1c3fb85b6b7663787777beea4ede354ee7f90"
     sha256 = "ceeed23a93394a65291a6db99a81d95b5e6b779818a2bb1f8ef32390dd2bc81b"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ndlocr-lite.tar.gz"
 
+["paddleocr-vl-1.8"]
+git-tree-sha1 = "1b26ab9032de9d07147e299c06739b94c57b0944"
+lazy = true
+
 [pp-doclayoutv4]
 git-tree-sha1 = "5cb4c2c39fe83db978be9daa2e54ea45b7d18e61"
 
@@ -1401,7 +1405,3 @@ lazy = true
 [trocr-medieval-base]
 git-tree-sha1 = "12ca6661eded07aad639663355603b55bc311f2a"
 lazy = true
-
-    [[trocr-medieval-base.download]]
-    sha256 = "4f194b2067c4144c7dcc96262ec7ff2b4f38450354cf4ac86697dbf90522fb9f"
-    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/trocr-medieval-base.tar.gz"
