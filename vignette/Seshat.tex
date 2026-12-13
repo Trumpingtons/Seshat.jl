@@ -963,6 +963,89 @@ A language model, as a lexicon, must be written as the model writes: in the same
 same Unicode form (see the next section). One estimated from texts whose abbreviations are expanded penalises the
 abbreviations a model of graphematic transcription reads; its weight decides how far it may overrule the network.
 
+\nmsection{Language models of characters: the theory}
+\nmsub{n-grams of characters}
+A language model of characters gives the probability of a line of text as the product of the probability of each of
+its characters given those before it. An n-gram model shortens that history to the $n-1$ characters before: a six-gram
+model, as Teklia's, treats the text as a Markov chain of order five,
+\[
+P(c_1 \ldots c_m) \;=\; \prod_{i=1}^{m+1} P(c_i \mid c_{i-5} \ldots c_{i-1}),
+\]
+the line starting with a symbol of its own, \texttt{<s>}, and ending with another, \texttt{</s>} ($c_{m+1}$), whose
+probability is that of the line ending there. Estimated by counting, $P(c \mid h) = N(hc) / N(h\,\cdot)$, a model gives
+no probability at all to a six-gram not seen in its text, and the six-grams of a manuscript, with its abbreviations,
+variant spellings and proper names, are mostly rare. Smoothing takes some probability from the n-grams seen and gives it
+to those not seen, through the shorter histories: when a six-gram was not seen, its probability comes from the five-gram
+that ends it, then from the four-gram, down to the characters alone. Katz's \emph{back-off} turns to the shorter history
+only for the n-grams not seen (\nmcite{katz1987}{Katz, 1987}); \emph{interpolation} mixes the shorter history's
+probability into every n-gram's.
+
+\nmsub{Modified Kneser--Ney smoothing}
+Kneser and Ney (\nmcite{kneser1995}{1995}) subtract a fixed discount $D$ from each count, and give the probability so
+freed to the shorter history, whose distribution they estimate differently: not from how often a character occurs, but
+from the number of different characters it follows (its \emph{continuation count}). A character frequent only after a
+few histories then weighs little as the shorter history's estimate, which counts where its longer history was not seen.
+Chen and Goodman (\nmcite{chen1999}{1999}) compared the methods of smoothing and found best a modification with three
+discounts, $D_1$, $D_2$ and $D_{3+}$, for the n-grams counted once, twice and three times or more, computed from the
+numbers $t_k$ of n-grams of each order counted $k$ times:
+\[
+Y = \frac{t_1}{t_1 + 2t_2}, \qquad D_k = k - (k+1)\,Y\,\frac{t_{k+1}}{t_k} \quad (k = 1, 2, 3).
+\]
+The interpolated estimate of the probability of $c$ after the history $h$, with $h'$ the history one character shorter,
+is then
+\[
+P(c \mid h) = \frac{a(hc) - D(a(hc))}{\sum_{x} a(hx)} + \gamma(h)\, P(c \mid h'), \qquad
+\gamma(h) = \frac{D_1 N_1(h\,\cdot) + D_2 N_2(h\,\cdot) + D_{3+} N_{3+}(h\,\cdot)}{\sum_{x} a(hx)},
+\]
+where $a$ is the count of the n-gram for the longest order and for those that start a line, its continuation count for
+the others, $N_k(h\,\cdot)$ the number of characters seen $k$ times after $h$ ($k$ or more for $N_{3+}$), and the
+characters alone are interpolated with the same probability for every character and for an unknown one. $\gamma(h)$ is
+the share of probability the discounts free after $h$, so the probabilities after each history still add up to one.
+
+\nmsub{The ARPA format, SRILM and KenLM}
+An ARPA file lists, for each n-gram, the base-10 logarithm of its probability and, for one that is the history of longer
+ones, its back-off weight. It is read by back-off whatever the smoothing that wrote it: the probability of $c$ after $h$
+is that of the n-gram $hc$ when the file holds it, else the back-off weight of $h$ times the probability of $c$ after
+$h'$. An interpolated model is written in this form by storing its interpolated probabilities and $\gamma(h)$ as the
+back-off weights. The two toolkits that write most ARPA files model words, so a model of characters is estimated from
+lines written as characters separated by spaces, a space itself written as a token, as \texttt{<space>} in Teklia's.
+SRILM (\nmcite{stolcke2002}{Stolcke, 2002}), in C++, estimates with \texttt{ngram-count} by several methods of
+smoothing, among them Good--Turing discounting with Katz's back-off and modified Kneser--Ney
+(\texttt{-kndiscount}, interpolated with \texttt{-interpolate}), prunes models and mixes several into one.
+KenLM (\nmcite{heafield2011}{Heafield, 2011}), in C++ too, estimates interpolated modified Kneser--Ney alone, with
+\texttt{lmplz}, which streams its counts through the disk and so estimates from billions of words with little memory
+(\nmcite{heafield2013}{Heafield et al., 2013}), falling back to discounts of 0.5, 1 and 1.5 with
+\texttt{--discount\_fallback} when those of the counts are out of range; its queries are fast, from a binary file or
+from the ARPA file. \fn{CharacterLanguageModel}\texttt{(texts)} estimates as \texttt{lmplz} does, in memory, with its
+fallback and without pruning, and \fn{CharacterLanguageModel}\texttt{(path)} reads the ARPA file of either toolkit.
+
+\nmsub{Merging the network and the language model: CTC beam search}
+The network of a model trained with CTC reads the whole line before any character is chosen: its bidirectional LSTM
+layers make the outputs at each step depend on the line on both sides of it (\nmcite{graves2006}{Graves et al., 2006}).
+The language model comes in afterwards, but not after the text is decided: it takes part in deciding it. The beam search
+goes through the steps of the line from the first to the last, keeping a few likely texts (its paths), and at each step
+extends each path by the blank, by its last character repeated, or by a new character $c$. A new character adds to the
+path's score the logarithm of its probability at that step, $\alpha$ times the logarithm of its probability after the
+characters before it on the path, and a bonus $\beta$; at the end of the line, $\alpha$ times the logarithm of the
+probability of \texttt{</s>}. The text chosen, $Y$, for the line $X$, has the best score
+\[
+\log P_{\mathrm{net}}(Y \mid X) + \alpha \log P_{\mathrm{LM}}(Y) + \beta\,|Y|,
+\]
+$|Y|$ its number of characters: the bonus offsets the penalty of the language model on every character, without which
+the shorter texts would be preferred (\nmcite{hannun2014}{Hannun et al., 2014}). The two are merged step by step, not one
+after the other: a path the network finds likely and the language model implausible falls out of the beam early, and a
+path held by the language model survives a step where the network hesitates. PyLaia decodes with torchaudio's
+\texttt{ctc\_decoder} (\nmcite{yang2022}{Yang et al., 2022}), its beam of 50 paths by default, given a lexicon in which
+each character is a word spelt as itself, so that its score of a word is the language model's of a character;
+\fn{recognise} and \fn{apply\_language\_model} search a beam of 16 paths, trying the 10 likeliest outputs at each step,
+the paths that reach the same text in the same state kept once, the likelier. The views of a \fn{Reading} part the work
+where PyLaia does: the outputs of the network, computed once, then a beam search with each language context.
+
+$\alpha$ (\texttt{weight}) and $\beta$ (\texttt{bonus}) are in no file of a model: PyLaia takes the weight as an
+argument of its decoding, and torchaudio's score of a word, the bonus, stays at its default, 0, as PyLaia does not set
+it. They are chosen on lines whose text is known, as the weight of 0.5 and bonus of 1 of NewsEye Austrian above, and a
+language model estimated from texts of another kind than the lines may need a lower weight.
+
 \nmsection{Conventions of a transcription}
 Before a page is transcribed, by hand or by a model, three decisions fix what its text records. A model writes as the
 lines it was trained on were transcribed, and only with the characters of its model alphabet, so the same decisions
@@ -2672,6 +2755,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{bautista2022}{Bautista, D. and Atienza, R. (2022). Scene text recognition with permuted autoregressive sequence models. \emph{Computer Vision -- ECCV 2022}, Lecture Notes in Computer Science, 178--196. \href{https://doi.org/10.1007/978-3-031-19815-1_11}{\color{pblue}doi:10.1007/978-3-031-19815-1\_11}}
 \nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{chague2021}{Chagué, A., Clérice, T. and Romary, L. (2021). HTR-United: mutualisons la vérité de terrain ! \emph{DHNord2021 -- Publier, partager, réutiliser les données de la recherche : les data papers et leurs enjeux}, Lille. \href{https://hal.science/hal-03398740}{\color{pblue}hal.science/hal-03398740}}
+\nmref{chen1999}{Chen, S. F. and Goodman, J. (1999). An empirical study of smoothing techniques for language modeling. \emph{Computer Speech \& Language}, 13(4), 359--393. \nmdoi{10.1006/csla.1999.0128}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
 \nmref{cui2026}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X., Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language coverage for document parsing. arXiv:2612.04209. \href{https://doi.org/10.48550/arXiv.2612.04209}{\color{pblue}doi:10.48550/arXiv.2612.04209}}
@@ -2680,14 +2764,19 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{gacek2009}{Gacek, A. (2009). \emph{Arabic manuscripts: a vademecum for readers}. Handbook of Oriental Studies, Section 1, 98. Leiden: Brill. \nmdoi{10.1163/ej.9789004170360.i-350}}
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
 \nmref{gruning2018}{Grüning, T., Labahn, R., Diem, M., Kleber, F. and Fiel, S. (2018). READ-BAD: a new dataset and evaluation scheme for baseline detection in archival documents. \emph{2018 13th IAPR International Workshop on Document Analysis Systems (DAS)}, 351--356. \nmdoi{10.1109/DAS.2018.38}}
+\nmref{hannun2014}{Hannun, A. Y., Maas, A. L., Jurafsky, D. and Ng, A. Y. (2014). First-pass large vocabulary continuous speech recognition using bi-directional recurrent DNNs. arXiv:1408.2873. \href{https://doi.org/10.48550/arXiv.1408.2873}{\color{pblue}doi:10.48550/arXiv.1408.2873}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
+\nmref{heafield2011}{Heafield, K. (2011). KenLM: faster and smaller language model queries. \emph{Proceedings of the Sixth Workshop on Statistical Machine Translation}, 187--197. Edinburgh: Association for Computational Linguistics. \href{https://aclanthology.org/W11-2123}{\color{pblue}aclanthology.org/W11-2123}}
+\nmref{heafield2013}{Heafield, K., Pouzyrevsky, I., Clark, J. H. and Koehn, P. (2013). Scalable modified Kneser-Ney language model estimation. \emph{Proceedings of the 51st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)}, 690--696. Sofia: Association for Computational Linguistics. \href{https://aclanthology.org/P13-2121}{\color{pblue}aclanthology.org/P13-2121}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
 \nmref{hu2020}{Hu, W., Cai, X., Hou, J., Yi, S. and Lin, Z. (2020). GTC: guided training of CTC towards efficient and accurate scene text recognition. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11005--11012. \nmdoi{10.1609/aaai.v34i07.6735}}
+\nmref{katz1987}{Katz, S. (1987). Estimation of probabilities from sparse data for the language model component of a speech recognizer. \emph{IEEE Transactions on Acoustics, Speech, and Signal Processing}, 35(3), 400--401. \nmdoi{10.1109/TASSP.1987.1165125}}
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}
 \nmref{kiessling2025}{Kiessling, B. (2025). Version 5 of the Kraken ATR engine for the humanities. \emph{Document Analysis and Recognition -- ICDAR 2025}, Lecture Notes in Computer Science, 443--458. \href{https://doi.org/10.1007/978-3-032-04624-6_26}{\color{pblue}doi:10.1007/978-3-032-04624-6\_26}}
 \nmref{kiessling2026}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model. Recognition model, Apache 2.0. Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{kingma2015}{Kingma, D. P. and Ba, J. L. (2015). Adam: a method for stochastic optimization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1412.6980}}
+\nmref{kneser1995}{Kneser, R. and Ney, H. (1995). Improved backing-off for M-gram language modeling. \emph{1995 International Conference on Acoustics, Speech, and Signal Processing}, 1, 181--184. \nmdoi{10.1109/ICASSP.1995.479394}}
 \nmref{li2023}{Li, M., Lv, T., Chen, J., Cui, L., Lu, Y., Florencio, D., Zhang, C., Li, Z. and Wei, F. (2023). TrOCR: Transformer-based optical character recognition with pre-trained models. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 37(11), 13094--13102. \href{https://doi.org/10.1609/aaai.v37i11.26538}{\color{pblue}doi:10.1609/aaai.v37i11.26538}}
 \nmref{liao2020}{Liao, M., Wan, Z., Yao, C., Chen, K. and Bai, X. (2020). Real-time scene text detection with differentiable binarization. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11474--11481. \nmdoi{10.1609/aaai.v34i07.6812}}
 \nmref{loshchilov2019}{Loshchilov, I. and Hutter, F. (2019). Decoupled weight decay regularization. \emph{International Conference on Learning Representations}. \nmdoi{10.48550/arXiv.1711.05101}}
@@ -2702,10 +2791,12 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
+\nmref{stolcke2002}{Stolcke, A. (2002). SRILM -- an extensible language modeling toolkit. \emph{7th International Conference on Spoken Language Processing (ICSLP 2002)}, 901--904. \nmdoi{10.21437/ICSLP.2002-303}}
 \nmref{tarride2024}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C. (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 14808, 387--404. arXiv:2404.18722. \href{https://doi.org/10.48550/arXiv.2404.18722}{\color{pblue}doi:10.48550/arXiv.2404.18722}}
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}
 \nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}
 \nmref{torresaguilar2025}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER. arXiv:2503.22714. \href{https://doi.org/10.48550/arXiv.2503.22714}{\color{pblue}doi:10.48550/arXiv.2503.22714}}
+\nmref{yang2022}{Yang, Y.-Y., Hira, M., Ni, Z., Astafurov, A., Chen, C., Puhrsch, C., Pollack, D., Genzel, D., Greenberg, D., Yang, E. Z., Lian, J., Hwang, J., Chen, J., Goldsborough, P., Narenthiran, S., Watanabe, S., Chintala, S. and Quenneville-Bélair, V. (2022). TorchAudio: building blocks for audio and speech processing. \emph{ICASSP 2022 -- 2022 IEEE International Conference on Acoustics, Speech and Signal Processing}, 6982--6986. \nmdoi{10.1109/ICASSP43922.2022.9747236}}
 \nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}
 \nmref{zhao2024}{Zhao, Y., Lv, W., Xu, S., Wei, J., Wang, G., Dang, Q., Liu, Y. and Chen, J. (2024). DETRs beat YOLOs on real-time object detection. \emph{2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 16965--16974. \nmdoi{10.1109/CVPR52733.2024.01605}}
 \nmref{zhu2021}{Zhu, X., Su, W., Lu, L., Li, B., Wang, X. and Dai, J. (2021). Deformable DETR: deformable transformers for end-to-end object detection. \emph{International Conference on Learning Representations (ICLR 2021)}. arXiv:2010.04159. \href{https://doi.org/10.48550/arXiv.2010.04159}{\color{pblue}doi:10.48550/arXiv.2010.04159}}
