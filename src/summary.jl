@@ -3,7 +3,7 @@
 # its text, its code points and its Unicode category, for a segmentation model every kind of object it finds.
 
 """
-	write_model_summary(path, model; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the recognition model `model`: its VGSL specification, the height and channels of
 the line image it reads, its layers in their order, and its alphabet, every label of its output; with `checks`, those
@@ -16,24 +16,25 @@ a to z, upper or lower case), `letter` (any other letter), `mark` (a combining m
 stands on), `digit` (a number of any script) or `sign` (punctuation, symbols and spaces). `metadata` has the entries of
 its metadata worth reading, as [`check_model`](@ref) gives them, each a `key` and a `value`. `record` describes the model
 in one row, for a table of models: see [`model_record`](@ref); with `source`, the path of the file its weights were
-read from, it has the file's SHA-256 checksum, by which the same weights are known again.
+read from, it has the file's SHA-256 checksum, by which the same weights are known again. With `code`, a short code
+given to the model, as Pollis shows it beside its name, the record has it too.
 
 ```julia
 model = load_model(:catmus_medieval)
 write_model_summary("catmus_medieval.model.json", model; name = "CATMuS Medieval 1.6.2", source = model_path(:catmus_medieval))
 ```
 """
-function write_model_summary(path::AbstractString, model::LineRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::LineRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path
 end
 
 """
-	write_model_summary(path, segmenter; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, segmenter; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the segmentation model `segmenter`, as for a recognition model, with its
 `checks` when given, with `classes` in
@@ -49,10 +50,10 @@ write_model_summary("default_segmentation.model.json", segmenter; name = "Defaul
 	source = model_path(:default_segmentation))
 ```
 """
-function write_model_summary(path::AbstractString, model::BaselineSegmenter; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::BaselineSegmenter; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path
@@ -264,14 +265,15 @@ end
 metadata_summary(model) = [Dict{String, Any}("key" => key, "value" => value) for (key, value) in metadata_entries(model)]
 
 """
-	model_record(model; name = "", source = nothing, weights = nothing) -> Dict
+	model_record(model; name = "", code = "", source = nothing, weights = nothing) -> Dict
 
 `model`, a recognition or segmentation model, in one row of a table of models, every entry of its metadata kept, an
 entry it lacks `nothing`:
 
 - where it comes from: `label`, a short name, `catmus-medieval-1.6.2` for CATMuS Medieval, `catmus-medieval-1.6.2:czech`
   for a model fine-tuned from it with the label `czech`, else the name of its file without its extension, else `name`;
-  `name`, the name given; `file`, the path `source`; `sha256`, the SHA-256 checksum of that file; `base_model`, the
+  `name`, the name given; `code`, the short code given to tell it apart from other models, as `IBNQ`, or `nothing`;
+  `file`, the path `source`; `sha256`, the SHA-256 checksum of that file; `base_model`, the
   label of the model it was fine-tuned from; `languages` and `training_data`, the languages and the transcribed lines it
   was trained on; and `references`, the keys of the works that describe it, in the Pollis library of references,
   separated by `; `; for a model of several files in a folder, as NDLOCR-Lite's, the folder and the checksum of the
@@ -288,7 +290,7 @@ entry it lacks `nothing`:
   last of them, and `hyper_params`, every setting of its training as its metadata keeps it.
 """
 function model_record(model::Union{AbstractRecogniser, AbstractSegmenter}; name::AbstractString = "",
-		source::Union{Nothing, AbstractString} = nothing, weights = nothing)
+		code::AbstractString = "", source::Union{Nothing, AbstractString} = nothing, weights = nothing)
 	metadata = record_metadata(model)
 	sha = source === nothing ? "" : isdir(source) ? folder_sha256(source) : bytes2hex(open(SHA.sha256, source))
 	origin = model_origin(metadata, sha)
@@ -297,7 +299,7 @@ function model_record(model::Union{AbstractRecogniser, AbstractSegmenter}; name:
 	training = training_measures(metadata)
 	text(key) = (value = get(metadata, key, nothing); value isa AbstractString ? value : nothing)
 	flag(key) = (value = get(metadata, key, nothing); value isa Bool ? value : nothing)
-	record = Dict{String, Any}("label" => label, "name" => name, "file" => source, "sha256" => isempty(sha) ? nothing : sha,
+	record = Dict{String, Any}("label" => label, "name" => name, "code" => blank_nothing(String(strip(code))), "file" => source, "sha256" => isempty(sha) ? nothing : sha,
 		"base_model" => blank_nothing(origin.base_model), "languages" => blank_nothing(origin.languages),
 		"training_data" => blank_nothing(origin.training_data),
 		"references" => isempty(origin.references) ? nothing : join(origin.references, "; "),

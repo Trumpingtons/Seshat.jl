@@ -1172,16 +1172,16 @@ function model_summary(model::TrOCRRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::TrOCRRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::TrOCRRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the TrOCR model `model`, as for PARSeq: `architecture`, TrOCR, in place of a
 VGSL specification, the parts of its network in `layers`, the side of the square it scales a line to, its tokens in
 `labels`, and the tensors of its file it reads.
 """
-function write_model_summary(path::AbstractString, model::TrOCRRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::TrOCRRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

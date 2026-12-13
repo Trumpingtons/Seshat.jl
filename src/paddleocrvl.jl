@@ -823,16 +823,16 @@ function model_summary(model::PaddleOCRVLRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::PaddleOCRVLRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::PaddleOCRVLRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the PaddleOCR-VL model `model`, as for TrOCR: `architecture`, PaddleOCR-VL, in
 place of a VGSL specification, the parts of its network in `layers`, its input of any size, scaled to a multiple of
 28 pixels each way, its tokens in `labels`, and the tensors of its file it reads.
 """
-function write_model_summary(path::AbstractString, model::PaddleOCRVLRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::PaddleOCRVLRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

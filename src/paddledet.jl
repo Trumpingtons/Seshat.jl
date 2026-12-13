@@ -894,17 +894,17 @@ function model_summary(model::PaddleDetSegmenter, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::PaddleDetSegmenter; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::PaddleDetSegmenter; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the PP-OCRv6 detection model `model`, as of a segmentation model in Kraken's
 format: `architecture`, its name (`PP-OCRv6_medium_det`), in place of a VGSL specification, the parts of its network
 in `layers`, its input, a page kept at its size, its one kind of object, `text`, in the group `boxes`, `lines`,
 `"boxes"`, as it finds each line as a box, and its tensors, with the names of the Transformers port.
 """
-function write_model_summary(path::AbstractString, model::PaddleDetSegmenter; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::PaddleDetSegmenter; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

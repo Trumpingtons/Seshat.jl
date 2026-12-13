@@ -1049,15 +1049,15 @@ function model_summary(model::PPOCRRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::PPOCRRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::PPOCRRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the PP-OCRv6 model `model`, as for a model of Kraken's VGSL format, with
 `architecture`, its network (as PP-OCRv6 [Medium]), in place of a VGSL specification, and its parts in `layers`.
 """
-function write_model_summary(path::AbstractString, model::PPOCRRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::PPOCRRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

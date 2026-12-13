@@ -299,8 +299,10 @@ end
 	save_model(folder, model)
 	loaded = load_model(folder)
 	summary = joinpath(mktempdir(), "fixed.weights.json")
-	write_model_summary(summary, loaded; name = "Fixed", source = folder)
+	write_model_summary(summary, loaded; name = "Fixed", code = "FIX1", source = folder)
 	described = JSON.parsefile(summary)
+	# The code given to the model in its record, and none without one
+	@test (described["record"]["name"], described["record"]["code"], model_record(loaded; source = folder)["code"]) == ("Fixed", "FIX1", nothing)
 	@test (described["architecture"], described["input"]["height"], length(described["labels"])) == ("LaiaCRNN", 0, 5)
 	@test model_record(loaded; name = "Fixed", source = folder)["sha256"] == bytes2hex(open(Seshat.SHA.sha256, joinpath(folder, "weights.ckpt")))
 	# Every tensor of weights.ckpt where the network expects it; a, b and c among the labels, d not: 1 of the 8 letters

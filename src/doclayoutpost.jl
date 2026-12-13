@@ -923,7 +923,7 @@ function model_summary(model::DocLayoutSegmenter, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::DocLayoutSegmenter; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::DocLayoutSegmenter; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of PP-DocLayoutV4 `model`, as of a segmentation model in Kraken's format:
 `architecture`, `PP-DocLayoutV4`, in place of a VGSL specification, the parts of its network in `layers`, its input,
@@ -931,10 +931,10 @@ a page scaled to 800 by 800 pixels, its 25 kinds of region in the group `regions
 finds each region as a quadrilateral, and no `lines`; its settings; and its tensors, with the names of the
 Transformers port.
 """
-function write_model_summary(path::AbstractString, model::DocLayoutSegmenter; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::DocLayoutSegmenter; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

@@ -709,16 +709,16 @@ function model_summary(model::PARSeqRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::PARSeqRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::PARSeqRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the PARSeq model `model`, as for PP-OCRv6: `architecture`, PARSeq, in place of a
 VGSL specification, the parts of its network of the most characters in `layers`, the widths of the inputs of all its
 networks, and the tensors of all of them, each named after the most characters of its network (`30/encoder.norm.weight`).
 """
-function write_model_summary(path::AbstractString, model::PARSeqRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::PARSeqRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

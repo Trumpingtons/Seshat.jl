@@ -562,17 +562,17 @@ function model_summary(model::RTMDetSegmenter, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::RTMDetSegmenter; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::RTMDetSegmenter; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the RTMDet model `model`, as of a segmentation model in Kraken's format:
 `architecture`, RTMDet, in place of a VGSL specification, the parts of its network in `layers`, the side of the
 square its input is, its kinds of object in the group `boxes`, `lines`, `"boxes"`, as it finds each line as a box,
 and its tensors, named after the modules that hold them.
 """
-function write_model_summary(path::AbstractString, model::RTMDetSegmenter; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::RTMDetSegmenter; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

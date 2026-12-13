@@ -222,7 +222,7 @@ function model_summary(model::TesseractRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::TesseractRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::TesseractRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the model of Tesseract `model`, as of the other models: its VGSL specification,
 its layers apart and its outputs those of its network, the layers of its network as Tesseract builds them, the
@@ -230,10 +230,10 @@ character or mark of each output, its blank at its own output (`blank`, the last
 first), and its weight matrices as its file keeps them. For a model of several languages (`lat+ita`), the network and
 outputs are those of the first, and the tensors those of all.
 """
-function write_model_summary(path::AbstractString, model::TesseractRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::TesseractRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path

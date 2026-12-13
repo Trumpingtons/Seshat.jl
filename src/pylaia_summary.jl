@@ -102,16 +102,16 @@ function model_summary(model::PyLaiaRecogniser, name::AbstractString)
 end
 
 """
-	write_model_summary(path, model::PyLaiaRecogniser; name = "", checks = nothing, source = nothing) -> path
+	write_model_summary(path, model::PyLaiaRecogniser; name = "", code = "", checks = nothing, source = nothing) -> path
 
 Write to `path` a JSON description of the PyLaia model `model`, as for a model of Kraken's VGSL format, with
 `architecture`, LaiaCRNN, in place of a VGSL specification, its layers in `layers`, and as its `weights` those PyLaia
 trains, the running statistics of its batch normalisations left out.
 """
-function write_model_summary(path::AbstractString, model::PyLaiaRecogniser; name::AbstractString = "", checks = nothing,
+function write_model_summary(path::AbstractString, model::PyLaiaRecogniser; name::AbstractString = "", code::AbstractString = "", checks = nothing,
 		source::Union{Nothing, AbstractString} = nothing)
 	summary = model_summary(model, name)
-	summary["record"] = model_record(model; name, source, weights = summary["weights"])
+	summary["record"] = model_record(model; name, code, source, weights = summary["weights"])
 	checks === nothing || (summary["checks"] = checks_summary(checks))
 	write(path, JSON.json(summary))
 	path
