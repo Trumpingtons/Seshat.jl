@@ -758,11 +758,11 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	end
 	norm(n, channels; eps = 1.0f-5) = BatchNorm(get_tensor("$(n).running_mean", (channels,)), get_tensor("$(n).running_var", (channels,)),
 		get_tensor("$(n).weight", (channels,)), get_tensor("$(n).bias", (channels,)), eps)
-	function conv(n, in, out, kernel; stride = (1, 1), pad = nothing, groups = 1, activation = :none, norm_name = "bn")
+	function conv(n, in, out, kernel; stride = (1, 1), pad = nothing, groups = 1, activation = :none, norm_name = "bn", eps = 1.0f-5)
 		kh, kw = kernel isa Tuple ? kernel : (kernel, kernel)
 		weight = reshape(get_tensor("$(n).conv.weight", (out, in ÷ groups, kh, kw)), kw, kh, in ÷ groups, out)
 		pad = something(pad, ((kw - 1) ÷ 2, (kw - 1) ÷ 2, (kh - 1) ÷ 2, (kh - 1) ÷ 2))
-		ConvNorm(weight, stride, pad, groups, norm("$(n).$(norm_name)", out), activation)
+		ConvNorm(weight, stride, pad, groups, norm("$(n).$(norm_name)", out; eps), activation)
 	end
 	linear(n, in, out) = (permutedims(reshape(get_tensor("$(n).weight", (out, in)), in, out)), get_tensor("$(n).bias", (out,)))
 	middle, out = spec.stem
@@ -774,7 +774,11 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	blocks = map(spec.blocks) do b
 		n = "backbone.$(b.name)"
 		residual = b.in == b.out && b.stride == (1, 1)
-		token = if residual
+		token = if residual && !haskey(tensors, name("$(n).token_mixer.rep_dw.conv1.weight"))
+			# PaddlePaddle's token mixer, the three branches of RepDepthwise fused into one depthwise convolution with a bias
+			# (bias_norm), as save_onnx writes a model read from PaddlePaddle's files
+			conv("$(n).token_mixer.dw_conv", b.in, b.in, b.kernel; groups = b.in, eps = 0.0f0)
+		elseif residual
 			pointwise = get_tensor("$(n).token_mixer.rep_dw.conv1.weight", (b.in, 1, 1, 1))
 			RepDepthwise(conv("$(n).token_mixer.rep_dw.conv", b.in, b.in, b.kernel; groups = b.in), copy(pointwise),
 				norm("$(n).token_mixer.rep_dw.bn", b.in))

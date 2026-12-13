@@ -2035,7 +2035,35 @@ file, which ONNX Runtime runs and \fn{load\_model} reads.
   \fn{load\_model} reads it back; Kraken does not read it. On the two lines of the drawn page and the first 300 columns of the first, read together,
   ONNX Runtime 1.32.0 gives CATMuS Medieval's labels as Seshat does at every step, its probabilities within
   $2.3 \times 10^{-6}$.
+\item \textbf{As \texttt{.onnx}, for a PP-OCRv6 model}, Kraken's or PaddlePaddle's, it writes the network as an ONNX
+  graph (opset 17) of the same kind, which takes the lines as Seshat prepares them for the model, padded to the widest,
+  and \texttt{widths}, and gives \texttt{probabilities} and \texttt{lengths}. Each line is read as it is read alone:
+  its columns past its width are set to zero before each convolution and max pooling that reads more than one column,
+  left out of the means of each squeeze-and-excitation, and left out of the keys of each attention. Each batch
+  normalisation is a node with its running mean and variance, and each tensor keeps Kraken's name and PyTorch's layout,
+  so that \fn{load\_model} reads the file back as the model it was saved from. On the two lines of the drawn page and
+  the first 300 columns of the first, read together, ONNX Runtime 1.32.0 gives the labels of PP-OCRv6 [Medium] and of
+  PP-OCRv6\_medium\_rec as Seshat does at every step, their probabilities within $1.2 \times 10^{-5}$ and
+  $2.0 \times 10^{-5}$.
 \end{itemize}
+
+Seshat writes as ONNX the networks it fine-tunes, but for Tesseract's, which Tesseract runs from its own file; a model
+it does not fine-tune stays as it was published.
+
+\begin{valuetable}{@{}P{48mm} P{14mm} L@{}}
+Models & ONNX & Why \\ \midrule
+Kraken's recognition models, such as CATMuS Medieval, CATMuS-Print, OpenITI Printed Arabic and BiblIA\_01 & Yes & Fine-tuned in Seshat \\
+Kraken's segmentation models, BLLA and BiblIAlong02 & Yes & Fine-tuned in Seshat \\
+PP-OCRv6's recognition models, PP-OCRv6 [Medium] and PP-OCRv6\_medium\_rec & Yes & Fine-tuned in Seshat \\
+PyLaia's models, such as Himanis, NewsEye Austrian and CASIA-HWDB2 & Yes & Fine-tuned in Seshat \\
+Tesseract's models of tessdata\_best & No & Fine-tuned in Seshat and saved as a \texttt{.traineddata} file, which Tesseract runs \\
+PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Seshat \\
+PP-DocLayoutV4 & No & Not fine-tuned in Seshat \\
+PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
+TrOCR's models, TRIDIS v2 and TrOCR Medieval Base & No & Not fine-tuned in Seshat \\
+NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
+Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
+\end{valuetable}
 
 The model \fn{fine\_tune} returns carries the metadata Kraken gives a model it has trained: \texttt{metrics}, the
 validation accuracies of each epoch up to the best, numbered from 0; \texttt{accuracy} emptied; whether the training

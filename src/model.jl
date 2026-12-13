@@ -182,7 +182,7 @@ a folder of the ONNX files of PARSeq networks with their characters in `NDLmoji.
 [`load_paddleocr`](@ref) loads it, a folder of a TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
 a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
 the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it, and an ONNX file
-Seshat wrote of a PyLaia model or of a recognition model in Kraken's format ([`save_onnx`](@ref)) as the model it was
+Seshat wrote of a PyLaia model, of a recognition model in Kraken's format or of a PP-OCRv6 model ([`save_onnx`](@ref)) as the model it was
 written from.
 """
 function load_model(path::AbstractString)
@@ -203,6 +203,8 @@ function load_model(path::AbstractString)
 	isdir(path) && return load_parseq_folder(path)
 	# A PyLaia model Seshat wrote as ONNX
 	is_pylaia_onnx(path) && return load_pylaia_onnx(path)
+	# A PP-OCRv6 model Seshat wrote as ONNX
+	is_ppocr_onnx(path) && return load_ppocr_onnx(path)
 	# A recognition model in Kraken's format Seshat wrote as ONNX
 	task = kraken_onnx_task(path)
 	task == "segmentation" && error("$(path) is a segmentation model: load it with load_segmenter.")

@@ -777,12 +777,14 @@ Writes the PP-OCRv6 model `model` to `path` as a safetensors file, as Kraken 7.2
 layout, named as Kraken names them under the prefix it was read with, the running means and variances and the counts
 of training batches of its batch normalisations among them, and Kraken's metadata (`kraken_meta`) with its codec and
 number of labels as they now are. A model read from PaddlePaddle's files ([`load_paddleocr`](@ref)) is saved in
-PaddlePaddle's format instead ([`save_paddleocr`](@ref)).
+PaddlePaddle's format instead ([`save_paddleocr`](@ref)). A `path` ending with `.onnx` is written as an ONNX model, which ONNX Runtime
+and the other runtimes of ONNX run and only Seshat reads back ([`save_onnx`](@ref)).
 """
 function save_model(path::AbstractString, model::PPOCRRecogniser)
+	lowercase(splitext(path)[2]) == ".onnx" && return save_onnx(path, model)
 	model.reading == :paddleocr && return save_paddleocr(path, model)
 	lowercase(splitext(path)[2]) == ".safetensors" ||
-		throw(ArgumentError("save_model writes a PP-OCRv6 model as .safetensors, not $(repr(basename(path)))."))
+		throw(ArgumentError("save_model writes a PP-OCRv6 model as .safetensors or .onnx, not $(repr(basename(path)))."))
 	prefix = isempty(model.prefix) ? string(UUIDs.uuid4()) : model.prefix
 	tensors = Dict{String, Tensor}()
 	body = PPOCRBody(model.variant, model.stem, model.blocks, model.neck)
