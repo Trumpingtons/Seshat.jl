@@ -2570,6 +2570,36 @@ model card gives a character error rate of 4.05\% and a word error rate of 16.08
 lines of Pushkin's autograph, Seshat writes the same tokens as Transformers 5.8.1 with its image processor of PIL, with
 the same five most probable at every step, their scores within 0.0001.
 
+\textbf{Russian handwriting measured.} Two corpora of Russian handwriting with authoritative transcriptions are
+published on Hugging Face under the MIT licence: Digital Peter (\texttt{ai-forever/Peter}), Peter the Great's
+manuscripts of the early 18th century, each line with its outline and its transcription, and school\_notebooks\_RU
+(\texttt{ai-forever/school\_notebooks\_RU}), pages of modern Russian school notebooks, each word with its outline and
+its text. On the first pages of the test set of each, each line cut to the box of its outline as \fn{recognise} cuts
+a line for a TrOCR model, a line of a notebook the words of one line, joined, in the box around them, cyrillic-htr-model
+and cyrillic-large-handwritten make these errors, on 8 threads of an Apple M4; in the two folded columns, ѣ is written
+е and і (the Latin i of Digital Peter's transcriptions too) и in both texts, as cyrillic-large-handwritten's training
+transcriptions write them:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{24mm}*{6}{>{\raggedleft\arraybackslash}p{12mm}}@{}}
+\toprule
+\textbf{Model} & \textbf{Corpus} & \textbf{Pages} & \textbf{CER} & \textbf{WER} & \textbf{CER Folded} & \textbf{WER Folded} & \textbf{Seconds a Page} \\
+\midrule
+cyrillic-large-handwritten & Digital Peter & 10 & 64.05\% & 95.30\% & 63.62\% & 94.66\% & 5 to 102 \\
+cyrillic-large-handwritten & school\_notebooks\_RU & 10 & 25.77\% & 61.46\% & 25.77\% & 61.46\% & 49 to 175 \\
+cyrillic-htr-model & Digital Peter & 10 & 58.02\% & 97.08\% & 57.62\% & 96.57\% & 6 to 103 \\
+cyrillic-htr-model & school\_notebooks\_RU & 7 & 25.41\% & 70.38\% & 25.39\% & 70.38\% & 58 to 101 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The 10 pages of Digital Peter hold 170 lines, 4,214 characters and 787 words; the 10 pages of school\_notebooks\_RU 490
+lines, 10,333 characters and 1,653 words, of which the first 7 hold 308 lines, 7,301 characters and 1,131 words. The
+error rates are many times those of the models' cards (8\% and 4.05\%), for three reasons seen in the texts. Peter
+the Great's hand is cursive and abbreviated, with words struck out and letters written above the line, and its
+transcriptions write every word out in full. The two models write the spelling of the archives they were trained on
+into the notebooks' modern text: a hard sign at the end of a word (\emph{Васильевичъ}) and the words of archival
+documents (\emph{волостными} for \emph{владениями}). And the box of a line on a slanted or crowded page takes in parts
+of the lines above and below it.
+
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
 version, downloaded the first time it is used (397 MB). Its decoder is a RoBERTa, 256 wide, that writes a
