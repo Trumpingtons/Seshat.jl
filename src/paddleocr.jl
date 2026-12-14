@@ -245,9 +245,12 @@ is_paddleocr_file(path::AbstractString) = haskey(safetensors_metadata(path), "pa
 
 """
 The folder or file of a PP-OCRv6 recognition model of PaddlePaddle's at `path`, as [`load_paddleocr`](@ref) reads it:
-a folder as PaddlePaddle publishes it, its `model.safetensors`, or a file Seshat saved; `nothing` for another path.
+a folder as PaddlePaddle publishes it, its `model.safetensors`, or a file Seshat saved; or a folder of a model in
+PaddlePaddle's own format (its `inference.pdiparams` the weights); `nothing` for another path.
 """
 function paddleocr_source(path::AbstractString)
+	isdir(path) && is_paddle_inference_folder(path) && !is_paddleocr_folder(path) &&
+		return (weights = joinpath(path, "inference.pdiparams"), folder = String(path))
 	isdir(path) && return is_paddleocr_folder(path) ? (weights = joinpath(path, "model.safetensors"), folder = String(path)) : nothing
 	is_paddleocr_file(path) && return (weights = String(path), folder = nothing)
 	basename(path) == "model.safetensors" && is_paddleocr_folder(dirname(abspath(path))) &&
@@ -281,13 +284,21 @@ The PP-OCRv6 recognition model PaddlePaddle publishes in the folder `path`, as i
 port, and its characters, the `character_list` of `preprocessor_config.json`, the blank first. `path` may also be the
 `model.safetensors` of such a folder, or a safetensors file Seshat saved such a model to ([`save_paddleocr`](@ref)),
 which holds its characters itself. The model reads its lines as PaddleOCR reads them, one at a time. A folder of one of
-PP-OCRv5's mobile recognition models of one script, as devanagari_PP-OCRv5_mobile_rec, with its `config.json` beside
-them, gives a [`PPOCRV5Recogniser`](@ref), named as its `inference.yml` names it.
+PP-OCRv5's recognition models, a mobile model of one script, as devanagari_PP-OCRv5_mobile_rec, or the server model,
+PP-OCRv5_server_rec, with its `config.json` beside them, gives a [`PPOCRV5Recogniser`](@ref), named as its
+`inference.yml` names it; and so does a folder of PP-OCRv5_server_rec, or of a model fine-tuned from it, in
+PaddlePaddle's own format (`inference.json`, `inference.pdiparams` and `inference.yml`, its characters listed there),
+as PaddleOCR exports the models it trains ([`paddle_inference_tensors`](@ref)).
 """
 function load_paddleocr(path::AbstractString)
 	source = paddleocr_source(path)
 	source === nothing &&
-		throw(ArgumentError("$(path) does not hold model.safetensors and preprocessor_config.json, as PaddlePaddle publishes a PP-OCRv6 recognition model."))
+		throw(ArgumentError("$(path) does not hold model.safetensors and preprocessor_config.json, as PaddlePaddle publishes a PP-OCRv6 recognition model, nor a model in PaddlePaddle's format."))
+	if endswith(source.weights, ".pdiparams")
+		paddle = paddle_inference_tensors(source.folder)
+		return ppocrv5_model(paddle.tensors, ppocrv5_config(paddle.config, source.folder), ppocrv5_name(source.folder), paddle.labels,
+			source.weights; sha256 = paddle.sha256)
+	end
 	bytes = read(source.weights)
 	stored, tensors = read_safetensors(bytes, source.weights)
 	labels = paddleocr_labels(stored, source.folder, path)
@@ -333,16 +344,19 @@ of its `preprocessor_config.json` after the blank.
 function paddleocr_specification(path::AbstractString)
 	source = paddleocr_source(path)
 	source === nothing && throw(ArgumentError("$(path) holds no PP-OCRv6 recognition model of PaddlePaddle's."))
-	bytes = read(source.weights)
-	n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
-	header = JSON.parse(String(bytes[9:8 + n]))
-	stored = Dict{String, Any}(String(k) => v for (k, v) in get(header, "__metadata__", Dict{String, Any}()))
-	labels = paddleocr_labels(stored, source.folder, path)
-	architecture = if is_ppocrv5(header)
-		ppocrv5_name(source.folder)
+	labels, architecture = if endswith(source.weights, ".pdiparams")
+		paddle_inference_labels(source.folder), ppocrv5_name(source.folder, "")
 	else
-		middle = Int(header["model.backbone.encoder.convolution.stem1.convolution.weight"]["shape"][1])
-		"PP-OCRv6_$(only(v for (v, spec) in PPOCR_VARIANTS if spec.stem[1] == middle))_rec"
+		bytes = read(source.weights)
+		n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
+		header = JSON.parse(String(bytes[9:8 + n]))
+		stored = Dict{String, Any}(String(k) => v for (k, v) in get(header, "__metadata__", Dict{String, Any}()))
+		paddleocr_labels(stored, source.folder, path), if is_ppocrv5(header)
+			ppocrv5_name(source.folder)
+		else
+			middle = Int(header["model.backbone.encoder.convolution.stem1.convolution.weight"]["shape"][1])
+			"PP-OCRv6_$(only(v for (v, spec) in PPOCR_VARIANTS if spec.stem[1] == middle))_rec"
+		end
 	end
 	(task = "recognition", architecture = architecture, vgsl = "", height = 48, channels = 3,
 		layers = vgsl_layer.(SubString{String}[]), alphabet = labels[2:end], normalisation = nothing,

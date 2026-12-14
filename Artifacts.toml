@@ -23,6 +23,10 @@ git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
     sha256 = "9c27b2b10e14c8b99d87f048ecd16088ac83c7388a2f50c5f1a2bdfe35e18efc"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/kiessling-2020.tar.gz"
 
+[kohandocr]
+git-tree-sha1 = "b3abfb3dc5d105e80b14b809fd90790b385e03b8"
+lazy = true
+
 [ndlkotenocr]
 git-tree-sha1 = "a13fea6db0b944a129ce91cc77ef584d48dafc10"
 lazy = true
@@ -69,6 +73,10 @@ git-tree-sha1 = "5cb4c2c39fe83db978be9daa2e54ea45b7d18e61"
     [[pp-doclayoutv4.download]]
     sha256 = "3145565458ac825afb62b0247ea564c15b3b3520705fed3a9edba2d200bb8341"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-doclayoutv4.tar.gz"
+
+[pp-ocrv5-server-rec]
+git-tree-sha1 = "fede223a9c356d7967fb14fb1b4f73de88dbfd77"
+lazy = true
 
 [pp-ocrv6-medium]
 git-tree-sha1 = "98b48375d021988d15e1711f31624d6e166a0459"

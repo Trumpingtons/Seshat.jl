@@ -129,57 +129,6 @@ function mlp(layers::Vector{Affine}, x::AbstractMatrix{Float32})
 end
 
 """
-A layer of a block of HGNetV2: a convolution of `kernel` by `kernel` with its batch normalisation and ReLU (`conv`), or,
-in a light block, a convolution of 1 by 1 with its batch normalisation (`pointwise`), then a depthwise convolution
-with its batch normalisation and ReLU (`depthwise`).
-"""
-struct HGLayer
-	conv::Union{Dense, Nothing}
-	pointwise::Union{Pointwise, Nothing}
-	depthwise::Union{Depthwise, Nothing}
-end
-
-(layer::HGLayer)(x::Array{Float32, 3}, workspace::PPOCRWorkspace) =
-	layer.conv === nothing ? layer.depthwise(layer.pointwise(x)) : run_dense(layer.conv, x, workspace)
-
-"""
-A block of HGNetV2 (`HGNetV2BasicLayer`): its layers in turn, the input and each layer's output side by side, then a
-convolution of 1 by 1 to half the block's channels (`squeeze`) and one to all of them (`excite`), each with its batch
-normalisation and ReLU, added to the input after the first block of a stage (`residual`).
-"""
-struct HGBlock
-	layers::Vector{HGLayer}
-	squeeze::Pointwise
-	excite::Pointwise
-	residual::Bool
-end
-
-function (block::HGBlock)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
-	outputs = Array{Float32, 3}[x]
-	h = x
-	for layer in block.layers
-		h = layer(h, workspace)
-		push!(outputs, h)
-	end
-	y = block.excite(block.squeeze(cat(outputs...; dims = 1)))
-	block.residual ? (y .+= x) : y
-end
-
-"""A stage of HGNetV2: a depthwise convolution of stride 2 with its batch normalisation (`downsample`, or none), then its blocks."""
-struct HGStage
-	downsample::Union{Depthwise, Nothing}
-	blocks::Vector{HGBlock}
-end
-
-function (stage::HGStage)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
-	stage.downsample === nothing || (x = stage.downsample(x))
-	for block in stage.blocks
-		x = block(x, workspace)
-	end
-	x
-end
-
-"""
 RT-DETR's `CSPRepLayer`: two convolutions of 1 by 1 with their batch normalisations and SiLU, the first followed by
 three RepVGG blocks (`bottlenecks`, each a convolution of 3 by 3 and one of 1 by 1, with their batch normalisations,
 added and through SiLU, here one convolution of 3 by 3, the other added at its centre), the two added.
@@ -260,7 +209,7 @@ struct DecoderLayer
 end
 
 """
-The network of PP-DocLayoutV4: HGNetV2's stem (`stem`, `stem4`) and stages (`stages`); the hybrid encoder's projections
+The network of PP-DocLayoutV4: its backbone, an HGNetV2 (`backbone`, hgnetv2.jl); the hybrid encoder's projections
 of the last three stages (`encoder_input`), its encoder layer on the coarsest (`aifi`), its top-down (`lateral`, `fpn`)
 and bottom-up (`downsample`, `pan`) paths; the decoder's projections of the three scales (`decoder_input`), the
 encoder's proposals (`enc_output`, `enc_norm`, `enc_score`, `enc_box`), the queries' position embedding (`query_pos`),
@@ -272,9 +221,7 @@ of the encoder and of the decoder, the points each head of the decoder samples o
 and damping of S2R and the scale the head of geometry reads (from 1, the finest).
 """
 struct DocLayoutNetwork
-	stem::NTuple{4, Dense}
-	stem4::Pointwise
-	stages::Vector{HGStage}
+	backbone::HGNetV2
 	encoder_input::Vector{Pointwise}
 	aifi::Vector{EncoderLayer}
 	lateral::Vector{Pointwise}
@@ -309,26 +256,11 @@ struct DocLayoutNetwork
 end
 
 """
-The three maps of HGNetV2's last three stages on the prepared page `x` (3, width, height): the stem, whose two branches
-side by side, a max pooling and two convolutions of 2 by 2 padded at the right and the bottom, quarter the page; then
-the four stages, each but the first halving the size.
+The three maps of HGNetV2's last three stages on the prepared page `x` (3, width, height): the stem quarters the page,
+then the four stages, each but the first halving the size.
 """
-function backbone_features(net::DocLayoutNetwork, x::Array{Float32, 3}, workspace::PPOCRWorkspace)
-	stem1, stem2a, stem2b, stem3 = net.stem
-	a = run_dense(stem1, x, workspace)
-	c = run_dense(stem2b, run_dense(stem2a, a, workspace), workspace)
-	# a max pooling of 2 by 2 and stride 1 of the map padded with zeros at the right and the bottom, as the map is never
-	# negative after ReLU, the edge repeated
-	joined = same_maxpool!(Array{Float32}(undef, size(a, 1) + size(c, 1), size(a, 2), size(a, 3)), a)
-	joined[size(a, 1) + 1:end, :, :] = c
-	y = net.stem4(run_dense(stem3, joined, workspace))
-	features = Array{Float32, 3}[]
-	for stage in net.stages
-		y = stage(y, workspace)
-		push!(features, y)
-	end
-	features[2:end]
-end
+backbone_features(net::DocLayoutNetwork, x::Array{Float32, 3}, workspace::PPOCRWorkspace) =
+	hgnet_v2_stages(net.backbone, x, workspace)[2:end]
 
 """
 The 2D sine position embedding of a map of `width` by `height` (channels, positions): for the position in row `h` and
@@ -645,36 +577,7 @@ function doclayout_network(tensors::AbstractDict{String, Tensor}, config::Abstra
 		Pointwise(ConvNorm(weight, (1, 1), (0, 0, 0, 0), 1, norm("$(n).1", out), :none))
 	end
 	backbone = config["backbone_config"]
-	stem_in, stem_mid, stem_out = Int.(backbone["stem_channels"])
-	b = "model.backbone.model"
-	stem1 = conv("$(b).embedder.stem1", stem_in, stem_mid, 3; stride = (2, 2), activation = :relu)
-	stem2a = conv("$(b).embedder.stem2a", stem_mid, stem_mid ÷ 2, 2; pad = (0, 1, 0, 1), activation = :relu)
-	stem2b = conv("$(b).embedder.stem2b", stem_mid ÷ 2, stem_mid, 2; pad = (0, 1, 0, 1), activation = :relu)
-	stem3 = conv("$(b).embedder.stem3", 2stem_mid, stem_mid, 3; stride = (2, 2), activation = :relu)
-	stem4 = conv("$(b).embedder.stem4", stem_mid, stem_out, 1; activation = :relu)
-	stages = map(eachindex(backbone["stage_in_channels"])) do s
-		in, mid, out = (Int(backbone[k][s]) for k in ("stage_in_channels", "stage_mid_channels", "stage_out_channels"))
-		kernel, light, layers = Int(backbone["stage_kernel_size"][s]), Bool(backbone["stage_light_block"][s]), Int(backbone["stage_numb_of_layers"][s])
-		n = "$(b).encoder.stages.$(s - 1)"
-		stride = Int(backbone["stage_downsample_strides"][s])
-		downsample = Bool(backbone["stage_downsample"][s]) ?
-			Depthwise(conv("$(n).downsample", in, in, 3; stride = (stride, stride), groups = in)) : nothing
-		blocks = map(1:Int(backbone["stage_num_blocks"][s])) do k
-			first_in = k == 1 ? in : out
-			m = "$(n).blocks.$(k - 1)"
-			hl = map(1:layers) do l
-				c_in = l == 1 ? first_in : mid
-				ln = "$(m).layers.$(l - 1)"
-				light ? HGLayer(nothing, Pointwise(conv("$(ln).conv1", c_in, mid, 1)),
-						Depthwise(conv("$(ln).conv2", mid, mid, kernel; groups = mid, activation = :relu))) :
-					HGLayer(Dense(conv(ln, c_in, mid, kernel; activation = :relu)), nothing, nothing)
-			end
-			total = first_in + layers * mid
-			HGBlock(hl, Pointwise(conv("$(m).aggregation.0", total, out ÷ 2, 1; activation = :relu)),
-				Pointwise(conv("$(m).aggregation.1", out ÷ 2, out, 1; activation = :relu)), k > 1)
-		end
-		HGStage(downsample, blocks)
-	end
+	hgnet = hgnet_v2(conv, "model.backbone.model", backbone)
 	channels = Int(config["encoder_hidden_dim"])
 	d = Int(config["hidden_size"])
 	# the maps of the last three stages (numbered from 1, after the stem, 0), which `backbone_features` gives
@@ -743,7 +646,7 @@ function doclayout_network(tensors::AbstractDict{String, Tensor}, config::Abstra
 		weight = reshape(get_tensor("model.deform_head.body.$(k).weight", (out, in, kernel, kernel)), kernel, kernel, in, out)
 		(weight = copy(weight), bias = copy(get_tensor("model.deform_head.body.$(k).bias", (out,))), dilation = dilation)
 	end
-	network = DocLayoutNetwork((Dense(stem1), Dense(stem2a), Dense(stem2b), Dense(stem3)), Pointwise(stem4), stages,
+	network = DocLayoutNetwork(hgnet,
 		encoder_input, aifi, lateral, fpn, downsample, pan, decoder_input,
 		affine("model.enc_output.0", d, d), layernorm("model.enc_output.1", d), affine("model.enc_score_head", d, labels), enc_box,
 		query_pos, layers, box_heads, affine("model.decoder.class_embed.$(last)", d, labels),

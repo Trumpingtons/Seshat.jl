@@ -55,6 +55,10 @@
 \setCJKfallbackfamilyfont{rm}{HaranoAjiGothic-Regular.otf}
 \setCJKfallbackfamilyfont{sf}{HaranoAjiGothic-Regular.otf}
 \xeCJKsetup{AutoFallBack = true}
+% Hangul, sans serif as the text, from UnDotum of Tectonic's bundle (unfonts-core), which the fonts above lack
+\newCJKfontfamily\hangulfont{UnDotum.ttf}
+\newcommand{\hangul}[1]{{\hangulfont #1}}
+
 
 \begin{document}
 \emergencystretch=3em
@@ -175,7 +179,8 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
   under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), Gujarati OCR (1.3 GB), PP-OCRv5
-  Devanagari, Thai, Telugu and Tamil (23 MB each), under the Apache 2.0 licence;
+  Devanagari, Thai, Telugu and Tamil (23 MB each), PP-OCRv5\_server\_rec (85 MB) and KoHandOCR (82 MB), under the
+  Apache 2.0 licence;
   and the
   other models of tessdata\_best, one for each language or script. The four largest, TRIDIS v2, PaddleOCR-VL-1.8,
   TrOCR Medieval Base and Gujarati OCR, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
@@ -2538,6 +2543,34 @@ page in Thai, 13 of a page in Telugu and 34 of a page in Tamil, the same line im
 same text as PaddleOCR 3.8.0 on every line, and its probabilities are within 0.0002 of those of the port to
 Transformers 5.8.1.
 
+\textbf{PP-OCRv5\_server\_rec and KoHandOCR.} PaddleOCR's server recognition model of PP-OCRv5, of Chinese, English
+and Japanese, has the neck and head of the mobile models on a larger backbone, PP-HGNetV2, whose stages shrink a line
+four times down its height and once along it; the last map is averaged over three rows and two columns, so that a
+line 48 pixels high gives one step for every eight pixels of its width. \fn{load\_model(:pp\_ocrv5\_server\_rec)}
+gives a \fn{PPOCRV5Recogniser} of it (18,383 characters, 21.1 million weights), downloaded the first time (85 MB).
+Models fine-tuned from it are often published in PaddlePaddle's own format for inference, a program
+(\texttt{inference.json}), its weights (\texttt{inference.pdiparams}) and PaddleOCR's settings with the characters
+(\texttt{inference.yml}); Seshat reads that format without PaddlePaddle, the tensors given the names of the port to
+Transformers in the order the network builds its layers. \fn{load\_model(:kohandocr)} reads so KoHandOCR,
+PP-OCRv5\_server\_rec fine-tuned by gaebalja626 on 1,992,366 lines, most of them Korean handwriting, with PP-OCRv5's
+11,945 Korean characters (82 MB). The tensors Seshat reads from PaddlePaddle's format of PP-OCRv5\_server\_rec equal
+those of its safetensors file, all 458; its probabilities are within 0.0001 of those of the port to Transformers 5.8.1;
+and on the 1,000 lines of handwriting KoHandOCR's authors evaluate it on, Seshat reads the same text as PaddleOCR 3.8.0
+on every line, a CER of 4.44\%, when PaddleOCR reads them one at a time (4.62\% when it reads them in batches of 64,
+each line padded to the widest of its batch, as its model card reports).
+
+\textbf{Hangul syllables.} Of KoHandOCR's 11,945 characters, 11,172 are Hangul syllables, every one Unicode encodes.
+Hangul writes each syllable as a block of an initial consonant, one of 19 (\hangul{ㄱ, ㄲ, ㄴ, ㄷ}\ldots, among them the
+silent \hangul{ㅇ} of a syllable that begins with a vowel); a vowel, one of 21 (\hangul{ㅏ, ㅐ, ㅑ}\ldots\ \hangul{ㅢ, ㅣ});
+and a final consonant, one of 27, or none: $19 \times 21 \times 28 = 11{,}172$. Unicode encodes every combination in
+advance, whether a word uses it or not, from \hangul{가} (U+AC00) to \hangul{힣} (U+D7A3), the code point of each
+syllable computed from its parts as \texttt{0xAC00} + (initial $\times$ 21 + vowel) $\times$ 28 + final
+(\nmcite{unicode2025}{The Unicode Consortium, 2025}, \S 3.12, Conjoining Jamo Behavior): \hangul{한}, of \hangul{ㅎ}
+(initial 18), \hangul{ㅏ} (vowel 0) and \hangul{ㄴ} (final 4), is \texttt{0xAC00} + (18 $\times$ 21 + 0) $\times$ 28
++ 4 = U+D55C. Most of these syllables are never written: the earlier Korean standard character set, KS X 1001, encodes
+only the 2,350 most used, which cover nearly all modern text. KoHandOCR can write any of the 11,172, but reads well
+only those its training lines held often enough.
+
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
@@ -3304,6 +3337,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}
 \nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}
 \nmref{torresaguilar2025}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER. arXiv:2503.22714. \href{https://doi.org/10.48550/arXiv.2503.22714}{\color{pblue}doi:10.48550/arXiv.2503.22714}}
+\nmref{unicode2025}{The Unicode Consortium (2025). \emph{The Unicode Standard, Version 17.0.0}. South San Francisco: The Unicode Consortium. ISBN 978-1-936213-35-1. \href{https://www.unicode.org/versions/Unicode17.0.0/}{\color{pblue}https://www.unicode.org/versions/Unicode17.0.0/}}
 \nmref{yang2022}{Yang, Y.-Y., Hira, M., Ni, Z., Astafurov, A., Chen, C., Puhrsch, C., Pollack, D., Genzel, D., Greenberg, D., Yang, E. Z., Lian, J., Hwang, J., Chen, J., Goldsborough, P., Narenthiran, S., Watanabe, S., Chintala, S. and Quenneville-Bélair, V. (2022). TorchAudio: building blocks for audio and speech processing. \emph{ICASSP 2022 -- 2022 IEEE International Conference on Acoustics, Speech and Signal Processing}, 6982--6986. \nmdoi{10.1109/ICASSP43922.2022.9747236}}
 \nmref{zhang2021}{Zhang, H., Wang, Y., Dayoub, F. and Sünderhauf, N. (2021). VarifocalNet: an IoU-aware dense object detector. \emph{2021 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 8510--8519. \nmdoi{10.1109/CVPR46437.2021.00841}}
 \nmref{zhang2026}{Zhang, Y., Wang, X., Lin, M., Zhang, Y., Deng, P., Sun, T., Gao, T., Zhang, Z., Liu, J., Zhou, C., Liu, H., Liang, S., Cui, C., Liu, Y., Yu, D. and Ma, Y. (2026). PP-OCRv6: from 1.5M to 34.5M parameters, surpassing billion-scale VLMs on OCR tasks. arXiv:2606.13108. \href{https://doi.org/10.48550/arXiv.2606.13108}{\color{pblue}doi:10.48550/arXiv.2606.13108}}

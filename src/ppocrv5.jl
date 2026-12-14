@@ -1,24 +1,33 @@
 # Ported from PaddleOCR 3.8 (ppocr/modeling/backbones/rec_lcnetv3.py, ppocr/modeling/necks/rnn.py), Copyright
 # PaddlePaddle Authors, Apache License 2.0, and from Transformers 5.8.1 (models/pp_lcnet_v3/modeling_pp_lcnet_v3.py,
-# models/pp_ocrv5_mobile_rec/modeling_pp_ocrv5_mobile_rec.py), Copyright The HuggingFace Team, Apache License 2.0:
-# see NOTICE.md.
-# PP-OCRv5's mobile recognition models, those PaddlePaddle trained for one script each (devanagari_PP-OCRv5_mobile_rec,
-# th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec), as safetensors files with the names of the Transformers port: a backbone, PP-LCNetV3, of
-# depthwise separable convolutions, which turns the line, in colour and 48 pixels high, into one column of features for
-# every 8 pixels of its width; a neck (EncoderWithSVTR) of convolutions along the line and two Transformer blocks; and
-# a linear head, read by CTC. Each layer of the backbone sums, in training, several convolutions and its input (a
-# `LearnableRepLayer`); they are added here into one convolution with a bias, as PaddleOCR reparametrises them for
-# inference, each batch normalisation folded in. The lines are prepared as PaddleOCR prepares them (`paddleocr_input`).
+# models/pp_ocrv5_mobile_rec/modeling_pp_ocrv5_mobile_rec.py, models/pp_ocrv5_server_rec/modeling_pp_ocrv5_server_rec.py),
+# Copyright The HuggingFace Team, Apache License 2.0: see NOTICE.md.
+# PP-OCRv5's recognition models, as safetensors files with the names of the Transformers port, or in PaddlePaddle's own
+# format (paddle_inference.jl). Its mobile models, those PaddlePaddle trained for one script each
+# (devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec...), have a
+# backbone, PP-LCNetV3, of depthwise separable convolutions; its server model, PP-OCRv5_server_rec, and the models
+# fine-tuned from it, an HGNetV2 (hgnetv2.jl) of ordinary convolutions in dense blocks, five times as many weights.
+# Either turns the line, in colour and 48 pixels high, into features 3 rows high with a column for every 4 pixels of
+# its width, which an average over each 3 rows and 2 columns makes one row with a column for every 8 pixels; a neck
+# (EncoderWithSVTR) of convolutions along the line and two Transformer blocks follows, the same in both, and a linear
+# head, read by CTC. Each layer of PP-LCNetV3 sums, in training, several convolutions and its
+# input (a `LearnableRepLayer`); they are added here into one convolution with a bias, as PaddleOCR reparametrises them
+# for inference, each batch normalisation folded in. The lines are prepared as PaddleOCR prepares them
+# (`paddleocr_input`).
 
 """
-The configuration of a PP-OCRv5 mobile recognition model, from its `config.json`: each layer of its backbone, with
-its kernel, input and output channels (scaled, as PP-LCNetV3 scales them, `make_divisible`), stride (height, width) and
-whether it has a squeeze-and-excitation, the channels of its stem, and its neck's channels, Transformer blocks, heads
-of attention, hidden channels of their MLP and kernel along the line.
+The configuration of a PP-OCRv5 recognition model, from its `config.json`: for a mobile model, each layer of its
+backbone, PP-LCNetV3, with its kernel, input and output channels (scaled, as PP-LCNetV3 scales them,
+`make_divisible`), stride (height, width) and whether it has a squeeze-and-excitation, and the channels of its stem;
+for a server model, the `backbone_config` of its HGNetV2 (`hgnet`, empty for a mobile model); the channels of the
+backbone's output (`features`); and its neck's channels, Transformer blocks, heads of attention, hidden channels of
+their MLP and kernel along the line, and its outputs.
 """
 struct PPOCRV5Config
 	stem::Int
 	blocks::Vector{NamedTuple{(:name, :kernel, :in, :out, :stride, :se), Tuple{String, Int, Int, Int, NTuple{2, Int}, Bool}}}
+	hgnet::Dict{String, Any}
+	features::Int
 	dims::Int
 	depth::Int
 	heads::Int
@@ -33,10 +42,36 @@ function make_divisible(value::Real, divisor::Int)
 	rounded < 0.9 * value ? rounded + divisor : rounded
 end
 
-"""The configuration of the PP-OCRv5 mobile recognition model of `config`, the parsed `config.json` of `source`."""
+"""
+The settings of the HGNetV2 of PP-OCRv5's server recognition model that are not those of `HGNetV2Config`'s defaults,
+as `PPOCRV5ServerRecConfig` gives them when its configuration names none: the strides of a line, every stage shrinking
+it, its first, third and fourth down its height, its second along it.
+"""
+const PPOCRV5_SERVER_BACKBONE = Dict{String, Any}("stem_strides" => [2, 1, 1, 1, 1], "stage_downsample" => [true, true, true, true],
+	"stage_downsample_strides" => [[2, 1], [1, 2], [2, 1], [2, 1]])
+
+"""
+The configuration of the PP-OCRv5 recognition model of `config`, the parsed `config.json` of `source`: a mobile model
+(`model_type` pp_ocrv5_mobile_rec) or a server model (pp_ocrv5_server_rec), whose settings left out are those of
+Transformers' `PPOCRV5ServerRecConfig` and `HGNetV2Config`.
+"""
 function ppocrv5_config(config::AbstractDict, source::AbstractString)
-	get(config, "model_type", "") == "pp_ocrv5_mobile_rec" ||
-		error("$(source) is not the configuration of a PP-OCRv5 mobile recognition model (model_type pp_ocrv5_mobile_rec).")
+	kind = get(config, "model_type", "")
+	kind in ("pp_ocrv5_mobile_rec", "pp_ocrv5_server_rec") ||
+		error("$(source) is not the configuration of a PP-OCRv5 recognition model (model_type pp_ocrv5_mobile_rec or pp_ocrv5_server_rec).")
+	kernel = Int.(get(config, "conv_kernel_size", [1, 3]))
+	kernel[1] == 1 || error("The neck of $(source) has a kernel of $(kernel[1]) rows; PP-OCRv5's has one.")
+	dims = Int(get(config, "hidden_size", 120))
+	get(config, "hidden_act", "silu") == "silu" || error("The neck of $(source) is not of SiLU, as PP-OCRv5's.")
+	neck = (dims, Int(get(config, "depth", 2)), Int(get(config, "num_attention_heads", 8)),
+		trunc(Int, dims * Float64(get(config, "mlp_ratio", 2.0))), kernel[2], Int(config["head_out_channels"]))
+	if kind == "pp_ocrv5_server_rec"
+		hgnet = merge(PPOCRV5_SERVER_BACKBONE, Dict{String, Any}(String(k) => v for (k, v) in get(config, "backbone_config", Dict{String, Any}())))
+		get(hgnet, "hidden_act", "relu") == "relu" || error("The HGNetV2 of $(source) is not of ReLU, as PP-OCRv5's server model.")
+		features = Int(last(get(hgnet, "stage_out_channels", [128, 512, 1024, 2048])))
+		return PPOCRV5Config(0, NamedTuple{(:name, :kernel, :in, :out, :stride, :se), Tuple{String, Int, Int, Int, NTuple{2, Int}, Bool}}[],
+			hgnet, features, neck...)
+	end
 	backbone = config["backbone_config"]
 	scale, divisor = Float64(get(backbone, "scale", 0.95)), Int(get(backbone, "divisor", 16))
 	get(backbone, "hidden_act", "hardswish") == "hardswish" && get(backbone, "conv_symmetric_num", 4) == 4 &&
@@ -46,12 +81,7 @@ function ppocrv5_config(config::AbstractDict, source::AbstractString)
 	blocks = [(name = "$(i - 1).$(j - 1)", kernel = Int(b[1]), in = make_divisible(b[2] * scale, divisor),
 		out = make_divisible(b[3] * scale, divisor), stride = stride(b[4]), se = Bool(b[5]))
 		for (i, stage) in enumerate(backbone["block_configs"]) for (j, b) in enumerate(stage)]
-	kernel = Int.(get(config, "conv_kernel_size", [1, 3]))
-	kernel[1] == 1 || error("The neck of $(source) has a kernel of $(kernel[1]) rows; PP-OCRv5's has one.")
-	dims = Int(get(config, "hidden_size", 120))
-	PPOCRV5Config(make_divisible(Int(get(backbone, "stem_channels", 16)) * scale, divisor), blocks, dims, Int(get(config, "depth", 2)),
-		Int(get(config, "num_attention_heads", 8)), trunc(Int, dims * Float64(get(config, "mlp_ratio", 2.0))), kernel[2],
-		Int(config["head_out_channels"]))
+	PPOCRV5Config(make_divisible(Int(get(backbone, "stem_channels", 16)) * scale, divisor), blocks, Dict{String, Any}(), blocks[end].out, neck...)
 end
 
 """
@@ -126,6 +156,28 @@ struct LCNetV3Block
 	pointwise::LearnableRep{Pointwise}
 end
 
+"""The backbone of PP-OCRv5's mobile recognition models, PP-LCNetV3: its stem (`stem`) and its layers (`blocks`)."""
+struct LCNetV3Backbone
+	stem::Dense
+	blocks::Vector{LCNetV3Block}
+end
+
+"""
+The map of the backbone `backbone` on the prepared line `input` (channels, width, height), in the buffers of
+`workspace`: PP-LCNetV3's stem and layers, or the last stage of an HGNetV2.
+"""
+function backbone_map(backbone::LCNetV3Backbone, input::Array{Float32, 3}, workspace::PPOCRWorkspace)
+	y = dense!(buffer(workspace, :stem, output_size(backbone.stem, input)...), backbone.stem, input, workspace)
+	for block in backbone.blocks
+		token = rep!(buffer(workspace, :token, output_size(block.depthwise, y)...), block.depthwise, y)
+		block.se === nothing || squeeze_excite!(token, block.se)
+		y = rep!(buffer(workspace, :features, output_size(block.pointwise, token)...), block.pointwise, token)
+	end
+	y
+end
+
+backbone_map(backbone::HGNetV2, input::Array{Float32, 3}, workspace::PPOCRWorkspace) = last(hgnet_v2_stages(backbone, input, workspace))
+
 """
 The neck of PP-OCRv5's mobile recognition models, `EncoderWithSVTR`: the backbone's features reduced by a convolution
 along the line (`conv1`) and one of 1 by 1 (`conv2`), the Transformer blocks over the columns, a layer normalisation,
@@ -145,9 +197,11 @@ end
 """
 	PPOCRV5Recogniser
 
-A mobile recognition model of PP-OCRv5 that PaddlePaddle trained for one script, as devanagari_PP-OCRv5_mobile_rec,
-th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec, read from the folder PaddlePaddle publishes it in ([`load_paddleocr`](@ref)): its name, as
-PaddlePaddle names it (`name`); its backbone (`stem`, `blocks`), neck and head (`head_weight`, `head_bias`, an output
+A recognition model of PP-OCRv5: one of its mobile models that PaddlePaddle trained for one script, as
+devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec, or its server
+model, PP-OCRv5_server_rec, or a model fine-tuned from it, read from the folder PaddlePaddle publishes it in, or a
+folder of PaddlePaddle's own format ([`load_paddleocr`](@ref)): its name, as PaddlePaddle names it (`name`); its
+configuration (`config`); its backbone (PP-LCNetV3 or HGNetV2), neck and head (`head_weight`, `head_bias`, an output
 for each label, the blank first); its `codec` (the text of each label); the `height` it reads its lines at, 48 pixels,
 in colour, as PaddleOCR prepares them; the `metadata` Seshat keeps of it; the tensors it was read from (`tensors`), as
 [`weight_tensors`](@ref) gives them; the workspaces its readings reuse (`workspaces`, one for each thread reading at a
@@ -157,8 +211,7 @@ checksum of the file it was read from (`sha256`).
 struct PPOCRV5Recogniser <: AbstractRecogniser
 	name::String
 	config::PPOCRV5Config
-	stem::Dense
-	blocks::Vector{LCNetV3Block}
+	backbone::Union{LCNetV3Backbone, HGNetV2}
 	neck::SVTREncoder
 	head_weight::Matrix{Float32}
 	head_bias::Vector{Float32}
@@ -174,17 +227,11 @@ end
 Base.show(io::IO, model::PPOCRV5Recogniser) = print(io, "PPOCRV5Recogniser(", model.name, ", ", length(model.codec), " labels, height ", model.height, ")")
 
 """
-The PP-OCRv5 mobile recognition model of the tensors `tensors` of the safetensors file `source`, as PaddlePaddle
-publishes it with the names of the Transformers port, of the configuration `config` ([`ppocrv5_config`](@ref)), named
-`name`, with the labels `labels` (the blank first, as `""`), the checksum `sha256` of the file and the `metadata` Seshat
-keeps of it. The layer normalisations of its Transformer blocks have PaddleOCR's epsilon, 1e-5, that after them 1e-6.
+The backbone of a PP-OCRv5 mobile recognition model of the configuration `config`, PP-LCNetV3, read by `get_tensor`,
+`norm` and `conv` ([`paddle_reader`](@ref)): its stem and its layers, each a depthwise `LearnableRep`, a
+squeeze-and-excitation or none, and a pointwise one.
 """
-function ppocrv5_model(tensors::AbstractDict{String, Tensor}, config::PPOCRV5Config, name::AbstractString, labels::Vector{String},
-		source::AbstractString; sha256::AbstractString = "", metadata::AbstractDict = Dict{String, Any}())
-	length(labels) == config.outputs ||
-		error("$(source) has $(config.outputs) outputs, and its preprocessor_config.json $(length(labels)) characters with the blank.")
-	read, get_tensor, norm, conv = paddle_reader(tensors, source)
-	linear(n, in, out) = (permutedims(reshape(get_tensor("$(n).weight", (out, in)), in, out)), get_tensor("$(n).bias", (out,)))
+function lcnet_v3(get_tensor, norm, conv, config::PPOCRV5Config)
 	stem = Dense(conv("model.backbone.encoder.convolution", 3, config.stem, 3; stride = (2, 2)))
 	blocks = map(config.blocks) do b
 		stage, k = split(b.name, '.')
@@ -200,7 +247,24 @@ function ppocrv5_model(tensors::AbstractDict{String, Tensor}, config::PPOCRV5Con
 		end
 		LCNetV3Block(depthwise, se, learnable_rep(get_tensor, norm, conv, "$(n).pointwise_convolution", b.in, b.out, 1, (1, 1), false))
 	end
-	features, dims, reduced = config.blocks[end].out, config.dims, config.blocks[end].out ÷ 8
+	LCNetV3Backbone(stem, blocks)
+end
+
+"""
+The PP-OCRv5 recognition model of the tensors `tensors` of `source`, with the names of the Transformers port, as
+PaddlePaddle publishes it in safetensors files (or as [`paddle_inference_tensors`](@ref) names those of its own
+format), of the configuration `config` ([`ppocrv5_config`](@ref)), mobile or server, named
+`name`, with the labels `labels` (the blank first, as `""`), the checksum `sha256` of the file and the `metadata` Seshat
+keeps of it. The layer normalisations of its Transformer blocks have PaddleOCR's epsilon, 1e-5, that after them 1e-6.
+"""
+function ppocrv5_model(tensors::AbstractDict{String, Tensor}, config::PPOCRV5Config, name::AbstractString, labels::Vector{String},
+		source::AbstractString; sha256::AbstractString = "", metadata::AbstractDict = Dict{String, Any}())
+	length(labels) == config.outputs ||
+		error("$(source) has $(config.outputs) outputs, and $(length(labels)) characters with the blank.")
+	read, get_tensor, norm, conv = paddle_reader(tensors, source)
+	linear(n, in, out) = (permutedims(reshape(get_tensor("$(n).weight", (out, in)), in, out)), get_tensor("$(n).bias", (out,)))
+	backbone = isempty(config.hgnet) ? lcnet_v3(get_tensor, norm, conv, config) : hgnet_v2(conv, "model.backbone", config.hgnet)
+	features, dims, reduced = config.features, config.dims, config.features ÷ 8
 	svtr = map(0:config.depth - 1) do k
 		n = "head.encoder.svtr_block.$(k)"
 		qkv, proj, fc1, fc2 = linear("$(n).self_attn.qkv", dims, 3dims), linear("$(n).self_attn.projection", dims, dims),
@@ -217,23 +281,18 @@ function ppocrv5_model(tensors::AbstractDict{String, Tensor}, config::PPOCRV5Con
 		Dense(conv("$(c).3", 2features, reduced, (1, config.kernel); activation = :silu)),
 		Pointwise(conv("$(c).4", reduced, dims, 1; activation = :silu)))
 	head_weight, head_bias = linear("head.head", dims, config.outputs)
-	PPOCRV5Recogniser(String(name), config, stem, blocks, neck, head_weight, head_bias, labels, 48, Dict{String, Any}(metadata), read,
+	PPOCRV5Recogniser(String(name), config, backbone, neck, head_weight, head_bias, labels, 48, Dict{String, Any}(metadata), read,
 		PPOCRWorkspace[], ReentrantLock(), String(sha256))
 end
 
 """
 The probability of each label of `model` (rows, the blank first) at each column of the output (columns), for the
-prepared line `x` (width, height, 3): the stem, the layers of the backbone, the average pooling of 3 rows and 2
-columns, which halves the width, the neck, the head and a softmax over the labels, in the buffers of `workspace`.
+prepared line `x` (width, height, 3): the backbone, the average pooling of 3 rows and 2 columns, which halves the
+width, the neck, the head and a softmax over the labels, in the buffers of `workspace`.
 """
 function ppocrv5_probabilities(model::PPOCRV5Recogniser, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace = PPOCRWorkspace())
 	input = permutedims!(buffer(workspace, :input, size(x, 3), size(x, 1), size(x, 2)), x, (3, 1, 2))
-	y = dense!(buffer(workspace, :stem, output_size(model.stem, input)...), model.stem, input, workspace)
-	for block in model.blocks
-		token = rep!(buffer(workspace, :token, output_size(block.depthwise, y)...), block.depthwise, y)
-		block.se === nothing || squeeze_excite!(token, block.se)
-		y = rep!(buffer(workspace, :features, output_size(block.pointwise, token)...), block.pointwise, token)
-	end
+	y = backbone_map(model.backbone, input, workspace)
 	# the average of 3 rows and 2 columns, without padding, as PaddleOCR's `avg_pool2d` in inference
 	channels, width, height = size(y)
 	height ÷ 3 == 1 || error("A line of PP-OCRv5 is $(height) rows high after its backbone, where its neck reads 3.")
@@ -315,20 +374,25 @@ how many times narrower than the line it is), for `write_model_summary` and the 
 function ppocrv5_layers(model::PPOCRV5Recogniser)
 	count(prefix) = sum(t -> t.count, (t for t in model.tensors if startswith(t.name, prefix)); init = 0)
 	config = model.config
-	height, divisor = model.height ÷ 2, 2
 	output(h, c, d) = Dict("height" => h, "channels" => c, "width_divisor" => d)
-	layers = Dict{String, Any}[]
-	push!(layers, Dict{String, Any}("kind" => "convolution", "name" => "backbone.stem", "kernel" => [3, 3], "filters" => config.stem,
-		"stride" => [2, 2], "weights" => count("model.backbone.encoder.convolution."), "output" => output(height, config.stem, divisor)))
-	for b in config.blocks
-		height ÷= b.stride[1]
-		divisor *= b.stride[2]
-		stage, k = split(b.name, '.')
-		push!(layers, Dict{String, Any}("kind" => "lcnet block", "name" => "backbone.blocks.$(b.name)", "kernel" => [b.kernel, b.kernel],
-			"filters" => b.out, "stride" => collect(b.stride), "squeeze_excitation" => b.se,
-			"weights" => count("model.backbone.encoder.blocks.$(stage).layers.$(k)."), "output" => output(height, b.out, divisor)))
+	layers = if model.backbone isa HGNetV2
+		first(hgnet_v2_layers(model.backbone, count, "model.backbone.embedder", "model.backbone.encoder.stages", output, model.height, 1))
+	else
+		height, divisor = model.height ÷ 2, 2
+		lcnet = Dict{String, Any}[Dict{String, Any}("kind" => "convolution", "name" => "backbone.stem", "kernel" => [3, 3], "filters" => config.stem,
+			"stride" => [2, 2], "weights" => count("model.backbone.encoder.convolution."), "output" => output(height, config.stem, divisor))]
+		for b in config.blocks
+			height ÷= b.stride[1]
+			divisor *= b.stride[2]
+			stage, k = split(b.name, '.')
+			push!(lcnet, Dict{String, Any}("kind" => "lcnet block", "name" => "backbone.blocks.$(b.name)", "kernel" => [b.kernel, b.kernel],
+				"filters" => b.out, "stride" => collect(b.stride), "squeeze_excitation" => b.se,
+				"weights" => count("model.backbone.encoder.blocks.$(stage).layers.$(k)."), "output" => output(height, b.out, divisor)))
+		end
+		lcnet
 	end
-	features, dims, reduced = config.blocks[end].out, config.dims, config.blocks[end].out ÷ 8
+	divisor = last(layers)["output"]["width_divisor"]
+	features, dims, reduced = config.features, config.dims, config.features ÷ 8
 	divisor *= 2
 	push!(layers, Dict{String, Any}("kind" => "avgpool", "window" => [3, 2], "weights" => 0, "output" => output(1, features, divisor)))
 	neck(k, kernel, filters) = Dict{String, Any}("kind" => "convolution", "name" => "neck.conv_block.$(k)", "kernel" => kernel,
@@ -373,18 +437,23 @@ end
 	check_model(model::PPOCRV5Recogniser; text = nothing, source = nothing) -> NamedTuple
 
 The checks of the PP-OCRv5 model `model`, as [`check_model`](@ref) makes them of PP-OCRv6: with `source`, the folder it
-was loaded from or its safetensors file, its weights against the network of its configuration, tensor by tensor (each
+was loaded from (in PaddlePaddle's format, its tensors as Seshat names them) or its safetensors file, its weights against the network of its configuration, tensor by tensor (each
 of the file's tensors read, by its name and shape, and none left over); its characters against its output layer; with
 `text`, the characters of `text` it lacks, in NFC, as PaddlePaddle writes its characters; and the entries of its metadata.
 """
 function check_model(model::PPOCRV5Recogniser; text::Union{AbstractString, Nothing} = nothing, source::Union{AbstractString, Nothing} = nothing)
 	rows = Any[]
 	if source !== nothing
-		bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
-		n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
-		header = JSON.parse(String(bytes[9:8 + n]))
-		found = Dict{String, Vector{Int}}(String(k) => Int.(e["shape"]) for (k, e) in header
-			if k != "__metadata__" && !endswith(k, "num_batches_tracked"))
+		found = if isdir(source) && is_paddle_inference_folder(source) && !is_paddleocr_folder(source)
+			# a model in PaddlePaddle's format: its tensors as Seshat names them, the shape of each as the program gives it
+			Dict{String, Vector{Int}}(k => t.shape for (k, t) in paddle_inference_tensors(source).tensors)
+		else
+			bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
+			n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
+			header = JSON.parse(String(bytes[9:8 + n]))
+			Dict{String, Vector{Int}}(String(k) => Int.(e["shape"]) for (k, e) in header
+				if k != "__metadata__" && !endswith(k, "num_batches_tracked"))
+		end
 		expected = Dict(t.name => t.shape for t in model.tensors)
 		for (index, name) in enumerate(sort!(collect(union(keys(found), keys(expected)))))
 			e, f = get(expected, name, nothing), get(found, name, nothing)
@@ -417,16 +486,20 @@ end
 model_vgsl(model::PPOCRV5Recogniser) = nothing
 model_architecture(model::PPOCRV5Recogniser) = model.name
 
-"""Whether the safetensors tensors `tensors` are those of a PP-OCRv5 mobile recognition model, by the name of its stem."""
-is_ppocrv5(tensors::AbstractDict) = haskey(tensors, "model.backbone.encoder.convolution.convolution.weight")
+"""
+Whether the safetensors tensors `tensors` are those of a PP-OCRv5 recognition model, by the name of its stem: of
+PP-LCNetV3 for a mobile model, of HGNetV2 for a server model.
+"""
+is_ppocrv5(tensors::AbstractDict) = haskey(tensors, "model.backbone.encoder.convolution.convolution.weight") ||
+	haskey(tensors, "model.backbone.embedder.stem1.convolution.weight")
 
 """
 The name PaddlePaddle gives the model in `folder`, the `model_name` of its `inference.yml`, as
-devanagari_PP-OCRv5_mobile_rec; PP-OCRv5_mobile_rec when it has none.
+devanagari_PP-OCRv5_mobile_rec or PP-OCRv5_server_rec; `default` when it has none.
 """
-function ppocrv5_name(folder)
+function ppocrv5_name(folder, default::AbstractString = "PP-OCRv5_mobile_rec")
 	file = folder === nothing ? "" : joinpath(folder, "inference.yml")
-	isfile(file) || return "PP-OCRv5_mobile_rec"
+	isfile(file) || return String(default)
 	m = match(r"^\s*model_name:\s*(?<name>\S+)\s*$"m, read(file, String))
-	m === nothing ? "PP-OCRv5_mobile_rec" : String(m[:name])
+	m === nothing ? String(default) : String(m[:name])
 end

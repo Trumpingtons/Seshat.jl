@@ -1,0 +1,7 @@
+# PaddleOCR 3.8.0 (PaddleX 3.8.0, PaddlePaddle 3.3.1), its TextRecognition with PP-OCRv5_server_rec, in PaddlePaddle's
+# own format (huggingface.co/PaddlePaddle/PP-OCRv5_server_rec, at the commit b26c358), and with KoHandOCR (its folder
+# rec, at the commit 246760d), one line at a time, on the lines Seshat cuts from paddleocr_page.jpg and
+# ppocrv5_korean.png where PP-OCRv6_medium_det finds them, given to it in blue, green and red: the text read on each
+# line (rec_text), in Seshat's order of the lines.
+server = ["1990年4月4日第七届全国人民代表大会第三次会议通过", "第七届全国人民代表大会第三次会议决定：", "一、批准香港特别行政区基本法起草委员会关于设立全国人民代表大会常务委员会", "香港特别行政区基本法委员会的建议。", "二、在《中华人民共和国香港特别行政区基本法》实施时，设立全国人民代表大会", "常务委员会香港特别行政区基本法委员会。"]
+kohandocr = ["(상오 10시 개의)", "(국기에향하야경례)", "(선열을위하야묵념)", "o의장 이승만 제5차 국회 개회하겠습니다.", "그러면 제4차 회의록 통과하겠습니다.", "(서기 제4차 회의록 낭독)", "회의에 교정할 것 있으면 지금 말씀하시요. 교", "정할 것 없으면 그대로 접수하겠습니다.", "지금 보고사항입니다.", "o사무총장 전규홍 보고하겠습니다.", "6월3일 제4차 회의시에 의장 명의로 온 축전 5", "통 외에 기후 입전된 것이 국민회강원도지부 외", "17처에서 왔기에 기간 본회의가 휴회 중인 관계", "상 직접 사무처에서 각자에 답전하였음을 보고합", "니다.", "귀 축전은 삼가 의원 동인과 더부러 감읍하오", "며 아울러 사의를 표하나이다."]
