@@ -40,7 +40,7 @@ jobs:
           mkdir -p "$SESHAT_BENCHMARK_RESULTS"
           lscpu | tee "$SESHAT_BENCHMARK_RESULTS/lscpu.txt"
       - name: The benchmark's environment
-        run: julia --color=yes --project=benchmark -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+        run: julia --color=yes --project=benchmark -e 'using Pkg; Pkg.Registry.add("General"); Pkg.resolve(); Pkg.instantiate()'
       - name: The pages and models of the cases
         shell: bash
         run: julia --color=yes --project=benchmark benchmark/prepare.jl $CASES
