@@ -20,8 +20,9 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | CATMuS-Print [Large] | CC BY 4.0 | [Zenodo](https://doi.org/10.5281/zenodo.10592716) |
 | NDLOCR-Lite 2 | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlocr-lite) |
 | NDLkotenOCR-Lite (RTMDet and PARSeq) | CC BY 4.0 | [the National Diet Library](https://github.com/ndl-lab/ndlkotenocr-lite) |
-| PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4, PP-OCRv5_server_rec | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
+| PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4, PP-OCRv5_server_rec, korean_PP-OCRv5_mobile_rec | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
 | KoHandOCR (its folder `rec`) | Apache 2.0 | [gaebalja626](https://huggingface.co/gaebalja626/KoHandOCR) |
+| korean-handwriting-rec (`inference.onnx` and `model/ppocrv5_korean_dict.yml`) | Apache 2.0 | [VerifiedIdiot](https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec) |
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
 | Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
@@ -137,11 +138,13 @@ PP-DocLayoutV4's (`models/hgnet_v2`), Copyright PaddlePaddle Authors and The Hug
 License 2.0, changed in being written in another language. `src/paddle_inference.jl` reads PaddlePaddle's own format
 of a model for inference as PaddlePaddle 3.3 writes it (the `TensorDesc` of `paddle/fluid/framework/framework.proto`),
 Copyright PaddlePaddle Authors, under the same licence. The models devanagari_PP-OCRv5_mobile_rec,
-th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec and PP-OCRv5_server_rec, which
-`load_model(:ppocrv5_devanagari)`, `load_model(:ppocrv5_thai)`, `load_model(:ppocrv5_telugu)`,
-`load_model(:ppocrv5_tamil)` and `load_model(:pp_ocrv5_server_rec)` download, are PaddlePaddle's, under the same
-licence; KoHandOCR, which `load_model(:kohandocr)` downloads, PP-OCRv5_server_rec fine-tuned for Korean handwriting, is
-gaebalja626's, under the same licence. The test page `test/data/ppocrv5_korean.png` is cut from page 1 of the National
+th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec, korean_PP-OCRv5_mobile_rec and
+PP-OCRv5_server_rec, which `load_model(:ppocrv5_devanagari)`, `load_model(:ppocrv5_thai)`,
+`load_model(:ppocrv5_telugu)`, `load_model(:ppocrv5_tamil)`, `load_model(:ppocrv5_korean)` and
+`load_model(:pp_ocrv5_server_rec)` download, are PaddlePaddle's, under the same licence; KoHandOCR, which
+`load_model(:kohandocr)` downloads, PP-OCRv5_server_rec fine-tuned for Korean handwriting, is gaebalja626's, under the
+same licence; korean-handwriting-rec, which `load_model(:korean_handwriting_rec)` downloads, korean_PP-OCRv5_mobile_rec
+fine-tuned for Korean handwriting and exported to ONNX, is VerifiedIdiot's, under the same licence. The test page `test/data/ppocrv5_korean.png` is cut from page 1 of the National
 Assembly of Korea's record of its 5th session of 8 June 1948, in its transcription into Hangul, by the National
 Assembly of the Republic of Korea, under the [Korea Open Government Licence Type
 1](https://www.kogl.or.kr/info/licenseType1.do), from [Wikimedia

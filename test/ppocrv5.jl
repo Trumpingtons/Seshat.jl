@@ -11,6 +11,11 @@
 # paddleocr_page.jpg and in ppocrv5_korean.png, the left column of page 1 of the National Assembly of Korea's record of
 # its 5th session of 8 June 1948, in its transcription into Hangul (국회회의록 제헌 1회 5차 국회본회의, 한글 텍스트화), by
 # the National Assembly of the Republic of Korea, under the Korea Open Government Licence Type 1, from Wikimedia Commons.
+# PaddlePaddle's mobile recognition model of PP-OCRv5 of Korean, korean_PP-OCRv5_mobile_rec (28 MB), and
+# korean-handwriting-rec (15 MB), korean_PP-OCRv5_mobile_rec fine-tuned for Korean handwriting and read from an ONNX
+# file, downloaded the first time: on the same lines of ppocrv5_korean.png, against PaddleOCR 3.8.0 with
+# korean_PP-OCRv5_mobile_rec in PaddlePaddle's own format, and against PaddleOCR's preparation and decoding of a line
+# with ONNX Runtime running korean-handwriting-rec (ppocrv5_korean_reference.toml).
 
 @testset "PP-OCRv5: PaddleOCR's text in Devanagari, Thai, Telugu and Tamil" begin
 	detector = load_segmenter(:pp_ocrv6_medium_det)
@@ -35,16 +40,28 @@ end
 		(reference["server"], reference["kohandocr"])
 end
 
+@testset "PP-OCRv5: PaddleOCR's text with korean_PP-OCRv5_mobile_rec and korean-handwriting-rec" begin
+	detector = load_segmenter(:pp_ocrv6_medium_det)
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "ppocrv5_korean_reference.toml"))
+	image = read_image(joinpath(DATA, "ppocrv5_korean.png"))
+	lines = segment(detector, image).lines
+	texts(name) = [p.text for p in recognise(load_model(name), image, lines)]
+	@test (texts(:ppocrv5_korean), texts(:korean_handwriting_rec)) == (reference["korean"], reference["korean_handwriting_rec"])
+end
+
 @testset "PP-OCRv5: described as the Transcription panel describes a model" begin
 	# the tensors and weights of each file, from its header, the counts of batches of its normalisations left out; of
-	# KoHandOCR's, as PaddlePaddle 3.3.1 reads its program; the characters, the space with them
+	# KoHandOCR's, as PaddlePaddle 3.3.1 reads its program; of korean-handwriting-rec's, as the Python package onnx reads
+	# its initializers; the characters, the space with them
 	for (name, architecture, tensors, weights, characters) in (
 			(:ppocrv5_devanagari, "devanagari_PP-OCRv5_mobile_rec", 884, 5_596_974, 569),
 			(:ppocrv5_thai, "th_PP-OCRv5_mobile_rec", 884, 5_591_650, 525),
 			(:ppocrv5_telugu, "te_PP-OCRv5_mobile_rec", 884, 5_593_586, 541),
 			(:ppocrv5_tamil, "ta_PP-OCRv5_mobile_rec", 884, 5_590_319, 514),
 			(:pp_ocrv5_server_rec, "PP-OCRv5_server_rec", 458, 21_094_553, 18_384),
-			(:kohandocr, "PP-OCRv5_server_rec", 458, 20_315_555, 11_946))
+			(:ppocrv5_korean, "korean_PP-OCRv5_mobile_rec", 884, 6_973_591, 11_946),
+			(:kohandocr, "PP-OCRv5_server_rec", 458, 20_315_555, 11_946),
+			(:korean_handwriting_rec, "korean_PP-OCRv5_mobile_rec", 216, 3_677_457, 11_948))
 		path = model_path(name)
 		model = load_model(name)
 		spec = model_specification(path)

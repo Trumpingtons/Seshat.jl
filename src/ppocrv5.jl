@@ -2,8 +2,8 @@
 # PaddlePaddle Authors, Apache License 2.0, and from Transformers 5.8.1 (models/pp_lcnet_v3/modeling_pp_lcnet_v3.py,
 # models/pp_ocrv5_mobile_rec/modeling_pp_ocrv5_mobile_rec.py, models/pp_ocrv5_server_rec/modeling_pp_ocrv5_server_rec.py),
 # Copyright The HuggingFace Team, Apache License 2.0: see NOTICE.md.
-# PP-OCRv5's recognition models, as safetensors files with the names of the Transformers port, or in PaddlePaddle's own
-# format (paddle_inference.jl). Its mobile models, those PaddlePaddle trained for one script each
+# PP-OCRv5's recognition models, as safetensors files with the names of the Transformers port, in PaddlePaddle's own
+# format (paddle_inference.jl), or as ONNX files exported from PyTorch (ppocrv5_onnx.jl). Its mobile models, those PaddlePaddle trained for one script each
 # (devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec...), have a
 # backbone, PP-LCNetV3, of depthwise separable convolutions; its server model, PP-OCRv5_server_rec, and the models
 # fine-tuned from it, an HGNetV2 (hgnetv2.jl) of ordinary convolutions in dense blocks, five times as many weights.
@@ -200,7 +200,7 @@ end
 A recognition model of PP-OCRv5: one of its mobile models that PaddlePaddle trained for one script, as
 devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec, or its server
 model, PP-OCRv5_server_rec, or a model fine-tuned from it, read from the folder PaddlePaddle publishes it in, or a
-folder of PaddlePaddle's own format ([`load_paddleocr`](@ref)): its name, as PaddlePaddle names it (`name`); its
+folder of PaddlePaddle's own format, or an ONNX file ([`load_paddleocr`](@ref)): its name, as PaddlePaddle names it (`name`); its
 configuration (`config`); its backbone (PP-LCNetV3 or HGNetV2), neck and head (`head_weight`, `head_bias`, an output
 for each label, the blank first); its `codec` (the text of each label); the `height` it reads its lines at, 48 pixels,
 in colour, as PaddleOCR prepares them; the `metadata` Seshat keeps of it; the tensors it was read from (`tensors`), as
@@ -437,7 +437,7 @@ end
 	check_model(model::PPOCRV5Recogniser; text = nothing, source = nothing) -> NamedTuple
 
 The checks of the PP-OCRv5 model `model`, as [`check_model`](@ref) makes them of PP-OCRv6: with `source`, the folder it
-was loaded from (in PaddlePaddle's format, its tensors as Seshat names them) or its safetensors file, its weights against the network of its configuration, tensor by tensor (each
+was loaded from (in PaddlePaddle's format, its tensors as Seshat names them; as an ONNX file, its tensors as the file names them) or its safetensors file, its weights against the network of its configuration, tensor by tensor (each
 of the file's tensors read, by its name and shape, and none left over); its characters against its output layer; with
 `text`, the characters of `text` it lacks, in NFC, as PaddlePaddle writes its characters; and the entries of its metadata.
 """
@@ -447,6 +447,9 @@ function check_model(model::PPOCRV5Recogniser; text::Union{AbstractString, Nothi
 		found = if isdir(source) && is_paddle_inference_folder(source) && !is_paddleocr_folder(source)
 			# a model in PaddlePaddle's format: its tensors as Seshat names them, the shape of each as the program gives it
 			Dict{String, Vector{Int}}(k => t.shape for (k, t) in paddle_inference_tensors(source).tensors)
+		elseif isdir(source) && is_ppocrv5_onnx_folder(source)
+			# a model as an ONNX file: its tensors by their names in the file, the shape of each in the file's order
+			Dict{String, Vector{Int}}(k => reverse(collect(size(t))) for (k, t) in read_onnx(joinpath(source, "inference.onnx")).file_tensors)
 		else
 			bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
 			n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))

@@ -265,7 +265,7 @@ end
 The checksum of the model in `folder`, of several files: the SHA-256 checksum of the SHA-256 checksums of its ONNX
 files and its list of characters, in the order of their names, each written in hexadecimal; for a folder of
 PaddlePaddle's, the checksum of its weights, `model.safetensors`, or `inference.pdiparams` in PaddlePaddle's own
-format; for a LoRA adapter, as PEFT saves one, that of its
+format, or `inference.onnx` for a PP-OCRv5 model as an ONNX file; for a LoRA adapter, as PEFT saves one, that of its
 matrices, `adapter_model.safetensors`; for NDLkotenOCR's folder `model-ver2`, that of its
 network's weights, `kotenseki-trocr-honkoku-ver2/pytorch_model.bin`.
 """
@@ -275,6 +275,8 @@ function folder_sha256(folder::AbstractString)
 	isfile(weights) && return bytes2hex(open(SHA.sha256, weights))
 	# a folder in PaddlePaddle's own format, by its weights
 	is_paddle_inference_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "inference.pdiparams")))
+	# a PP-OCRv5 model as an ONNX file, by that file
+	is_ppocrv5_onnx_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "inference.onnx")))
 	# a LoRA adapter, by its matrices
 	adapter = joinpath(folder, "adapter_model.safetensors")
 	isfile(adapter) && return bytes2hex(open(SHA.sha256, adapter))

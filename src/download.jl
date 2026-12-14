@@ -148,11 +148,12 @@ const MODELS = Dict(
 		"pp-ocrv6-medium-rec-characters", "", "", String[], "pp-ocrv6-medium-rec"),
 	# devanagari_PP-OCRv5_mobile_rec (huggingface.co/PaddlePaddle/devanagari_PP-OCRv5_mobile_rec_safetensors, PaddlePaddle,
 	# Apache 2.0), at the commit 4b1f198, and th_PP-OCRv5_mobile_rec (th_PP-OCRv5_mobile_rec_safetensors), at the commit
-	# 4cc4c99, te_PP-OCRv5_mobile_rec, at the commit 1949a6f, and ta_PP-OCRv5_mobile_rec, at the commit d1a8d42:
-	# PaddlePaddle's mobile recognition models of PP-OCRv5 of Devanagari, Thai, Telugu and Tamil, each its weights with the
+	# 4cc4c99, te_PP-OCRv5_mobile_rec, at the commit 1949a6f, ta_PP-OCRv5_mobile_rec, at the commit d1a8d42, and
+	# korean_PP-OCRv5_mobile_rec, at the commit 6ef525a: PaddlePaddle's mobile recognition models of PP-OCRv5 of
+	# Devanagari, Thai, Telugu, Tamil and Korean, each its weights with the
 	# names of the Transformers port, its configuration, its characters and PaddleOCR's settings for it (inference.yml,
 	# which names it), in one folder; load_model(:ppocrv5_devanagari), load_model(:ppocrv5_thai),
-	# load_model(:ppocrv5_telugu) and load_model(:ppocrv5_tamil) load them (ppocrv5.jl); their languages are those PaddleOCR's documentation of its models of text recognition names
+	# load_model(:ppocrv5_telugu), load_model(:ppocrv5_tamil) and load_model(:ppocrv5_korean) load them (ppocrv5.jl); their languages are those PaddleOCR's documentation of its models of text recognition names
 	(Symbol("ppocrv5_$(short)_$(part)") => PublishedModel(
 		"https://huggingface.co/PaddlePaddle/$(script)_PP-OCRv5_mobile_rec_safetensors/resolve/$(commit)/$(file)", file, sha256,
 		part == "weights" ? "ppocrv5-$(short)" : "ppocrv5-$(short)-$(part)", part == "weights" ? languages : "", "", part == "weights" ? ["CSLGZ...2025a"] : String[], "ppocrv5-$(short)")
@@ -176,7 +177,12 @@ const MODELS = Dict(
 				("weights", "model.safetensors", "f4bf5157774957d9cb62686fa56164993d817bcfe2309c2e5587ff79aea6dfb4"),
 				("characters", "preprocessor_config.json", "042baad2fa6d537d0e2261be1dce9d1b5141d9c00977cdecbf4a7a706698a1cd"),
 				("config", "config.json", "9529c4aa7f67172ffda2328cba42d5c713e10a1af62b11ee975d8a6cd8a2a900"),
-				("inference", "inference.yml", "89fdc03776d67b00f08e26dd3acc8e8e1f1c957c0d9cffdf5c9fd0e44fae084c"))))
+				("inference", "inference.yml", "89fdc03776d67b00f08e26dd3acc8e8e1f1c957c0d9cffdf5c9fd0e44fae084c"))),
+			("korean", "korean", "6ef525a357645ce46495c7ed1fef622c4e009e7a", "Korean, English", (
+				("weights", "model.safetensors", "d636a01a66c6efd9f344865fd43111f8d12098131e4d416c6c7488e1022fb162"),
+				("characters", "preprocessor_config.json", "b2ec2b91bcdbe548bee7aae5952921a36377caececf74705280df82dbb637d3d"),
+				("config", "config.json", "96481635294a6f65675f454e45367e43e375a559949f7dfddbe5d72cbd343404"),
+				("inference", "inference.yml", "75c8335db92fe9dfaa7495417a83ebaa33cc3746326ba3540eb06905a8f58053"))))
 		for (part, file, sha256) in files)...,
 	# PP-OCRv5_server_rec (huggingface.co/PaddlePaddle/PP-OCRv5_server_rec_safetensors, PaddlePaddle, Apache 2.0), at the
 	# commit 542979d: PaddlePaddle's server recognition model of PP-OCRv5, a backbone of PP-HGNetV2, its weights with the
@@ -206,6 +212,20 @@ const MODELS = Dict(
 			("weights", "inference.pdiparams", "50eae963fc8d4c1b8818214ef892f06f35f81f00b60e65ae8d1852e1c255d6e5"),
 			("program", "inference.json", "25364b509236b61dc13369e416f1098cbfb74420e7da04006aa0b7228bedd3b3"),
 			("inference", "inference.yml", "7a08b0a846c0dc442cb2e8948cda43cfbbbcea85f0bc8f1a7607b616bb03753b")))...,
+	# korean-handwriting-rec (huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec, Apache 2.0), at the commit 5daa70e:
+	# korean_PP-OCRv5_mobile_rec fine-tuned by VerifiedIdiot on Korean handwritten words, printed words of government
+	# forms and handwritten amounts, dates and signs, with PP-OCRv5's Korean characters and two more (₩, 〃), as an ONNX
+	# file exported from PyTorch (inference.onnx) and its settings for PaddleOCR with its characters
+	# (model/ppocrv5_korean_dict.yml, saved as inference.yml), in one folder; load_model(:korean_handwriting_rec) loads
+	# them (ppocrv5_onnx.jl); its language and training data are those of its model card
+	(Symbol("korean_handwriting_rec_$(part)") => PublishedModel(
+		"https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec/resolve/5daa70e3889a5bc4a6294ca47c584d387d00b654/$(path)",
+		file, sha256, part == "weights" ? "korean-handwriting-rec" : "korean-handwriting-rec-$(part)", part == "weights" ? "Korean" : "",
+		part == "weights" ? "AI Hub's Korean handwritten words, printed words of government forms and students' handwriting; generated lines of handwritten digits and signs" : "",
+		part == "weights" ? ["CSLGZ...2025a"] : String[], "korean-handwriting-rec")
+		for (part, path, file, sha256) in (
+			("weights", "inference.onnx", "inference.onnx", "30b50029ba534c22ee34b4a250f7cd79b6a74ff1439e6487835520710fbb314b"),
+			("inference", "model/ppocrv5_korean_dict.yml", "inference.yml", "65a89ddc425eecb0e5495e6533edbb5531ba52112db80f423624f3a7c9076bee")))...,
 	# PP-OCRv6_medium_det (huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_safetensors, PaddlePaddle, Apache 2.0), at the
 	# commit 4236c2b: PaddlePaddle's detection model of PP-OCRv6, which finds the lines of a page, its weights with the
 	# names of the Transformers port and its configuration, in one folder; load_segmenter(:pp_ocrv6_medium_det) loads
@@ -465,7 +485,8 @@ const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_med
 	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :biblia => "BiblIA_01",
 	:openiti_arabic => "OpenITI Printed Arabic", :ppocrv5_devanagari => "PP-OCRv5 Devanagari",
 	:ppocrv5_thai => "PP-OCRv5 Thai", :ppocrv5_telugu => "PP-OCRv5 Telugu", :ppocrv5_tamil => "PP-OCRv5 Tamil",
-	:pp_ocrv5_server_rec => "PP-OCRv5_server_rec", :kohandocr => "KoHandOCR")
+	:pp_ocrv5_server_rec => "PP-OCRv5_server_rec", :kohandocr => "KoHandOCR", :ppocrv5_korean => "PP-OCRv5 Korean",
+	:korean_handwriting_rec => "korean-handwriting-rec")
 
 # Earlier names of the published models, which still load them
 # and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
@@ -488,7 +509,8 @@ const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "
 	:newseye_austrian => "pylaia-newseye-austrian", :casia_hwdb2 => "pylaia-casia-hwdb2",
 	:paddleocr_vl => "paddleocr-vl-1.8", :paddleocr_vl_bangla => "paddleocr-vl-bangla", :ppocrv5_devanagari => "ppocrv5-devanagari",
 	:ppocrv5_thai => "ppocrv5-thai", :ppocrv5_telugu => "ppocrv5-telugu", :ppocrv5_tamil => "ppocrv5-tamil",
-	:pp_ocrv5_server_rec => "pp-ocrv5-server-rec", :kohandocr => "kohandocr")
+	:pp_ocrv5_server_rec => "pp-ocrv5-server-rec", :kohandocr => "kohandocr", :ppocrv5_korean => "ppocrv5-korean",
+	:korean_handwriting_rec => "korean-handwriting-rec")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0, CC BY-SA 4.0 and CC BY-NC-SA 4.0 ask for a link to it
@@ -530,6 +552,8 @@ const MODEL_ARTIFACTS = Dict(
 	"ppocrv5-tamil" => ("PaddlePaddle's ta_PP-OCRv5_mobile_rec", "Apache 2.0"),
 	"pp-ocrv5-server-rec" => ("PaddlePaddle's PP-OCRv5_server_rec", "Apache 2.0"),
 	"kohandocr" => ("KoHandOCR, PaddlePaddle's PP-OCRv5_server_rec fine-tuned by gaebalja626 for Korean handwriting", "Apache 2.0"),
+	"ppocrv5-korean" => ("PaddlePaddle's korean_PP-OCRv5_mobile_rec", "Apache 2.0"),
+	"korean-handwriting-rec" => ("korean-handwriting-rec, PaddlePaddle's korean_PP-OCRv5_mobile_rec fine-tuned by VerifiedIdiot for Korean handwriting", "Apache 2.0"),
 	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
 	"paddleocr-vl-1.8" => ("PaddlePaddle's PaddleOCR-VL-1.8: its weights, its configuration and its tokenizer", "Apache 2.0"),
 	"paddleocr-vl-bangla" => ("PaddleOCR-VL-1.6-Bangla, PaddleOCR-VL-1.6 fine-tuned for printed Bangla and English " *
@@ -813,7 +837,7 @@ The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
 checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati
-OCR, PP-OCRv5_server_rec and KoHandOCR, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
+OCR, PP-OCRv5 Korean, PP-OCRv5_server_rec, KoHandOCR and korean-handwriting-rec, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
@@ -848,14 +872,15 @@ is asked for, or, for BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla, in Se
 `:paddleocr_vl_tokenizer`) or PaddleOCR-VL-1.6-Bangla (`:paddleocr_vl_bangla_weights`, `:paddleocr_vl_bangla_config`,
 `:paddleocr_vl_bangla_tokenizer`) or PaddlePaddle's devanagari_PP-OCRv5_mobile_rec (`:ppocrv5_devanagari_weights`,
 `:ppocrv5_devanagari_characters`, `:ppocrv5_devanagari_config`, `:ppocrv5_devanagari_inference`) or
-th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec (the same, from `:ppocrv5_thai_`,
-`:ppocrv5_telugu_` or `:ppocrv5_tamil_`) or PP-OCRv5_server_rec (`:pp_ocrv5_server_rec_weights`,
+th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec or korean_PP-OCRv5_mobile_rec (the same, from
+`:ppocrv5_thai_`, `:ppocrv5_telugu_`, `:ppocrv5_tamil_` or `:ppocrv5_korean_`) or PP-OCRv5_server_rec (`:pp_ocrv5_server_rec_weights`,
 `:pp_ocrv5_server_rec_characters`, `:pp_ocrv5_server_rec_config`, `:pp_ocrv5_server_rec_inference`) or KoHandOCR
-(`:kohandocr_weights`, `:kohandocr_program`, `:kohandocr_inference`); or
+(`:kohandocr_weights`, `:kohandocr_program`, `:kohandocr_inference`) or korean-handwriting-rec
+(`:korean_handwriting_rec_weights`, `:korean_handwriting_rec_inference`); or
 the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
 `:trocr_medieval_base`, `:gujarati_ocr`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
-PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:pp_ocrv5_server_rec`, `:kohandocr`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
+PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
@@ -884,7 +909,7 @@ end
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
 (65 MB), NewsEye Austrian (70 MB), PaddleOCR-VL-1.6-Bangla (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil
-(23 MB each), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
+(23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
 time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
 `tesseract` (`["grc", "script/Greek"]`), those of Latin and English coming with Seshat. The folders of their artifacts,
 then those of BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla in Seshat's folder of models. The licence of each model downloaded from where
@@ -951,11 +976,14 @@ Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script)
 Arabic, Benjamin Kiessling's base model of printed Arabic), each a [`LineRecogniser`](@ref),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ppocrv5_devanagari`, `:ppocrv5_thai`,
-`:ppocrv5_telugu` or `:ppocrv5_tamil` (PP-OCRv5 Devanagari, Thai, Telugu and Tamil, PaddlePaddle's
-devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec and ta_PP-OCRv5_mobile_rec, each
+`:ppocrv5_telugu`, `:ppocrv5_tamil` or `:ppocrv5_korean` (PP-OCRv5 Devanagari, Thai, Telugu, Tamil and Korean, PaddlePaddle's
+devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec and
+korean_PP-OCRv5_mobile_rec, each
 a [`PPOCRV5Recogniser`](@ref) that reads as PaddleOCR reads), `:pp_ocrv5_server_rec` (PaddlePaddle's
 PP-OCRv5_server_rec, its server recognition model of Chinese, English and Japanese) or `:kohandocr` (KoHandOCR,
-PP-OCRv5_server_rec fine-tuned by gaebalja626 for Korean handwriting, read from PaddlePaddle's own format), each a
+PP-OCRv5_server_rec fine-tuned by gaebalja626 for Korean handwriting, read from PaddlePaddle's own format) or
+`:korean_handwriting_rec` (korean-handwriting-rec, korean_PP-OCRv5_mobile_rec fine-tuned by VerifiedIdiot for Korean
+handwriting, read from an ONNX file), each a
 `PPOCRV5Recogniser` too, `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, a
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval

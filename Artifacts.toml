@@ -27,6 +27,10 @@ git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
 git-tree-sha1 = "b3abfb3dc5d105e80b14b809fd90790b385e03b8"
 lazy = true
 
+[korean-handwriting-rec]
+git-tree-sha1 = "e2e51f4b38b0e03fb04136a7f3beaaec35a07410"
+lazy = true
+
 [ndlkotenocr]
 git-tree-sha1 = "a13fea6db0b944a129ce91cc77ef584d48dafc10"
 lazy = true
@@ -106,6 +110,10 @@ lazy = true
     [[ppocrv5-devanagari.download]]
     sha256 = "4b47b95c2ccca2623c14fa2cb2a6a6c1d110636cd57b05fa7a1e70b237cfa12a"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-devanagari.tar.gz"
+
+[ppocrv5-korean]
+git-tree-sha1 = "280474d15b6d262873ce593784bd1e99a881efb6"
+lazy = true
 
 [ppocrv5-tamil]
 git-tree-sha1 = "4db87bd5877685be1aeb66844ea26d7746297c4e"

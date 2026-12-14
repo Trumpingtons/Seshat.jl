@@ -246,9 +246,11 @@ is_paddleocr_file(path::AbstractString) = haskey(safetensors_metadata(path), "pa
 """
 The folder or file of a PP-OCRv6 recognition model of PaddlePaddle's at `path`, as [`load_paddleocr`](@ref) reads it:
 a folder as PaddlePaddle publishes it, its `model.safetensors`, or a file Seshat saved; or a folder of a model in
-PaddlePaddle's own format (its `inference.pdiparams` the weights); `nothing` for another path.
+PaddlePaddle's own format (its `inference.pdiparams` the weights), or of a PP-OCRv5 mobile model as an ONNX file (its
+`inference.onnx`); `nothing` for another path.
 """
 function paddleocr_source(path::AbstractString)
+	isdir(path) && is_ppocrv5_onnx_folder(path) && return (weights = joinpath(path, "inference.onnx"), folder = String(path))
 	isdir(path) && is_paddle_inference_folder(path) && !is_paddleocr_folder(path) &&
 		return (weights = joinpath(path, "inference.pdiparams"), folder = String(path))
 	isdir(path) && return is_paddleocr_folder(path) ? (weights = joinpath(path, "model.safetensors"), folder = String(path)) : nothing
@@ -288,12 +290,15 @@ PP-OCRv5's recognition models, a mobile model of one script, as devanagari_PP-OC
 PP-OCRv5_server_rec, with its `config.json` beside them, gives a [`PPOCRV5Recogniser`](@ref), named as its
 `inference.yml` names it; and so does a folder of PP-OCRv5_server_rec, or of a model fine-tuned from it, in
 PaddlePaddle's own format (`inference.json`, `inference.pdiparams` and `inference.yml`, its characters listed there),
-as PaddleOCR exports the models it trains ([`paddle_inference_tensors`](@ref)).
+as PaddleOCR exports the models it trains ([`paddle_inference_tensors`](@ref)); and so does a folder of a PP-OCRv5
+mobile model as an ONNX file exported from PyTorch with PaddleOCR's names of its modules, `inference.onnx`, its
+characters listed in the `inference.yml` beside it, as korean-handwriting-rec ([`ppocrv5_onnx_model`](@ref)).
 """
 function load_paddleocr(path::AbstractString)
 	source = paddleocr_source(path)
 	source === nothing &&
 		throw(ArgumentError("$(path) does not hold model.safetensors and preprocessor_config.json, as PaddlePaddle publishes a PP-OCRv6 recognition model, nor a model in PaddlePaddle's format."))
+	endswith(source.weights, ".onnx") && return ppocrv5_onnx_model(source.folder)
 	if endswith(source.weights, ".pdiparams")
 		paddle = paddle_inference_tensors(source.folder)
 		return ppocrv5_model(paddle.tensors, ppocrv5_config(paddle.config, source.folder), ppocrv5_name(source.folder), paddle.labels,
@@ -344,7 +349,7 @@ of its `preprocessor_config.json` after the blank.
 function paddleocr_specification(path::AbstractString)
 	source = paddleocr_source(path)
 	source === nothing && throw(ArgumentError("$(path) holds no PP-OCRv6 recognition model of PaddlePaddle's."))
-	labels, architecture = if endswith(source.weights, ".pdiparams")
+	labels, architecture = if endswith(source.weights, ".pdiparams") || endswith(source.weights, ".onnx")
 		paddle_inference_labels(source.folder), ppocrv5_name(source.folder, "")
 	else
 		bytes = read(source.weights)
