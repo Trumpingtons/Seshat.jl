@@ -88,3 +88,24 @@ end
 		[p.text for p in recognise(load_model(alone), image, lines)] == [p.text for p in recognise(model, image, lines)]) ==
 		(["best.safetensors"], "PP-OCRv6_medium_rec", joinpath("tuned", "model.safetensors"), true)
 end
+
+# PP-OCRv6 Medium Cyrillic, PaddlePaddle's PP-OCRv6_medium_rec trained by Metrika Labs for Cyrillic and read from
+# PaddlePaddle's own format, downloaded the first time (63 MB): against ONNX Runtime running the same model, with
+# PaddleX's cut and preparation of a line as its model card gives them (ppocrv6_cyrillic_reference.toml), on the lines
+# PP-OCRv6_medium_det finds in ppocrv6_cyrillic.jpg, rows 150 to 1,060 of page 121 of volume 2 of Vsevolod
+# Krestovsky's 20 месяцев в действующей армии (1877—1878) (1879), from its scan in Wikimedia Commons, in the public
+# domain; its tensors and weights against the header of the same model in safetensors, as Metrika Labs published it
+# (huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_safetensors, at the commit 960bcce).
+@testset "PP-OCRv6 Medium Cyrillic: the text and canvas of ONNX Runtime" begin
+	model = load_model(:ppocrv6_cyrillic)
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "ppocrv6_cyrillic_reference.toml"))
+	image = read_image(joinpath(DATA, "ppocrv6_cyrillic.jpg"))
+	lines = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines
+	width(line) = size(Seshat.network_input(model, Seshat.line_image(model, Seshat.line_cut(model, image, line))), 1)
+	@test ([p.text for p in recognise(model, image, lines)], width.(lines)) == (reference["texts"], reference["widths"])
+	path = model_path(:ppocrv6_cyrillic)
+	spec = model_specification(path)
+	checks = check_model(model; source = path)
+	@test (spec.task, spec.architecture, length(spec.alphabet), length(weight_tensors(model)), sum(t -> t.count, weight_tensors(model)),
+		checks.architecture_matches, checks.alphabet_matches) == ("recognition", "PP-OCRv6_medium_rec", 851, 269, 15_729_524, true, true)
+end

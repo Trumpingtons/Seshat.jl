@@ -180,7 +180,7 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
   under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), Gujarati OCR (1.3 GB), PP-OCRv5
   Devanagari, Thai, Telugu and Tamil (23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5\_server\_rec (85 MB), KoHandOCR
-  (82 MB) and korean-handwriting-rec (15 MB), under the
+  (82 MB), korean-handwriting-rec (15 MB) and PP-OCRv6 Medium Cyrillic (63 MB), under the
   Apache 2.0 licence;
   and the
   other models of tessdata\_best, one for each language or script. The four largest, TRIDIS v2, PaddleOCR-VL-1.8,
@@ -2682,6 +2682,27 @@ korean\_PP-OCRv5\_mobile\_rec & 30.72\% & 72.97\% & 30.13\% \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\textbf{PP-OCRv6 Medium Cyrillic.} Metrika Labs trained PP-OCRv6\_medium\_rec for Cyrillic on 27 million lines of
+printed and handwritten text, from scans of documents and synthetic images, its handwriting Russian alone; its model
+card names 18 languages, Russian, Kazakh, Belarusian, Uzbek, Tajik, Ukrainian, Bulgarian, Serbian, Macedonian, Tatar,
+Kyrgyz, Mongolian, Bashkir, Ossetian, Chuvash, Chechen, Yakut and Avar. Of its 851 characters, 409 are Cyrillic, 118
+Latin letters (52 of them without accents) and 10 digits, the others Greek letters and signs of punctuation,
+mathematics and currency, among them the space; with the four letters Russian spelling dropped in 1918, ѣ, і, ѳ and ѵ.
+\fn{load\_model(:ppocrv6\_cyrillic)} reads it from PaddlePaddle's own format (63 MB, 15.7 million weights), in which
+the convolutions of its backbone are folded with their batch normalisations, as PaddleOCR prepares a model for
+inference: Seshat gives each folded convolution its weights and bias and a batch normalisation that leaves its output
+as it is. The safetensors file of the model, in its repository PP-OCRv6\_medium\_rec\_cyrillic\_safetensors at the
+commit 960bcce, has the same 269 tensors and 15,729,524 weights, but values no trained network holds (weights of 82
+million, variances of $6 \times 10^{-45}$), and both Seshat and Transformers 5.27.1 read only NaN from it. Its model
+card prepares a line on a wider canvas than PaddleOCR's: the line scaled to 48 pixels high, keeping its proportions,
+then padded with zeros to at least 640 columns and to half as wide again as the line, at most 3,200, where PaddleOCR
+pads to 320 columns and to the line's own width; Seshat keeps the canvas in the model's metadata
+(\texttt{paddleocr\_canvas}), set by the checksum of its weights. On the 15 lines PP-OCRv6\_medium\_det finds in rows
+of page 121 of volume 2 of Vsevolod Krestovsky's \textit{20 месяцев в действующей армии (1877--1878)} (1879), in the
+spelling before 1918 (\textit{командиръ Калужскаго полка}, one of them), Seshat reads the same text as ONNX Runtime
+running Metrika Labs' ONNX file of the model, each line cut and prepared by PaddleX 3.8.0 as the model card gives, its
+largest probability at each step within 0.0002 of ONNX Runtime's but at one step of one line (0.0011).
 
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,

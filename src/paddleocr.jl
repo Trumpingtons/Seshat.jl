@@ -7,7 +7,7 @@
 # bias, the three branches of Kraken's `RepDepthwise` added into one, as PaddleOCR reparametrises it for inference.
 # The lines are prepared as PaddleOCR prepares them (`OCRReisizeNormImg`): in blue, green and red, scaled to 48 pixels
 # high by OpenCV's bilinear `resize`, each value x / 255 less 0.5 and divided by 0.5, and padded with zeros at the right
-# to 320 columns at least.
+# to 320 columns at least, or on the canvas the model card of a published model gives (`PADDLEOCR_CANVASES`).
 
 """
 The coefficients of OpenCV's `resize` of an axis of `n` pixels to `m` by bilinear interpolation (`INTER_LINEAR`), for
@@ -55,13 +55,36 @@ function opencv_resize(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
 end
 
 """
-The widths PaddleOCR gives the line `image` of `width` by `height` pixels, read alone at the height `model_height`
-(48): that of the line scaled, and that of the network's input, at least 320 columns (the line padded at the right),
-at most 3,200.
+The canvases of the published PP-OCRv6 recognition models whose model cards prepare a line otherwise than PaddleOCR,
+by the SHA-256 checksum of their weights: the least width of the network's input, in columns at the height of 48
+pixels, and how much wider than the line scaled it is at least. PP-OCRv6 Medium Cyrillic, of Metrika Labs, prepares a
+line with PaddleX's `resize_norm_img` at the ratio `min(max(640 / 48, 1.5 * w / h), 3200 / 48)`, as its model card
+does: on a canvas of at least 640 columns and half as wide again as the line, which is not stretched. Its checksum is that
+of `inference.pdiparams` of its folder in PaddlePaddle's format, which Seshat reads.
 """
-function paddleocr_widths(width::Int, height::Int, model_height::Int)
+const PADDLEOCR_CANVASES = Dict(
+	"b10372a208371b2555144e5c0d7e46334b505c4a7306e3a5e3d1be7f2330c33a" => Dict{String, Any}("least" => 640, "widen" => 1.5))
+
+"""
+The canvas on which `model`, a PP-OCRv6 recognition model that reads as PaddleOCR reads, prepares a line: its least
+width and how much wider than the line it is at least (`PADDLEOCR_CANVASES`), as its metadata keeps them
+(`paddleocr_canvas`), else PaddleOCR's, 320 columns and the line's own width.
+"""
+function paddleocr_canvas(model)
+	canvas = get(model.metadata, "paddleocr_canvas", nothing)
+	canvas isa AbstractDict || return (least = 320, widen = 1.0)
+	(least = Int(canvas["least"]), widen = Float64(canvas["widen"]))
+end
+
+"""
+The widths PaddleOCR gives the line `image` of `width` by `height` pixels, read alone at the height `model_height`
+(48): that of the line scaled, and that of the network's input, at least `least` columns (320, the line padded at the
+right) and `widen` times as wide as the line scaled (1), at most 3,200.
+"""
+function paddleocr_widths(width::Int, height::Int, model_height::Int; least::Int = 320, widen::Real = 1.0)
 	ratio = width / height
-	input = trunc(Int, model_height * max(320 / 48, ratio))
+	# the ratio of the canvas, widen * width / height, as PaddleOCR and the model cards compute it
+	input = trunc(Int, model_height * max(least / 48, widen * width / height))
 	input > 3200 && return 3200, 3200
 	scaled = ceil(Int, model_height * ratio)
 	min(scaled, input), input
@@ -71,11 +94,11 @@ end
 The line image `image` (bands, width, height) as PaddleOCR prepares it for its recognition model (`OCRReisizeNormImg`),
 read alone: scaled to `height` pixels high (48) by OpenCV's bilinear `resize`, keeping its proportions, each value
 x / 255 less 0.5 and divided by 0.5, in blue, green and red (a grey line's band in all three), and padded with zeros
-at the right to 320 columns at least (width, height, 3).
+at the right to `least` columns at least (320) and `widen` times its width (1) (width, height, 3).
 """
-function paddleocr_input(image::AbstractArray{UInt8, 3}, height::Int)
+function paddleocr_input(image::AbstractArray{UInt8, 3}, height::Int; least::Int = 320, widen::Real = 1.0)
 	bands, w, h = size(image)
-	scaled, width = paddleocr_widths(w, h, height)
+	scaled, width = paddleocr_widths(w, h, height; least, widen)
 	colour = bands == 3 ? image : repeat(image[1:1, :, :], 3, 1, 1)
 	resized = opencv_resize(colour, scaled, height)
 	x = zeros(Float32, width, height, 3)
@@ -89,11 +112,12 @@ end
 """
 The column of the line image `cut` (bands, width, height) at the step `step` (from 1) of the network's output, of
 `steps` in all, as PaddleOCR prepares it: the step scaled to the network's input, then to the line, which the input
-holds scaled from its first column.
+holds scaled from its first column, on a canvas of at least `least` columns and `widen` times its width.
 """
-function paddleocr_step_position(model_height::Integer, cut::Array{UInt8, 3}, steps::Integer, step::Integer)
+function paddleocr_step_position(model_height::Integer, cut::Array{UInt8, 3}, steps::Integer, step::Integer;
+		least::Int = 320, widen::Real = 1.0)
 	width, height = size(cut, 2), size(cut, 3)
-	scaled, input = paddleocr_widths(width, height, Int(model_height))
+	scaled, input = paddleocr_widths(width, height, Int(model_height); least, widen)
 	round(Int, clamp((step - 1) * input / steps * width / scaled, 0, width - 1))
 end
 
@@ -301,6 +325,12 @@ function load_paddleocr(path::AbstractString)
 	endswith(source.weights, ".onnx") && return ppocrv5_onnx_model(source.folder)
 	if endswith(source.weights, ".pdiparams")
 		paddle = paddle_inference_tensors(source.folder)
+		if paddle.config === nothing
+			# PP-OCRv6_medium_rec, or a model fine-tuned from it, its convolutions folded with their batch normalisations
+			metadata = Dict{String, Any}()
+			haskey(PADDLEOCR_CANVASES, paddle.sha256) && (metadata["paddleocr_canvas"] = copy(PADDLEOCR_CANVASES[paddle.sha256]))
+			return paddleocr_model(paddle.tensors, paddle.labels, source.weights; sha256 = paddle.sha256, metadata)
+		end
 		return ppocrv5_model(paddle.tensors, ppocrv5_config(paddle.config, source.folder), ppocrv5_name(source.folder), paddle.labels,
 			source.weights; sha256 = paddle.sha256)
 	end
@@ -311,6 +341,8 @@ function load_paddleocr(path::AbstractString)
 	# found by the checksum of its weights, among the published models (model_origin)
 	metadata = haskey(stored, "seshat_meta") ? Dict{String, Any}(JSON.parse(stored["seshat_meta"])) : Dict{String, Any}()
 	sha256 = bytes2hex(SHA.sha256(bytes))
+	# a published model whose card prepares its lines on a canvas of its own (PADDLEOCR_CANVASES), kept with the model
+	haskey(PADDLEOCR_CANVASES, sha256) && !haskey(metadata, "paddleocr_canvas") && (metadata["paddleocr_canvas"] = copy(PADDLEOCR_CANVASES[sha256]))
 	if is_ppocrv5(tensors)
 		config = source.folder === nothing ? "" : joinpath(source.folder, "config.json")
 		isfile(config) || error("$(path) is a PP-OCRv5 recognition model, and has no config.json beside it.")
@@ -375,12 +407,12 @@ end
 """
 Whether the training of `model` keeps the line `image` (bands, width, height, as cut) with the labels `target`: for a
 model that reads as PaddleOCR reads, when its labels, with a blank between each two the same, are no more than the
-columns of its output, a line scaled to 48 pixels high and padded to at least 320 wide having one for each 8 of its
-columns, as PaddleOCR's training of CTC needs; else as Kraken's training of PP-OCRv6 keeps it.
+columns of its output, a line scaled to 48 pixels high and padded to at least 320 wide (or on the model's own canvas,
+`paddleocr_canvas`) having one for each 8 of its columns, as PaddleOCR's training of CTC needs; else as Kraken's training of PP-OCRv6 keeps it.
 """
 function training_fits(model::PPOCRRecogniser, image::Array{UInt8, 3}, target::AbstractVector{Int})
 	model.reading === :paddleocr || return invoke(training_fits, Tuple{PPOCRRecogniser, Any, AbstractVector{Int}}, model, image, target)
-	_, input = paddleocr_widths(size(image, 2), size(image, 3), model.height)
+	_, input = paddleocr_widths(size(image, 2), size(image, 3), model.height; paddleocr_canvas(model)...)
 	repeats = count(i -> target[i] == target[i - 1], 2:length(target); init = 0)
 	length(target) + repeats <= input ÷ 8
 end

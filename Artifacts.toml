@@ -31,6 +31,10 @@ lazy = true
 git-tree-sha1 = "e2e51f4b38b0e03fb04136a7f3beaaec35a07410"
 lazy = true
 
+[ppocrv6-cyrillic]
+git-tree-sha1 = "4774667100dc58152e26b0eea2e7603e8f000cfc"
+lazy = true
+
 [ndlkotenocr]
 git-tree-sha1 = "a13fea6db0b944a129ce91cc77ef584d48dafc10"
 lazy = true

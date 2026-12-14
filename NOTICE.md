@@ -23,6 +23,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | PP-OCRv6_medium_rec, PP-OCRv6_medium_det, PP-DocLayoutV4, PP-OCRv5_server_rec, korean_PP-OCRv5_mobile_rec | Apache 2.0 | [PaddlePaddle](https://huggingface.co/PaddlePaddle) |
 | KoHandOCR (its folder `rec`) | Apache 2.0 | [gaebalja626](https://huggingface.co/gaebalja626/KoHandOCR) |
 | korean-handwriting-rec (`inference.onnx` and `model/ppocrv5_korean_dict.yml`) | Apache 2.0 | [VerifiedIdiot](https://huggingface.co/Rebeccaaaaaaaa/korean-handwriting-rec) |
+| PP-OCRv6 Medium Cyrillic (`inference.json`, `inference.pdiparams` and `inference.yml`) | Apache 2.0 | [Metrika Labs](https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic) |
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
 | Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
@@ -144,7 +145,13 @@ PP-OCRv5_server_rec, which `load_model(:ppocrv5_devanagari)`, `load_model(:ppocr
 `load_model(:pp_ocrv5_server_rec)` download, are PaddlePaddle's, under the same licence; KoHandOCR, which
 `load_model(:kohandocr)` downloads, PP-OCRv5_server_rec fine-tuned for Korean handwriting, is gaebalja626's, under the
 same licence; korean-handwriting-rec, which `load_model(:korean_handwriting_rec)` downloads, korean_PP-OCRv5_mobile_rec
-fine-tuned for Korean handwriting and exported to ONNX, is VerifiedIdiot's, under the same licence. The test page `test/data/ppocrv5_korean.png` is cut from page 1 of the National
+fine-tuned for Korean handwriting and exported to ONNX, is VerifiedIdiot's, under the same licence. PP-OCRv6 Medium
+Cyrillic, which `load_model(:ppocrv6_cyrillic)` downloads, PP-OCRv6_medium_rec trained for Cyrillic, is Metrika
+Labs's, under the same licence; its NOTICE reads: "Based on PP-OCRv6 by PaddlePaddle. Cyrillic text recognition
+training by Metrika Labs. Contributors: vladlinv". The test page `test/data/ppocrv6_cyrillic.jpg` is cut from page 121
+of volume 2 of Vsevolod Krestovsky's 20 месяцев в действующей армии (1877—1878) (1879), in the public domain, from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:20_месяцев_в_действующей_армии_%281877—1878%29._Том_2_%28Крестовский_1879%29.djvu).
+The test page `test/data/ppocrv5_korean.png` is cut from page 1 of the National
 Assembly of Korea's record of its 5th session of 8 June 1948, in its transcription into Hangul, by the National
 Assembly of the Republic of Korea, under the [Korea Open Government Licence Type
 1](https://www.kogl.or.kr/info/licenseType1.do), from [Wikimedia

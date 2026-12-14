@@ -1,0 +1,8 @@
+# PP-OCRv6 Medium Cyrillic, by Metrika Labs (huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic_onnx, its
+# inference.onnx at the commit 5f37c5c), run by ONNX Runtime on the lines PP-OCRv6_medium_det finds in
+# ppocrv6_cyrillic.jpg, in Seshat's order of the lines: each line cut by PaddleX 3.8.0's CropByPolys (quad), with
+# OpenCV 4.10.0; prepared by PaddleX's resize_norm_img with the ratio of the model card, min(max(640 / 48,
+# 1.5 * w / h), 3200 / 48); decoded greedily by CTC with the characters of the model's preprocessor_config.json. texts:
+# the text read on each line; widths: the columns of each line's input, its canvas.
+texts = ["убитъ; командиръ", "Суздальскаго полка, полковникъ Долотовъ", "ранепъ, а замѣнившій его штабъ-офицеръ убитъ; командиръ", "9-го стрѣлковаго батальона, полковникъ Салингре — убитъ;", "командиръ Либавскаго полка, полковникъ Коль — тяжело ра-", "ненъ; командиръ Ревельскаго полка, полковникъ Писанко", "", "командиръ Калужскаго полка", "тяжело раненъ; контужены:", "полковникъ Эльжановскій, командиръ Эстляндскаго полка пол-", "ковникъ Головинъ, командиръ 10-го стрѣлковаго батальона", "полковникъ Бородинъ и командиръ 12-го стрѣлковаго батальо-", "на полковникъ Курсель. По одной уже этой убыли можно при-", "близительно судить, какова была потеря отряда офицерами и", "нижними чинами."]
+widths = [640, 1180, 1600, 1595, 1541, 1598, 640, 847, 954, 1832, 1652, 1751, 1750, 1608, 729]

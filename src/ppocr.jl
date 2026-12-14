@@ -919,7 +919,7 @@ The network's input (width, height, 3) for a scaled and padded line in colour (3
 to 1, then taken from the largest of all, as Kraken's `tensor_invert` inverts it, ink high.
 """
 function network_input(model::PPOCRRecogniser, image::Array{UInt8, 3})
-	model.reading === :paddleocr && return paddleocr_input(image, model.height)
+	model.reading === :paddleocr && return paddleocr_input(image, model.height; paddleocr_canvas(model)...)
 	bands, width, height = size(image)
 	# the largest value scaled is the scaled largest value, the scaling increasing
 	top = Float32(maximum(image)) * Float32(1 / 255)
@@ -977,7 +977,7 @@ decode(model::PPOCRRecogniser, probabilities::AbstractMatrix{Float32}) = ctc_gre
 labels(model::PPOCRRecogniser) = model.codec
 
 step_position(model::PPOCRRecogniser, cut::Array{UInt8, 3}, steps::Integer, step::Integer) =
-	model.reading === :paddleocr ? paddleocr_step_position(model.height, cut, steps, step) :
+	model.reading === :paddleocr ? paddleocr_step_position(model.height, cut, steps, step; paddleocr_canvas(model)...) :
 	padded_step_position(model.height, cut, steps, step)
 
 """The name of `model`'s network, as PP-OCRv6 [Medium], or as PaddlePaddle names its model, as PP-OCRv6_medium_rec."""
@@ -1069,22 +1069,28 @@ end
 	check_model(model::PPOCRRecogniser; text = nothing, source = nothing) -> NamedTuple
 
 The checks of the PP-OCRv6 model `model`, as [`check_model`](@ref) makes them of a VGSL model: with `source`, the file
-it was loaded from (or the folder of PaddlePaddle's), its weights against the network of its size, tensor by tensor
-(each of the file's tensors read, by its name and shape, and none left over but the counts of batches of its batch
-normalisations); its character set against its output layer; with `text`, the characters of `text` it lacks, in NFD
-for Kraken's models and NFC for PaddlePaddle's, as each writes letters with accents; and the entries of its metadata.
+it was loaded from (or the folder of PaddlePaddle's, in safetensors or in PaddlePaddle's own format, its tensors as
+Seshat names them), its weights against the network of its size, tensor by tensor (each of the file's tensors read, by
+its name and shape, and none left over but the counts of batches of its batch normalisations); its character set
+against its output layer; with `text`, the characters of `text` it lacks, in NFD for Kraken's models and NFC for
+PaddlePaddle's, as each writes letters with accents; and the entries of its metadata.
 """
 function check_model(model::PPOCRRecogniser; text::Union{AbstractString, Nothing} = nothing, source::Union{AbstractString, Nothing} = nothing)
 	rows = Any[]
 	if source !== nothing
-		# a folder as PaddlePaddle publishes a model, or a safetensors file
-		bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
-		n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
-		header = JSON.parse(String(bytes[9:8 + n]))
-		# the tensors of the model, by their names after its prefix when it has one, as Kraken's models have
-		skip = isempty(model.prefix) ? 0 : length(model.prefix) + 1
-		found = Dict{String, Vector{Int}}(String(k)[skip + 1:end] => Int.(e["shape"]) for (k, e) in header
-			if k != "__metadata__" && (skip == 0 || startswith(k, model.prefix * ".")) && !endswith(k, "num_batches_tracked"))
+		found = if isdir(source) && is_paddle_inference_folder(source) && !is_paddleocr_folder(source)
+			# a model in PaddlePaddle's own format: its tensors as Seshat names them, the shape of each as the program gives it
+			Dict{String, Vector{Int}}(k => t.shape for (k, t) in paddle_inference_tensors(source).tensors)
+		else
+			# a folder as PaddlePaddle publishes a model in safetensors, or a safetensors file
+			bytes = read(isdir(source) ? joinpath(source, "model.safetensors") : source)
+			n = Int(ltoh(reinterpret(UInt64, bytes[1:8])[1]))
+			header = JSON.parse(String(bytes[9:8 + n]))
+			# the tensors of the model, by their names after its prefix when it has one, as Kraken's models have
+			skip = isempty(model.prefix) ? 0 : length(model.prefix) + 1
+			Dict{String, Vector{Int}}(String(k)[skip + 1:end] => Int.(e["shape"]) for (k, e) in header
+				if k != "__metadata__" && (skip == 0 || startswith(k, model.prefix * ".")) && !endswith(k, "num_batches_tracked"))
+		end
 		expected = Dict(t.name => t.shape for t in model.tensors)
 		for (index, name) in enumerate(sort!(collect(union(keys(found), keys(expected)))))
 			e, f = get(expected, name, nothing), get(found, name, nothing)
