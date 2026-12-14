@@ -197,6 +197,12 @@ end
 			[("straight", "In principio erat", "", :above_max_cer), ("bent", "verbum et deus", "", :above_max_cer)]
 		@test summary(align_text(model, page, lines, "In principio erat verbum ⁽et⁾ deus"; max_cer = 0.25, exclude = r"[⁽⁾]")) ==
 			[("straight", "In principio erat", "In principio erat", :kept), ("bent", "verbum ⁽et⁾ deus", "", :excluded)]
+		# a line break inside a word ("erat|verbum"), as Sanskrit in Devanagari breaks its compounds: left out, or kept with
+		# split_words, the join between the two characters
+		@test [l.status for l in align_text(model, page, lines, "In principio eratverbum et deus"; max_cer = 0.25)] ==
+			[:inside_word, :inside_word]
+		@test summary(align_text(model, page, lines, "In principio eratverbum et deus"; max_cer = 0.25, split_words = true)) ==
+			[("straight", "In principio erat", "In principio erat", :kept), ("bent", "verbum et deus", "verbum et deus", :kept)]
 		@test Seshat.restore_characters("Arcus aequales AEB aer", "Arcus æquales ÆB aer", "æÆ", PRINT_EQUIVALENTS) ==
 			("Arcus æquales ÆB aer", 2, 1)
 

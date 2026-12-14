@@ -2544,6 +2544,53 @@ page in Thai, 13 of a page in Telugu and 34 of a page in Tamil, the same line im
 same text as PaddleOCR 3.8.0 on every line, and its probabilities are within 0.0002 of those of the port to
 Transformers 5.8.1.
 
+\textbf{PP-OCRv5 and Tesseract for Devanagari, Telugu and Tamil.} Seshat reads each of these scripts with two models:
+PaddleOCR's mobile model of PP-OCRv5 for the script, and Tesseract's models of tessdata\_best, for a language
+(\texttt{hin}, \texttt{san}, \texttt{tel}, \texttt{tam}) or for the script (\texttt{script/Devanagari}, \texttt{script/Telugu},
+\texttt{script/Tamil}). PaddleOCR gives the mobile models line error rates of 15.04\% for Devanagari, 12.35\% for Telugu
+and 5.8\% for Tamil, the share of the lines of its own test sets not read exactly. On twelve pages for each language, six from each of two books whose
+transcriptions on Wikisource were validated, with the same lines, found by BLLA, for every model, Tesseract makes
+fewer errors than PP-OCRv5, about half as many with the better of its two models for the script. For Hindi the books are the Hindi translations of
+Gandhi's \emph{Hind Swaraj} and of his autobiography, \emph{Satya ke Prayog}; for Sanskrit, the
+\emph{Sarasvatīvilāsa} (Vyavahārakāṇḍa), a treatise of law, and the \emph{Pātañjalayogasūtrabhāṣyavivaraṇa}, a
+commentary on the Yoga Sutras, both in small type with many conjuncts; for Telugu, \emph{1857 Muslimlu} and
+\emph{Vallabhbhai Patel}; for Tamil, Kovai Ilancheran's \emph{Ilakkiyam Oru Pookkadu} and N.~Sanjeevi's \emph{1806}.
+Every model reads a page in 0.1 to 0.5 seconds, on 8 threads of an Apple M4:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{2}{>{\raggedleft\arraybackslash}p{30mm}}@{}}
+\toprule
+\textbf{Model} & \textbf{Character Error Rate} & \textbf{Word Error Rate} \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Devanagari: Hindi, 18,287 characters, 3,379 words}} \\
+PP-OCRv5 Devanagari & 17.21\% & 52.29\% \\
+Tesseract, \texttt{hin} & 9.94\% & 38.09\% \\
+Tesseract, \texttt{script/Devanagari} & 9.93\% & 38.50\% \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Devanagari: Sanskrit, 16,846 characters, 1,816 words}} \\
+PP-OCRv5 Devanagari & 49.19\% & 94.11\% \\
+Tesseract, \texttt{san} & 38.60\% & 84.09\% \\
+Tesseract, \texttt{script/Devanagari} & 20.84\% & 68.78\% \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Telugu: the six pages of \emph{1857 Muslimlu}, 8,980 characters, 1,094 words}} \\
+PP-OCRv5 Telugu & 9.89\% & 44.52\% \\
+Tesseract, \texttt{tel} & 9.28\% & 31.26\% \\
+Tesseract, \texttt{script/Telugu} & 4.43\% & 22.21\% \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Tamil: 14,217 characters, 1,575 words}} \\
+PP-OCRv5 Tamil & 31.57\% & 93.52\% \\
+Tesseract, \texttt{tam} & 17.11\% & 69.59\% \\
+Tesseract, \texttt{script/Tamil} & 16.57\% & 64.89\% \\
+\bottomrule
+\end{tabularx}
+\end{center}
+For Hindi, Sanskrit and Tamil, Tesseract does better on every page. PP-OCRv5 often leaves out vowel signs and the spaces between
+words. Tesseract's model of a script reads Telugu and Sanskrit much better than
+its model of the language, and Hindi and Tamil about as well. Sanskrit is read worst: its pages are the densest, and
+its long compounds make one wrong letter a wrong word of many letters, so that two words in three are wrong even when
+a fifth of the characters are. The Telugu pages of \emph{Vallabhbhai Patel}, a scan of the
+Digital Library of India, are left out of the table: BLLA cuts each of their printed lines into two or three, so that
+the text of every model comes out cut and out of order, a quarter of its characters wrong whichever model reads it.
+
 \textbf{PP-OCRv5\_server\_rec and KoHandOCR.} PaddleOCR's server recognition model of PP-OCRv5, of Chinese, English
 and Japanese, has the neck and head of the mobile models on a larger backbone, PP-HGNetV2, whose stages shrink a line
 four times down its height and once along it; the last map is averaged over three rows and two columns, so that a

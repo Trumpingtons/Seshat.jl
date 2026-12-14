@@ -14,8 +14,8 @@ A line of a page with its part of a transcription, as [`align_text`](@ref) finds
   reads them, or `""` when the line is left out.
 - `status`: `:kept`, or why the line is left out: `:empty` (the model reads nothing), `:absent` (the transcription does
   not have the line, as a running head or a catchword), `:excluded` (its text matches `exclude`), `:inside_word` (the
-  line's text starts or ends inside a word of the transcription) or `:above_max_cer` (its text differs from its
-  reading by more than `max_cer`).
+  line's text starts or ends inside a word of the transcription, when `split_words` is not set) or `:above_max_cer`
+  (its text differs from its reading by more than `max_cer`).
 - `cer`: the character error rate of the reading against `text`, `nothing` when `text` is empty.
 - `restored`, `left`: of the transcription's forms of the characters of `restore` in `text`, how many were put back
   and how many left, the reading having something else there.
@@ -89,12 +89,13 @@ The edit-distance alignment of the transcription `a` and the joined readings `b`
 two lines): for each boundary `j = 0, ..., length(b)` of `b`, before its character `j + 1`, the range of boundaries
 of `a` it is aligned with (more than one where characters of `a` are deleted there). An edit costs 4; of alignments
 with as many edits, one that puts the joining spaces at the edges of words of `a` wins: a joining space matched with
-another character, or inserted inside a word of `a`, costs 1 more.
+another character, or inserted inside a word of `a`, costs 1 more. With `split_words`, a joining space matched with
+another character costs 2 more, so that a join inside a word falls between two of its characters and leaves none out.
 """
-function aligned_boundaries(a::Vector{Char}, b::Vector{Char}, joins::AbstractVector{Bool})
+function aligned_boundaries(a::Vector{Char}, b::Vector{Char}, joins::AbstractVector{Bool}; split_words::Bool = false)
 	n, m = length(a), length(b)
 	edge(i) = i == 0 || i == n || a[i] == ' ' || a[i + 1] == ' '
-	diagonal(i, j) = 4 * (a[i] != b[j]) + (joins[j] && a[i] != ' ')
+	diagonal(i, j) = 4 * (a[i] != b[j]) + (joins[j] && a[i] != ' ' ? (split_words ? 2 : 1) : 0)
 	insertion(i, j) = 4 + (joins[j] && !edge(i))
 	d = Matrix{Int32}(undef, n + 1, m + 1)
 	d[1, 1] = 0
@@ -206,7 +207,8 @@ function restore_characters(text::AbstractString, reading::AbstractString, resto
 end
 
 """
-	align_text(model, image, lines, transcription; equivalents, restore = "", exclude = nothing, max_cer = 0.15)
+	align_text(model, image, lines, transcription; equivalents, restore = "", exclude = nothing, max_cer = 0.15,
+	           split_words = false)
 	align_text(model, page::Page, transcription; ...)
 	    -> Vector{AlignedLine}
 
@@ -225,8 +227,11 @@ transcription writes their equivalent.
 A line is left out of the authoritative transcription (its `ground_truth` is `""`, which `fine_tune` skips) when the model reads
 nothing in it, when the transcription does not have it (a running head, a catchword, a signature, a letter of a
 diagram), when its text matches the regular expression `exclude` (marks of the transcription the page does not print),
-when it starts or ends inside a word of the transcription, or when its text differs from its reading by more than
-`max_cer` of its characters, in the transcription's forms.
+when it starts or ends inside a word of the transcription (unless `split_words`), or when its text differs from its
+reading by more than `max_cer` of its characters, in the transcription's forms.
+
+With `split_words`, a line may start or end inside a word: books that break words at the end of a line without a
+hyphen, as Sanskrit printed in Devanagari breaks its compounds, have their lines kept where the alignment cuts them.
 
 ```julia
 model = load_model("catmus-print-fondue-large.mlmodel")
@@ -236,12 +241,13 @@ write_texts("p024.alto.xml", "p024.gt.xml", aligned)
 ```
 """
 function align_text(model::AbstractRecogniser, image, lines::Vector{TextLine}, transcription::AbstractString;
-		equivalents = PRINT_EQUIVALENTS, restore = "", exclude::Union{Nothing, Regex} = nothing, max_cer::Real = 0.15)
+		equivalents = PRINT_EQUIVALENTS, restore = "", exclude::Union{Nothing, Regex} = nothing, max_cer::Real = 0.15,
+		split_words::Bool = false)
 	readings = [p.text for p in recognise(model, image, lines)]
 	a = collect(collapsed(transcription))
 	n = length(a)
 	b, joins, spans = joined_readings(readings, equivalents)
-	bounds = aligned_boundaries(a, b, joins)
+	bounds = aligned_boundaries(a, b, joins; split_words)
 	starts_word(k) = k == 0 || a[k] == ' ' || a[k] == '-' || a[k + 1] == ' '
 	ends_word(k) = k == n || a[k + 1] == ' ' || a[k] == '-' || a[k] == ' '
 	out = AlignedLine[]
@@ -254,7 +260,7 @@ function align_text(model::AbstractRecogniser, image, lines::Vector{TextLine}, t
 			stop = join_boundary(a, bounds[last(span) + 1])
 			if stop > start
 				text = String(strip(String(a[start + 1:stop])))
-				inside = !starts_word(start) || !ends_word(stop)
+				inside = !split_words && (!starts_word(start) || !ends_word(stop))
 			end
 		end
 		r = folded(collapsed(reading), equivalents)
