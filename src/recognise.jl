@@ -130,8 +130,8 @@ end
 
 """
 	recognise(model, image, lines; lexicon = :model, language_model = nothing, language_weight = 1.0,
-		insertion_bonus = 0.0, reorder = true, base_direction = nothing, colours = true, red_share = 0.5)
-		-> Vector{Prediction}
+		insertion_bonus = 0.0, reorder = true, base_direction = nothing, colours = true, red_share = 0.5,
+		words = reads_words(model)) -> Vector{Prediction}
 	recognise(model, page::Page; ...) -> Vector{Prediction}
 	recognise(model, path; ...) -> Vector{Prediction}
 
@@ -150,11 +150,20 @@ or `nothing`, Kraken's `auto`, that of its first strong character. With `colours
 page in colour is given the colour of its ink, red (rubrication) or black, or struck for black ink struck through with
 a red line (a correction), measured on the line image in colour (`word_colours`), red when at least `red_share` of its
 ink is red; with `colours = false`, `ink_colours` measures them afterwards. A line the model cannot read gives an empty
-prediction. With a `page` or the `path`
+prediction. With `words`, beyond Kraken, each line is cut into its words ([`line_words`](@ref)), each word read on its
+own and the words of each line joined by spaces into its prediction ([`join_words`](@ref)), as a model trained on
+images of single words needs, by default for such a model ([`reads_words`](@ref)), as Gujarati OCR. With a `page` or the `path`
 of its ALTO or PAGE file, the lines of that page, on its image. The lines are read on Julia's threads.
 """
 function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
-		language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
+		language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5,
+		words::Bool = reads_words(model))
+	if words
+		pieces = [line_words(image, line; right_to_left = base_direction == :R) for line in lines]
+		read = recognise(model, image, reduce(vcat, pieces; init = TextLine[]); lexicon, language_model, language_weight, insertion_bonus,
+			reorder, base_direction, colours, red_share, words = false)
+		return join_words(read, image, lines, pieces)
+	end
 	# the decoding settled before the lines are read, so that a lexicon a model cannot take stops it at once
 	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus)
 	reading_view(read_outputs(model, image, lines; reorder, base_direction, colours, red_share), search)

@@ -174,16 +174,18 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
-  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu
-  and Tamil (23 MB each), under the Apache 2.0 licence;
+  under the Creative Commons Attribution 4.0 licence; PaddleOCR-VL-1.8 (1.9 GB), Gujarati OCR (1.3 GB), PP-OCRv5
+  Devanagari, Thai, Telugu and Tamil (23 MB each), under the Apache 2.0 licence;
   and the
-  other models of tessdata\_best, one for each language or script. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and
-  TrOCR Medieval Base, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
+  other models of tessdata\_best, one for each language or script. The four largest, TRIDIS v2, PaddleOCR-VL-1.8,
+  TrOCR Medieval Base and Gujarati OCR, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
   SHA-256 checksum, and packed into their folder on the computer.
 \item \textbf{Not artifacts}: BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence, and
   BiblIAlong02 (5 MB), under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence (CC BY-NC-SA 4.0),
-  for non-commercial use only. Each is downloaded the first time it is used from where it was published, BiblIA\_01 from
-  its record on Zenodo and BiblIAlong02 from the repository of Sofer Mahir on GitHub at the commit Seshat names, checked
+  for non-commercial use only, and PaddleOCR-VL-1.6-Bangla (1.9 GB), under the Creative Commons
+  Attribution-ShareAlike 4.0 licence. Each is downloaded the first time it is used from where it was published, BiblIA\_01 from
+  its record on Zenodo, BiblIAlong02 from the repository of Sofer Mahir on GitHub and PaddleOCR-VL-1.6-Bangla from
+  Hugging Face, at the commit Seshat names, checked
   against its checksum and kept, with a \texttt{NOTICE.md}, in a folder of its own in Seshat's folder of models
   (\fn{models\_folder}): the folder named by \texttt{SESHAT\_MODELS}, \texttt{models/atr} of the Pollis Cabinet in
   Pollis, or else Seshat's scratch space in the depot.
@@ -727,9 +729,9 @@ Hangul & Left to right or top to bottom & 1 & 1 & 1 & 1 & -- \\
 \multicolumn{7}{@{}l}{\textbf{Alphasyllabaries}} \\
 \multicolumn{7}{@{}l}{\textit{Brahmic Scripts}} \\
 \quad Devanagari & Left to right & 2 & 2 & 4 & 5 & 2 \\
-\quad Gujarati & Left to right & 1 & 1 & 1 & 1 & -- \\
+\quad Gujarati & Left to right & 2 & 2 & 1 & 1 & -- \\
 \quad Gurmukhi & Left to right & 1 & 1 & 1 & 1 & -- \\
-\quad Bengali & Left to right & 1 & 1 & 2 & 2 & -- \\
+\quad Bengali & Left to right & 2 & 2 & 2 & 2 & -- \\
 \quad Odia & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Sinhala & Left to right & 1 & 1 & 1 & 1 & -- \\
 \quad Tamil & Left to right & 2 & 2 & 1 & 1 & -- \\
@@ -1097,7 +1099,7 @@ its own, and the models differ in it:
   publishes one with twelve of its PyLaia models, six-grams estimated from the text of the training lines (see
   \emph{PyLaia Engine Models}): it lowers the character error rate of CASIA-HWDB2 from 4.61\% to 1.53\% and of Himanis
   from 9.87\% to 8.87\%, and raises Esposalles's from 0.76\% to 1.04\%.
-\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR), PARSeq's
+\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, NDLkotenOCR), PARSeq's
   (NDLOCR-Lite) and PaddleOCR-VL's: each character or piece of a word is written given those written before it (and, for PARSeq, read
   again given those after), so a language model is learnt inside the network, with it, from its training lines alone;
   none can be added to it (see \emph{Models of other kinds}).
@@ -2066,7 +2068,7 @@ Tesseract's models of tessdata\_best & No & Fine-tuned in Seshat and saved as a 
 PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Seshat \\
 PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
-TrOCR's models, TRIDIS v2 and TrOCR Medieval Base & No & Not fine-tuned in Seshat \\
+TrOCR's models, TRIDIS v2, TrOCR Medieval Base and Gujarati OCR & No & Not fine-tuned in Seshat \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
 Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
 \end{valuetable}
@@ -2429,6 +2431,19 @@ TRIDIS v2 & 15.7\% & 51.9\% & 12.4\% & 6.0\% \\
 The character error rate counts the 11,774 characters of the transcription, the word error rate its 1,898 words; the
 last two columns its 1,309 words without abbreviation and their 6,762 letters.
 
+\textbf{Printed Gujarati with TrOCR: Gujarati OCR.} \fn{load\_model(:gujarati\_ocr)} gives the \fn{TrOCRRecogniser}
+of Gujarati OCR, GIL AI Department's TrOCR model of printed Gujarati, published on Hugging Face under the Apache 2.0
+licence and downloaded the first time it is used (1.3 GB). Its encoder and decoder have the sizes of TrOCR-base, as
+TrOCR Medieval Base's, and its tokens are RoBERTa's 50,265 pieces of bytes, a Gujarati character taking one token or
+more. It reads by the greedy search of its model card, the most probable token at each step, 64 tokens at most after
+the starting one. Its model card gives a character error rate of 1.35\% and 96.2\% of words read exactly on 10,090
+images of scanned printed Gujarati words. It was trained on images of single words, so \fn{recognise} cuts each line
+into its words (\fn{line\_words}) and reads each word alone, as it does for any model trained on single words
+(\fn{reads\_words}): the gaps between the inked columns of the line, the specks among them left out, wider than the
+gap between words its gaps show. On three words of a line of Govardhanram Tripathi's \emph{Saraswatichandra} (1887), each
+alone, and on the whole line, Seshat writes the same tokens as Transformers 5.8.1, with the same five most probable at
+every step, their scores within 0.00004; it reads two of the words as printed, the third without its doubled t.
+
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
 version, downloaded the first time it is used (397 MB). Its decoder is a RoBERTa, 256 wide, that writes a
@@ -2624,6 +2639,22 @@ with the same five most probable at every step; the image's tokens after the pro
 decoder's outputs at the first step within 0.00006. A crop takes 12 to 13 s on 8 threads of an Apple M4, 4 s of them
 in the encoder. \fn{check\_model} sets each of its 608 tensors against the shape its configuration implies: all those of
 its file but SigLIP's pooling head and the positions of packed images, which the model does not use.
+
+\textbf{Printed Bangla: PaddleOCR-VL-1.6-Bangla.} PaddleOCR-VL-1.6-Bangla, published on Hugging Face under the Creative
+Commons Attribution-ShareAlike 4.0 licence, is PaddleOCR-VL-1.6 fine-tuned for printed Bangla and English documents
+with a LoRA adapter merged into its weights: for each of the seven projections of attention and of the feed-forward
+layer in each of the decoder's 18 layers, two matrices of rank 16 whose product is added to its weights; the vision
+encoder is left as it is. It has the network and the tokenizer of PaddleOCR-VL-1.8, and
+\fn{load\_model(:paddleocr\_vl\_bangla)} reads it as it reads 1.8; it is downloaded the first time it is used (1.9 GB)
+and kept, as BiblIA\_01 is, in Seshat's folder of models. Its model card gives its character error rates on test sets
+it was not trained on: 1.25\% on lines of books of Bangla Wikisource, 0.15\% on whole Bangla pages and 0.81\% on
+printed words of IIIT Mozhi. On 57 lines of a Bangla book of Wikisource whose transcription was validated, Seshat
+reads 55 as Transformers reads them in bfloat16, as the model card runs it, and the other two where the two most
+probable tokens are close. \fn{load\_paddleocr\_vl}\texttt{(folder; adapter)} merges a LoRA adapter of PaddleOCR-VL,
+as PEFT saves one, into the model in \texttt{folder}, as PEFT's \texttt{merge\_and\_unload} merges one, each weight it
+changes turned from bfloat16 into a 32-bit number. An adapter reads well only merged into the weights it was trained
+on: that of PaddleOCR-VL-1.6-Bangla, merged into PaddleOCR-VL-1.8, made 8.83\% character errors on 257 lines of
+twelve validated pages of two Bangla books, where PaddleOCR-VL-1.6-Bangla made 2.21\%.
 
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines

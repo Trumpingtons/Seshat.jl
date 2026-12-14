@@ -97,8 +97,12 @@ end
 	@test Dict(name => joined(case["regions"]) for (name, case) in reference) == Dict(name => case["paddlex"] for (name, case) in reference)
 end
 
-# PaddleOCR-VL-1.8, downloaded the first time it is used (1.9 GB): with SESHAT_TEST_PADDLEOCRVL=true
-get(ENV, "SESHAT_TEST_PADDLEOCRVL", "false") == "true" && include("paddleocrvl_model.jl")
+# PaddleOCR-VL-1.8, downloaded the first time it is used (1.9 GB), and PaddleOCR-VL-1.6-Bangla (1.9 GB):
+# with SESHAT_TEST_PADDLEOCRVL=true
+if get(ENV, "SESHAT_TEST_PADDLEOCRVL", "false") == "true"
+	include("paddleocrvl_model.jl")
+	include("paddleocrvl_bangla.jl")
+end
 
 @testset "PaddleOCR-VL: a document read region by region written as Markdown, plain text and tables" begin
 	image = fill(0x80, 3, 40, 30)

@@ -12,6 +12,10 @@ git-tree-sha1 = "0dfdb105361ef6255d008050376cffd647c56c3f"
     sha256 = "997f43a45ba8015abf64c7b7a3800d579811e4b83dbb8ecbc53389dd8bdfe212"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/catmus-print-large.tar.gz"
 
+[gujarati-ocr]
+git-tree-sha1 = "ebf4d6559a0b6a383a8cb6aa1a3bc214fc153444"
+lazy = true
+
 [kiessling-2020]
 git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
 

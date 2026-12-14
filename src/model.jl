@@ -192,11 +192,13 @@ function load_model(path::AbstractString)
 	# A PP-OCRv6 recognition model of PaddlePaddle's: its folder, the model.safetensors of the folder, or a file Seshat
 	# saved it to, which holds its characters itself
 	# A TrOCR model, as transformers saves a VisionEncoderDecoderModel, as TRIDIS v2's
-	is_trocr_folder(path) && return load_trocr(path)
+	is_trocr_folder(path) && return load_trocr(path; published_trocr(path)...)
 	# NDLkotenOCR's folder model-ver2, as its archive holds it
 	is_ndlkotenocr_folder(path) && return load_ndlkotenocr(path)
 	# A PaddleOCR-VL model, as PaddlePaddle publishes it
 	is_paddleocrvl_folder(path) && return load_paddleocr_vl(path)
+	# A LoRA adapter of PaddleOCR-VL, as PEFT saves one, merged into PaddleOCR-VL-1.8
+	is_paddleocrvl_adapter_folder(path) && return load_paddleocr_vl(model_path(:paddleocr_vl); adapter = path)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
 	# A PyLaia model's folder, as PyLaia publishes them
 	is_pylaia_folder(path) && return load_pylaia(path)

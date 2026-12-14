@@ -74,7 +74,8 @@ end
 The beam search of TrOCR, as transformers' `generate` runs it: `beams` texts kept at each step, the score of a finished
 text its log-probability over its length to the power `length_penalty`, no n-gram of `no_repeat` tokens written twice,
 texts of `max_length` tokens at most (the starting one included), and, with `early_stopping`, a stop once `beams`
-texts are finished.
+texts are finished. With one beam, as transformers' `generate` with `num_beams = 1`, the greedy search: the most
+probable token at each step, the text over at its end or at `max_length`.
 """
 const TROCR_GENERATION = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_length = 160, early_stopping = true)
 
@@ -337,6 +338,21 @@ function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{
 	origin = Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
 		"training_data" => published.training_data, "references" => copy(published.references)))
 	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)))
+end
+
+# A TrOCR model reads single words when its metadata says so, as load_trocr marks Gujarati OCR
+reads_words(model::TrOCRRecogniser) = get(model.metadata, "reads", "") == "words"
+
+"""
+The settings of the published TrOCR model in `folder`, known by the checksum of its `config.json`, as `load_trocr`'s
+keywords: Gujarati OCR read by the greedy search of its model card, 64 tokens at most after the starting one, word by
+word ([`reads_words`](@ref)); none for another model.
+"""
+function published_trocr(folder::AbstractString)
+	config = joinpath(folder, "config.json")
+	isfile(config) && bytes2hex(open(SHA.sha256, config)) == MODELS[:gujarati_ocr_config].sha256 || return NamedTuple()
+	(generation = (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),
+		metadata = Dict{String, Any}("reads" => "words"))
 end
 
 """Whether `folder` holds a TrOCR model, a `VisionEncoderDecoderModel` of transformers with its weights and tokenizer."""
@@ -756,6 +772,7 @@ beam each running text continues, by which its cache is reordered.
 """
 function advance!(s::TrOCRSearch, logits::AbstractMatrix{Float32}, network::TrOCRNetwork, generation::NamedTuple)
 	B, max_length = generation.beams, generation.max_length
+	B == 1 && return advance_greedy!(s, logits, network, generation)
 	lp, early = generation.length_penalty, generation.early_stopping
 	K = 2B
 	V = length(network.output_bias)
@@ -803,6 +820,30 @@ function advance!(s::TrOCRSearch, logits::AbstractMatrix{Float32}, network::TrOC
 	s.unsatisfied = s.unsatisfied && any(best_running .> worst)
 	s.done = !(s.unsatisfied && !(all(s.finished) && early) && !all(hits))
 	from[next]
+end
+
+"""
+One step of the search `s` of one beam, as transformers' greedy search (`_sample`, without sampling) takes it: the
+most probable token after `logits`, those of banned n-grams left out, written; the text finished, and the search over,
+at the end of the text or at `max_length` tokens. Returns the beam the text continues, the only one.
+"""
+function advance_greedy!(s::TrOCRSearch, logits::AbstractMatrix{Float32}, network::TrOCRNetwork, generation::NamedTuple)
+	current = s.current
+	raw, processed = view(s.raw, :, 1), view(s.processed, :, 1)
+	log_softmax!(raw, view(logits, :, 1))
+	copyto!(processed, raw)
+	processed[banned_tokens(view(s.running, 1:current, 1), generation.no_repeat) .+ 1] .= -Inf32
+	token = argmax(processed) - 1
+	s.running[current + 1, 1] = token
+	s.running_logp[current + 1, 1] = raw[token + 1]
+	s.running_scores[1] += processed[token + 1]
+	s.current = current + 1
+	if token == network.eos || current + 1 >= generation.max_length
+		s.sequences[:, 1] = view(s.running, :, 1)
+		s.sequences_logp[:, 1] = view(s.running_logp, :, 1)
+		s.scores[1], s.finished[1], s.done = s.running_scores[1], true, true
+	end
+	[1]
 end
 
 """The tokens of the best finished text of the search `s` after the starting one, its end included, and the log-probability of each when it was written."""

@@ -3,12 +3,13 @@
 # model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
-# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian,
-# CASIA-HWDB2, PaddleOCR-VL-1.8 and the models of tessdata_best but Latin and English the first time they are used, or
-# by download_models. The three largest, TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, have no archive: their
+# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, NDLkotenOCR, Himanis, NewsEye
+# Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8 and the models of tessdata_best but Latin and English the first time they are
+# used, or by download_models. The four largest, TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base and Gujarati OCR,
+# have no archive: their
 # files are downloaded from where they were published, at the commit MODELS names, checked against their checksums,
 # and packed on the computer into the folder of their artifact, of the tree hash its entry in Artifacts.toml gives.
-# BiblIA_01 and BiblIAlong02 are not artifacts: each is downloaded from where it was published, the first time it is
+# BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla are not artifacts: each is downloaded from where it was published, the first time it is
 # used, into Seshat's folder of models (models_folder), and checked against its checksum. Every download from where a
 # model was published first prints the model's licence (licence_notice).
 
@@ -259,6 +260,25 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"2d31fc02480b93ce1566136435aea2aa2d27c580c49a3341c46d00aea73b7920",
 		"trocr-medieval-base-tokenizer", "", "", String[], "trocr-medieval-base"),
+	# Gujarati OCR (huggingface.co/umangchaudhari/gujarati-ocr, GIL AI Department, Apache 2.0), at the commit f9723dd of
+	# 16 March 2026: a TrOCR model of printed Gujarati, a ViT encoder of 12 layers and a TrOCR decoder of 12, trained on
+	# scanned printed Gujarati documents, its weights, its configuration and its tokenizer in one folder;
+	# load_model(:gujarati_ocr) reads with the greedy search of its model card (trocr.jl)
+	:gujarati_ocr_weights => PublishedModel(
+		"https://huggingface.co/umangchaudhari/gujarati-ocr/resolve/f9723dd904a4104d692476ae4204290f624942c9/model.safetensors",
+		"model.safetensors",
+		"150bfb00cd8ed9be08e4d475f5597748c53a04007f8f1259c7f1a88916c8c85a",
+		"gujarati-ocr", "Gujarati", "", String[], "gujarati-ocr"),
+	:gujarati_ocr_config => PublishedModel(
+		"https://huggingface.co/umangchaudhari/gujarati-ocr/resolve/f9723dd904a4104d692476ae4204290f624942c9/config.json",
+		"config.json",
+		"c23a191bc7177864db5bb319abfa18868a862cd3d4ac697fed2c78b01a01c43a",
+		"gujarati-ocr-config", "", "", String[], "gujarati-ocr"),
+	:gujarati_ocr_tokenizer => PublishedModel(
+		"https://huggingface.co/umangchaudhari/gujarati-ocr/resolve/f9723dd904a4104d692476ae4204290f624942c9/tokenizer.json",
+		"tokenizer.json",
+		"2bb1a22cfbe25b8e5a232b7fc4d7fc5073923b45724a5f813b00811bb6620f66",
+		"gujarati-ocr-tokenizer", "", "", String[], "gujarati-ocr"),
 	# PaddleOCR-VL-1.8 (huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8, PaddlePaddle, Apache 2.0), at the commit 104b2c0 of
 	# 8 December 2026: a vision-language model of documents (Cui et al., 2026), a vision encoder of SigLIP's design and
 	# the decoder ERNIE-4.5 0.3B, its weights in bfloat16, its configuration and its tokenizer in one folder;
@@ -278,6 +298,29 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d",
 		"paddleocr-vl-1.8-tokenizer", "", "", String[], "paddleocr-vl-1.8"),
+	# PaddleOCR-VL-1.6-Bangla (huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla, CC BY-SA 4.0), at the commit
+	# 1429249: PaddleOCR-VL-1.6 fine-tuned for printed Bangla and English documents with a LoRA adapter of its decoder,
+	# published merged into its weights, as PaddlePaddle publishes PaddleOCR-VL (bfloat16 weights, configuration and
+	# tokenizer, those of PaddleOCR-VL-1.8), trained on synthetic documents and the public datasets its model card lists;
+	# load_model(:paddleocr_vl_bangla) loads them together (paddleocrvl.jl); no archive, downloaded from its repository
+	# into Seshat's folder of models
+	:paddleocr_vl_bangla_weights => PublishedModel(
+		"https://huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla/resolve/1429249a4aff1455812af052e58701cf2462684c/model.safetensors",
+		"model.safetensors",
+		"aa001a6c7f8de7be6190c837eaa325993e230ee0a3e9d00a074cbc803e0161ed",
+		"paddleocr-vl-1.6-bangla", "Bengali, English",
+		"Synthetic documents, bengali-ocr-synthetic, Synthetic Printed Words for Bangla OCR, BN-HTRd, OCR-Bench1000-Bengali, Bangla Wikisource, IIIT Mozhi v0.5",
+		String[], "paddleocr-vl-bangla"),
+	:paddleocr_vl_bangla_config => PublishedModel(
+		"https://huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla/resolve/1429249a4aff1455812af052e58701cf2462684c/config.json",
+		"config.json",
+		"ce7f4565f8b1db78532ad5d1b9ebe55c2139d49bd4cb04778b580a08a598f171",
+		"paddleocr-vl-1.6-bangla-config", "", "", String[], "paddleocr-vl-bangla"),
+	:paddleocr_vl_bangla_tokenizer => PublishedModel(
+		"https://huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla/resolve/1429249a4aff1455812af052e58701cf2462684c/tokenizer.json",
+		"tokenizer.json",
+		"c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d",
+		"paddleocr-vl-1.6-bangla-tokenizer", "", "", String[], "paddleocr-vl-bangla"),
 	# Himanis (huggingface.co/Teklia/pylaia-himanis, Teklia, MIT), at the commit 6842cd0 of 10 September 2024: a PyLaia
 	# model of medieval manuscripts in French and Latin, trained on Himanis and HOME-Alcar, its network (model,
 	# weights.ckpt), its characters (syms.txt) and its language model of characters, six-grams in the ARPA format from
@@ -390,7 +433,8 @@ const MODELS = Dict(
 const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_medium => "PP-OCRv6 [Medium]",
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
 	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
-	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8", :biblia => "BiblIA_01",
+	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8",
+	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :biblia => "BiblIA_01",
 	:openiti_arabic => "OpenITI Printed Arabic", :ppocrv5_devanagari => "PP-OCRv5 Devanagari",
 	:ppocrv5_thai => "PP-OCRv5 Thai", :ppocrv5_telugu => "PP-OCRv5 Telugu", :ppocrv5_tamil => "PP-OCRv5 Tamil")
 
@@ -410,9 +454,10 @@ const ARTIFACTS_TOML = joinpath(dirname(@__DIR__), "Artifacts.toml")
 # The published models of several files, by the names Seshat loads them by, and their artifacts
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
-	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base", :himanis => "pylaia-himanis",
+	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base",
+	:gujarati_ocr => "gujarati-ocr", :himanis => "pylaia-himanis",
 	:newseye_austrian => "pylaia-newseye-austrian", :casia_hwdb2 => "pylaia-casia-hwdb2",
-	:paddleocr_vl => "paddleocr-vl-1.8", :ppocrv5_devanagari => "ppocrv5-devanagari",
+	:paddleocr_vl => "paddleocr-vl-1.8", :paddleocr_vl_bangla => "paddleocr-vl-bangla", :ppocrv5_devanagari => "ppocrv5-devanagari",
 	:ppocrv5_thai => "ppocrv5-thai", :ppocrv5_telugu => "ppocrv5-telugu", :ppocrv5_tamil => "ppocrv5-tamil")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
@@ -455,8 +500,11 @@ const MODEL_ARTIFACTS = Dict(
 	"ppocrv5-tamil" => ("PaddlePaddle's ta_PP-OCRv5_mobile_rec", "Apache 2.0"),
 	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
 	"paddleocr-vl-1.8" => ("PaddlePaddle's PaddleOCR-VL-1.8: its weights, its configuration and its tokenizer", "Apache 2.0"),
+	"paddleocr-vl-bangla" => ("PaddleOCR-VL-1.6-Bangla, PaddleOCR-VL-1.6 fine-tuned for printed Bangla and English " *
+		"documents: its weights, its configuration and its tokenizer", "CC BY-SA 4.0"),
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
+	"gujarati-ocr" => ("Gujarati OCR, a TrOCR model of printed Gujarati by GIL AI Department", "Apache 2.0"),
 	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
 	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia, with a language model of characters estimated by Seshat.jl", "MIT"),
 	"pylaia-casia-hwdb2" => ("CASIA-HWDB2, a PyLaia model by Teklia, with its language model of characters", "MIT"),
@@ -556,12 +604,13 @@ scratch_models() = joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgI
 
 # The published models that are not artifacts, by the folder of their files: downloaded from where they were published
 # into Seshat's folder of models
-const FOLDER_MODELS = ("biblia", "biblialong02")
+const FOLDER_MODELS = ("biblia", "biblialong02", "paddleocr-vl-bangla")
 
 """
 	models_folder() -> String
 
-The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01 and BiblIAlong02, each
+The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01, BiblIAlong02 and
+PaddleOCR-VL-1.6-Bangla, each
 in a folder of its own: the one the environment variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its
 Pollis Cabinet, or else the folder `models` of Seshat's scratch space.
 """
@@ -576,7 +625,9 @@ const LICENCE_NOTES = Dict(
 		"published under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/), for non-commercial use only.",
 	"biblialong02" => "CC BY-NC-SA 4.0 covers both the BiblIA dataset (https://doi.org/10.5281/zenodo.5167263) and the " *
 		"weights of BiblIAlong02: they are for non-commercial use only, and what is made from them, such as a model " *
-		"trained further, is to be shared under the same licence.")
+		"trained further, is to be shared under the same licence.",
+	"paddleocr-vl-bangla" => "It is fine-tuned from PaddleOCR-VL-1.6, under Apache 2.0. What is made from it, such as a " *
+		"model trained further, is to be shared under the same licence.")
 
 """
 	licence_notice(name) -> String
@@ -597,15 +648,22 @@ function licence_notice(name::AbstractString)
 	text
 end
 
+# Whether the file of the published model `model`, one of those that are not artifacts, is in its folder of Seshat's
+# folder of models, as it was published
+function has_folder_model(model::PublishedModel)
+	file = joinpath(models_folder(), model.folder, model.file)
+	isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256
+end
+
 """
 The file of the published model `model`, one of those that are not artifacts, in its folder of Seshat's folder of
-models (`models_folder`); downloaded from where it was published, with its licence printed (`licence_notice`) and a
-NOTICE.md beside it, when it is not there, and checked against its SHA-256 checksum.
+models (`models_folder`); downloaded from where it was published, with its licence printed (`licence_notice`, unless
+`notice` is false) and a NOTICE.md beside it, when it is not there, and checked against its SHA-256 checksum.
 """
-function folder_model(model::PublishedModel)
+function folder_model(model::PublishedModel; notice::Bool = true)
 	file = joinpath(models_folder(), model.folder, model.file)
-	isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256 && return file
-	licence_notice(model.folder)
+	has_folder_model(model) && return file
+	notice && licence_notice(model.folder)
 	mkpath(dirname(file))
 	part = file * ".part"
 	Downloads.download(model.url, part)
@@ -617,6 +675,17 @@ function folder_model(model::PublishedModel)
 	mv(part, file; force = true)
 	write(joinpath(dirname(file), "NOTICE.md"), artifact_notice(model.folder))
 	file
+end
+
+"""
+The folder `folder` of Seshat's folder of models (`models_folder`) of a published model that is not an artifact, each
+of its files downloaded as `folder_model` downloads it, its licence printed once.
+"""
+function folder_models(folder::AbstractString)
+	models = sort!([m for m in values(MODELS) if m.folder == folder]; by = m -> m.file)
+	all(has_folder_model, models) || licence_notice(folder)
+	foreach(m -> folder_model(m; notice = false), models)
+	joinpath(models_folder(), folder)
 end
 
 """
@@ -711,8 +780,8 @@ end
 The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`, `"tesseract-lat"`), installed when
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
-checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which have
-no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
+checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base and Gujarati
+OCR, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
@@ -727,8 +796,8 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
-is asked for, or, for BiblIA_01 and BiblIAlong02, in Seshat's folder of models ([`models_folder`](@ref)), downloaded the
-first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
+is asked for, or, for BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla, in Seshat's folder of models
+([`models_folder`](@ref)), downloaded the first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
 `:biblialong02`, `:openiti_arabic`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
@@ -737,24 +806,27 @@ first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
 (`:pp_ocrv6_medium_det_weights`, `:pp_ocrv6_medium_det_config`) or PP-DocLayoutV4 (`:pp_doclayoutv4_weights`,
 `:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
 `:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
-`:trocr_medieval_base_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
+`:trocr_medieval_base_tokenizer`) or Gujarati OCR (`:gujarati_ocr_weights`, `:gujarati_ocr_config`,
+`:gujarati_ocr_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
 `:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`), NewsEye Austrian
 (`:newseye_austrian_model`, `:newseye_austrian_weights`, `:newseye_austrian_characters`,
 `:newseye_austrian_language_model`) or CASIA-HWDB2
 (`:casia_hwdb2_model`, `:casia_hwdb2_weights`, `:casia_hwdb2_characters`, `:casia_hwdb2_language_model`,
 `:casia_hwdb2_tokens`, `:casia_hwdb2_lexicon`) or PaddleOCR-VL-1.8 (`:paddleocr_vl_weights`, `:paddleocr_vl_config`,
-`:paddleocr_vl_tokenizer`) or PaddlePaddle's devanagari_PP-OCRv5_mobile_rec (`:ppocrv5_devanagari_weights`,
+`:paddleocr_vl_tokenizer`) or PaddleOCR-VL-1.6-Bangla (`:paddleocr_vl_bangla_weights`, `:paddleocr_vl_bangla_config`,
+`:paddleocr_vl_bangla_tokenizer`) or PaddlePaddle's devanagari_PP-OCRv5_mobile_rec (`:ppocrv5_devanagari_weights`,
 `:ppocrv5_devanagari_characters`, `:ppocrv5_devanagari_config`, `:ppocrv5_devanagari_inference`) or
 th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec or ta_PP-OCRv5_mobile_rec (the same, from `:ppocrv5_thai_`,
 `:ppocrv5_telugu_` or `:ppocrv5_tamil_`); or
 the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
-`:trocr_medieval_base`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
-PyLaia folder, `:paddleocr_vl`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
+`:trocr_medieval_base`, `:gujarati_ocr`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
+PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
 	name == :ndlkotenocr && return joinpath(model_artifact("ndlkotenocr"), "model-ver2")
+	haskey(MODEL_FOLDERS, name) && MODEL_FOLDERS[name] in FOLDER_MODELS && return folder_models(MODEL_FOLDERS[name])
 	haskey(MODEL_FOLDERS, name) && return model_artifact(MODEL_FOLDERS[name])
 	haskey(MODELS, name) || throw(ArgumentError("Seshat has no model named $(name); it has $(join(sort!(collect(keys(MODELS))), ", "))."))
 	name == :ndlkotenocr_archive &&
@@ -776,19 +848,19 @@ end
 	download_models(; tesseract = String[]) -> Vector{String}
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
-(2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
-(65 MB), NewsEye Austrian (70 MB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil (23 MB each), BiblIA_01 (16 MB)
-and BiblIAlong02 (5 MB), which are otherwise downloaded the first
+(2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
+(65 MB), NewsEye Austrian (70 MB), PaddleOCR-VL-1.6-Bangla (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil
+(23 MB each), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
 time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
 `tesseract` (`["grc", "script/Greek"]`), those of Latin and English coming with Seshat. The folders of their artifacts,
-then those of BiblIA_01 and BiblIAlong02 in Seshat's folder of models. The licence of each model downloaded from where
+then those of BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla in Seshat's folder of models. The licence of each model downloaded from where
 it was published is printed before it is downloaded.
 """
 function download_models(; tesseract::AbstractVector{<:AbstractString} = String[])
 	names = sort!([name for name in keys(TOML.parsefile(ARTIFACTS_TOML)) if !startswith(name, "tesseract-")])
 	append!(names, tesseract_artifact.(tesseract))
 	vcat([model_artifact(name) for name in names],
-		[dirname(folder_model(model)) for model in sort!([m for m in values(MODELS) if m.folder in FOLDER_MODELS]; by = m -> m.folder)])
+		[folder_models(folder) for folder in sort!(collect(FOLDER_MODELS))])
 end
 
 """
@@ -797,10 +869,11 @@ end
 Install the model `name` (as [`load_model`](@ref) names it, `:catmus_medieval`, or the name of its artifact,
 `"tesseract-grc"`) from `source`, copied otherwise than by Seshat, as for a computer without the internet: its archive
 from the release models-1 of Seshat's GitHub repository, `<artifact>.tar.gz`, checked against its SHA-256 checksum;
-for TRIDIS v2, PaddleOCR-VL-1.8 and TrOCR Medieval Base, which have no archive, a folder of their files as they were
+for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base and Gujarati OCR, which have no archive, a folder of their files as they were
 published (`config.json`, `model.safetensors`, `tokenizer.json`), each checked against its SHA-256 checksum. The
-folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01 and BiblIAlong02,
-which are not artifacts, its file (`BiblIA_01.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a folder that holds it,
+folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01, BiblIAlong02 and
+PaddleOCR-VL-1.6-Bangla, which are not artifacts, its file (`BiblIA_01.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a
+folder that holds its files (`config.json`, `model.safetensors` and `tokenizer.json` of PaddleOCR-VL-1.6-Bangla), each
 checked against its SHA-256 checksum and copied into its folder of Seshat's folder of models, which is returned.
 """
 function install_model(name::Union{Symbol, AbstractString}, source::AbstractString)
@@ -817,16 +890,22 @@ function install_model(name::Union{Symbol, AbstractString}, source::AbstractStri
 	install_files(artifact, hash, sources)
 end
 
-# install_model for a model that is not an artifact, of the folder `folder`, from its file or a folder that holds it
+# install_model for a model that is not an artifact, of the folder `folder`, from its file, for a model of one file, or
+# a folder that holds its files
 function install_folder_model(folder::AbstractString, source::AbstractString)
-	model = only(m for m in values(MODELS) if m.folder == folder)
-	file = isdir(source) ? joinpath(source, model.file) : source
-	(isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256) ||
-		throw(ArgumentError("$(source) is not, and does not hold, the file $(model.file) as it was published."))
-	target = joinpath(models_folder(), model.folder)
+	models = [m for m in values(MODELS) if m.folder == folder]
+	files = map(models) do model
+		file = isdir(source) ? joinpath(source, model.file) : length(models) == 1 ? source : ""
+		(isfile(file) && bytes2hex(open(SHA.sha256, file)) == model.sha256) ||
+			throw(ArgumentError("$(source) is not, and does not hold, the file $(model.file) as it was published."))
+		file
+	end
+	target = joinpath(models_folder(), folder)
 	mkpath(target)
-	abspath(file) == abspath(joinpath(target, model.file)) || cp(file, joinpath(target, model.file); force = true)
-	write(joinpath(target, "NOTICE.md"), artifact_notice(model.folder))
+	for (model, file) in zip(models, files)
+		abspath(file) == abspath(joinpath(target, model.file)) || cp(file, joinpath(target, model.file); force = true)
+	end
+	write(joinpath(target, "NOTICE.md"), artifact_notice(folder))
 	target
 end
 
@@ -844,15 +923,18 @@ a [`PPOCRV5Recogniser`](@ref) that reads as PaddleOCR reads), `:ndlocr_lite` (ND
 [`PARSeqRecogniser`](@ref)) or `:ndlkotenocr_lite` (NDLkotenOCR-Lite's network of classical Japanese, a
 `PARSeqRecogniser` that reads as NDLkotenOCR-Lite reads) or `:tridis_v2` (TRIDIS v2, a TrOCR model of medieval
 manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medieval Base, a `TrOCRRecogniser` of medieval
-manuscripts too) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
+manuscripts too) or `:gujarati_ocr` (Gujarati OCR, a `TrOCRRecogniser` of printed Gujarati, trained on
+images of single words, which reads by the greedy search of its model card, 64 tokens at most, and which
+`recognise` gives each line's words one by one, [`line_words`](@ref)) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
 `TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)) or `:himanis` (Teklia's PyLaia model of
 medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), `:newseye_austrian`
 (Teklia's PyLaia model of Austrian newspapers in Austrian German, printed in Fraktur) or `:casia_hwdb2` (Teklia's PyLaia model of
 modern Chinese handwriting, which reads lines scaled to 128 rows, the height it was trained at) or `:paddleocr_vl`
 (PaddlePaddle's vision-language model PaddleOCR-VL-1.8, a [`PaddleOCRVLRecogniser`](@ref) that reads a line or a region
-whole, [`load_paddleocr_vl`](@ref)), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
-Medieval Base, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, BiblIA_01,
-and the models of PP-OCRv5, downloaded the first time. The language model of
+whole, [`load_paddleocr_vl`](@ref)) or `:paddleocr_vl_bangla` (PaddleOCR-VL-1.6-Bangla, PaddleOCR-VL-1.6 fine-tuned for
+printed Bangla and English documents, a `PaddleOCRVLRecogniser` too), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
+Medieval Base, Gujarati OCR, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, PaddleOCR-VL-1.6-Bangla,
+BiblIA_01, and the models of PP-OCRv5, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
 `CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the

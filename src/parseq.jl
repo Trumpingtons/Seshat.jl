@@ -264,13 +264,17 @@ end
 """
 The checksum of the model in `folder`, of several files: the SHA-256 checksum of the SHA-256 checksums of its ONNX
 files and its list of characters, in the order of their names, each written in hexadecimal; for a folder of
-PaddlePaddle's, the checksum of its weights, `model.safetensors`; for NDLkotenOCR's folder `model-ver2`, that of its
+PaddlePaddle's, the checksum of its weights, `model.safetensors`; for a LoRA adapter, as PEFT saves one, that of its
+matrices, `adapter_model.safetensors`; for NDLkotenOCR's folder `model-ver2`, that of its
 network's weights, `kotenseki-trocr-honkoku-ver2/pytorch_model.bin`.
 """
 function folder_sha256(folder::AbstractString)
 	# a folder of PaddlePaddle's, by its weights, as Seshat lists them
 	weights = joinpath(folder, "model.safetensors")
 	isfile(weights) && return bytes2hex(open(SHA.sha256, weights))
+	# a LoRA adapter, by its matrices
+	adapter = joinpath(folder, "adapter_model.safetensors")
+	isfile(adapter) && return bytes2hex(open(SHA.sha256, adapter))
 	# NDLkotenOCR's folder model-ver2, by the weights of its network
 	is_ndlkotenocr_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "kotenseki-trocr-honkoku-ver2", "pytorch_model.bin")))
 	# a PyLaia model's folder, by its checkpoint, which Himanis and HOME-Alcar share

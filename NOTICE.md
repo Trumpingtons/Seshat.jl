@@ -176,13 +176,19 @@ of `pipelines/paddleocr_vl/pipeline.py` and `utils.py`; `calculate_projection_ov
 `pipelines/layout_parsing/utils.py`; and its Markdown, `MarkdownConverter` and `markdown_format_funcs.py` of
 `common/result/converter`), Copyright PaddlePaddle Authors; all under the Apache License 2.0, changed in being written
 in another language. The model PaddleOCR-VL-1.8, which `load_model(:paddleocr_vl)` downloads, is PaddlePaddle's, under
-the same licence.
+the same licence. PaddleOCR-VL-1.6-Bangla, which `load_model(:paddleocr_vl_bangla)` downloads, PaddleOCR-VL-1.6 fine-tuned
+with a LoRA adapter whose weights are merged into it, is hasanmdsadadul's
+([huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla](https://huggingface.co/hasanmdsadadul/PaddleOCR-VL-1.6-Bangla)),
+under the Creative Commons Attribution-ShareAlike 4.0 International licence
+([creativecommons.org/licenses/by-sa/4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The test image
+`test/data/paddleocrvl_bangla.png` is cut from page 9 of সতীশচন্দ্র চক্রবর্তী's দম্পতি-সুহৃদ্‌ (1890), in the public
+domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%E0%A6%A6%E0%A6%AE%E0%A7%8D%E0%A6%AA%E0%A6%A4%E0%A6%BF-%E0%A6%B8%E0%A7%81%E0%A6%B9%E0%A7%83%E0%A6%A6%E0%A7%8D%E2%80%8C_-_%E0%A6%B8%E0%A6%A4%E0%A7%80%E0%A6%B6%E0%A6%9A%E0%A6%A8%E0%A7%8D%E0%A6%A6%E0%A7%8D%E0%A6%B0_%E0%A6%9A%E0%A6%95%E0%A7%8D%E0%A6%B0%E0%A6%AC%E0%A6%B0%E0%A7%8D%E0%A6%A4%E0%A7%80_%28%E0%A7%A7%E0%A7%AE%E0%A7%AF%E0%A7%A6%29.pdf).
 
 ## Files ported from transformers
 
 `src/trocr.jl` is a port to Julia of Hugging Face's [transformers](https://github.com/huggingface/transformers) 5.8.1:
 the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/trocr/modeling_trocr.py`, `models/roberta/modeling_roberta.py`,
-`models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search (`generation/utils.py`) and its
+`models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search and greedy search (`generation/utils.py`) and its
 ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
 (`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
 Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written
@@ -201,6 +207,11 @@ NewsEye / READ OCR training dataset from Austrian Newspapers (19th C.) by Guente
 ([doi:10.5281/zenodo.3387369](https://doi.org/10.5281/zenodo.3387369), CC BY 4.0), and
 CASIA-HWDB2, which `load_model(:casia_hwdb2)` installs, with its language model of characters
 ([huggingface.co/Teklia/pylaia-casia-hwdb2](https://huggingface.co/Teklia/pylaia-casia-hwdb2)).
+Gujarati OCR, which `load_model(:gujarati_ocr)` installs, is GIL AI Department's
+([huggingface.co/umangchaudhari/gujarati-ocr](https://huggingface.co/umangchaudhari/gujarati-ocr)), under the Apache
+License 2.0. The test line `test/data/trocr_gujarati.png` is cut from page 22 of Govardhanram Tripathi's
+Saraswatichandra, Part 1 (1887), in the public domain, from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Saraswati_Chandra_Part_1.pdf).
 The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0

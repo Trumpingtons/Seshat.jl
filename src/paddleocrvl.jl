@@ -658,17 +658,90 @@ function paddleocrvl_token_bytes(tokenizer::PaddleOCRVLTokenizer)
 	end
 end
 
+"""Whether `folder` holds a LoRA adapter of PaddleOCR-VL, as PEFT saves one (`adapter_config.json`, `adapter_model.safetensors`)."""
+function is_paddleocrvl_adapter_folder(folder::AbstractString)
+	isdir(folder) && all(f -> isfile(joinpath(folder, f)), ("adapter_config.json", "adapter_model.safetensors")) || return false
+	config = JSON.parse(read(joinpath(folder, "adapter_config.json"), String))
+	occursin("PaddleOCR-VL", string(get(config, "base_model_name_or_path", "")))
+end
+
+# The projections of a layer of PaddleOCR-VL's decoder a LoRA adapter may change, as PEFT names them, and the field of
+# PaddleDecoderLayer of each
+const PADDLEOCRVL_LORA_TARGETS = Dict("self_attn.q_proj" => :q_weight, "self_attn.k_proj" => :k_weight,
+	"self_attn.v_proj" => :v_weight, "self_attn.o_proj" => :o_weight, "mlp.gate_proj" => :gate_weight,
+	"mlp.up_proj" => :up_weight, "mlp.down_proj" => :down_weight)
+
 """
-	load_paddleocr_vl(folder; task = "OCR:", max_tokens = 4096, metadata) -> PaddleOCRVLRecogniser
+	paddleocrvl_adapt!(network, folder) -> network
+
+The decoder of `network` changed by the LoRA adapter in `folder`, as PEFT saves one (`adapter_config.json`,
+`adapter_model.safetensors`): each projection it adapts, W of (inputs, outputs), becomes W + (alpha / r) Aᵀ Bᵀ, its
+low-rank matrices A (r, inputs) and B (outputs, r) and their scale `lora_alpha` / `r` from the adapter, as PEFT's
+`merge_and_unload` merges them; in `Float32`, as a change of rank r is mostly smaller than the steps of bfloat16. A
+plain LoRA only (no DoRA, rsLoRA, biases or modules saved whole), of the decoder's projections; another is an error.
+"""
+function paddleocrvl_adapt!(network::PaddleOCRVLNetwork, folder::AbstractString)
+	config = JSON.parse(read(joinpath(folder, "adapter_config.json"), String))
+	plain = get(config, "peft_type", "") == "LORA" && get(config, "use_dora", false) == false &&
+		get(config, "use_rslora", false) == false && get(config, "fan_in_fan_out", false) == false &&
+		get(config, "bias", "none") == "none" && get(config, "lora_bias", false) == false && get(config, "modules_to_save", nothing) === nothing &&
+		isempty(something(get(config, "rank_pattern", nothing), Dict())) && isempty(something(get(config, "alpha_pattern", nothing), Dict()))
+	plain || error("The adapter in $(folder) is not a plain LoRA, which Seshat reads.")
+	scale = Float32(config["lora_alpha"]) / Float32(config["r"])
+	path = joinpath(folder, "adapter_model.safetensors")
+	_, tensors = read_safetensors(read(path), path)
+	pattern = r"^base_model\.model\.model\.language_model\.layers\.(?<layer>\d+)\.(?<target>(?:self_attn|mlp)\.[a-z_]+)\.lora_(?<part>[AB])\.weight$"
+	pairs = Dict{Tuple{Int, String}, Dict{String, Tensor}}()
+	for (name, tensor) in tensors
+		m = match(pattern, name)
+		(m === nothing || !haskey(PADDLEOCRVL_LORA_TARGETS, m[:target])) && error("$(path) has the tensor $(name), which Seshat does not read.")
+		layer = parse(Int, m[:layer])
+		0 <= layer < length(network.layers) || error("$(path) adapts the layer $(layer), which $(length(network.layers)) layers do not have.")
+		get!(Dict{String, Tensor}, pairs, (layer, m[:target]))[m[:part]] = tensor
+	end
+	for ((layer, target), parts) in sort!(collect(pairs); by = first)
+		haskey(parts, "A") && haskey(parts, "B") || error("$(path) has only one of the two matrices of layer $(layer), $(target).")
+		field = PADDLEOCRVL_LORA_TARGETS[target]
+		weight = getfield(network.layers[layer + 1], field)
+		inputs, outputs = size(weight)
+		a, b = parts["A"], parts["B"]
+		rank = a.shape[1]
+		(a.shape == [rank, inputs] && b.shape == [outputs, rank]) ||
+			error("The matrices of layer $(layer), $(target), of $(path) have the shapes $(a.shape) and $(b.shape), not ($(rank), $(inputs)) and ($(outputs), $(rank)).")
+		# PyTorch's (rows, columns) read in Julia's order: Aᵀ (inputs, r) and Bᵀ (r, outputs)
+		merged = weight isa Matrix{UInt16} ? bf16.(weight) : copy(weight)
+		LinearAlgebra.mul!(merged, reshape(a.values, inputs, rank), reshape(b.values, rank, outputs), scale, 1.0f0)
+		old = network.layers[layer + 1]
+		network.layers[layer + 1] = PaddleDecoderLayer((name == field ? merged : getfield(old, name) for name in fieldnames(PaddleDecoderLayer))...)
+	end
+	network
+end
+
+"""
+	load_paddleocr_vl(folder; adapter = nothing, task = "OCR:", max_tokens = 4096, metadata) -> PaddleOCRVLRecogniser
 
 The PaddleOCR-VL model in `folder`, as PaddlePaddle publishes it (`config.json`, `model.safetensors`, `tokenizer.json`),
 which reads with the prompt `task`: `"OCR:"` (text), `"Table Recognition:"` (a table, in OTSL's tokens), `"Formula
 Recognition:"` (a formula, in LaTeX), `"Chart Recognition:"`, `"Seal Recognition:"` or `"Spotting:"`; writing at most
-`max_tokens` tokens, as PaddleX allows.
+`max_tokens` tokens, as PaddleX allows. With `adapter`, the folder of a LoRA adapter of its decoder, as PEFT saves one, the
+adapter is merged into its weights ([`paddleocrvl_adapt!`](@ref)). An adapter is trained on the weights of one version
+of PaddleOCR-VL, and reads well only merged into them.
 """
-function load_paddleocr_vl(folder::AbstractString; task::AbstractString = "OCR:", max_tokens::Int = 4096,
-		metadata::AbstractDict = Dict{String, Any}())
+function load_paddleocr_vl(folder::AbstractString; adapter::Union{AbstractString, Nothing} = nothing, task::AbstractString = "OCR:",
+		max_tokens::Int = 4096, metadata::AbstractDict = Dict{String, Any}())
 	network = paddleocrvl_network(folder)
+	if adapter !== nothing
+		paddleocrvl_adapt!(network, adapter)
+		# where the merged model comes from: the adapter's origin, a published adapter known by its checksum, and the model
+		# it was merged into as its base, unless `metadata` says it
+		origin = model_origin(Dict{String, Any}(), folder_sha256(adapter))
+		if !isempty(origin.label) && !haskey(metadata, "seshat")
+			base = model_origin(Dict{String, Any}(), folder_sha256(folder))
+			metadata = merge(Dict{String, Any}(metadata), Dict{String, Any}("seshat" => Dict{String, Any}("label" => origin.label,
+				"base_model" => base.label, "languages" => origin.languages, "training_data" => origin.training_data,
+				"references" => origin.references)))
+		end
+	end
 	tokenizer = paddleocrvl_tokenizer(joinpath(folder, "tokenizer.json"))
 	length(tokenizer.pieces) <= size(network.embedding, 2) ||
 		error("The tokenizer of $(folder) has $(length(tokenizer.pieces)) tokens, more than the $(size(network.embedding, 2)) of its network.")

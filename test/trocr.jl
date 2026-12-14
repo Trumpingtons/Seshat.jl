@@ -1,4 +1,4 @@
-# TRIDIS v2, TrOCR Medieval Base and NDLkotenOCR through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB and 397 MB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and Gujarati OCR through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB and 1.3 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
@@ -98,4 +98,44 @@ end
 		[record[k] for k in ("label", "architecture", "languages", "references")]) ==
 		("recognition", "TrOCR", 384, 4802, ["[PAD]", "[UNK]", "[CLS]"], true, 487, 5000, Pair{Char, Int}[], 198, 99990664,
 			["ndlkotenocr", "TrOCR", "Japanese", "LLCCL...2023a"])
+end
+
+# Gujarati OCR through Seshat, downloaded the first time it is used (1.3 GB): a TrOCR model of TrOCR-base's design,
+# read by the greedy search of its model card, against transformers 5.8.1 (trocr_gujarati_transformers.toml) on
+# trocr_gujarati.png, a line of printed Gujarati of 1887: its first three words, each alone, as the model was trained to
+# read them, and the whole line, which it cannot read, cut at 64 tokens
+
+const GUJARATI = load_model(:gujarati_ocr)
+
+@testset "Gujarati OCR: $(name), its network, greedy search and text" for name in ("word1", "word2", "word3", "line")
+	model = GUJARATI
+	case = Seshat.TOML.parsefile(joinpath(DATA, "trocr_gujarati_transformers.toml"))["cases"][name]
+	image = read_image(joinpath(DATA, "trocr_gujarati.png"))
+	if haskey(case, "box")
+		left, top, right, bottom = case["box"]
+		image = image[:, left + 1:right, top + 1:bottom]
+	end
+	n = model.network
+	x = Seshat.trocr_input(n, Float32.(image))
+	cache = Seshat.TrOCRCache(n, Seshat.trocr_encode(n, x), length(case["ids"]), 1)
+	logits = [Seshat.trocr_step!(cache, n, [token], p - 1)[:, 1] for (p, token) in enumerate(case["ids"][1:end - 1])]
+	# The five greatest outputs of each step, given transformers' tokens before it, in transformers' order, within 0.001
+	close = all(zip(logits, case["steps"])) do (l, step)
+		partialsortperm(l, 1:5; rev = true) .- 1 == step["tokens"] && maximum(abs.(l[step["tokens"] .+ 1] .- step["logits"])) <= 1.0e-3
+	end
+	output = Seshat.network_output(model, Seshat.network_input(model, image))
+	@test (abs(sum(Float64, x) - case["pixel_sum"]) < 1.0e-6, close, [n.start; [argmax(c) - 1 for c in eachcol(output)]],
+		join(c.text for c in Seshat.decode(model, output))) == (true, true, case["ids"], case["text"])
+end
+
+@testset "Gujarati OCR: described as the Transcription panel describes a recognition model" begin
+	path = model_path(:gujarati_ocr)
+	model = GUJARATI
+	checks = check_model(model; source = path, text = "વર્ગની સ્વચ્છંદ")
+	record = model_record(model; source = path)
+	# The 478 tensors of TrOCR-base's shapes, 333,331,200 weights; RoBERTa's 50265 tokens of bytes, which write any character
+	@test (checks.architecture_matches, length(checks.architecture), checks.outputs, checks.coverage.lacking, Seshat.trocr_weights(model),
+		model.generation, [record[k] for k in ("label", "architecture", "languages")]) ==
+		(true, 478, 50265, Pair{Char, Int}[], 333331200, (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),
+			["gujarati-ocr", "TrOCR", "Gujarati"])
 end

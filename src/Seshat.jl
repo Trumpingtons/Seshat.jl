@@ -42,6 +42,7 @@ import UUIDs
 export AbstractRecogniser, AbstractSegmenter, LineRecogniser, BaselineSegmenter
 export Character, load_model, probabilities, decode, transcription, cut_line, prepare_line
 export TextLine, Page, Prediction, read_page, page_files, read_image, recognise, write_predictions, model_path, example_document
+export line_words, reads_words
 export model_artifact, download_models, install_model
 export word_colours, ink_colour, cut_columns, ink_colours
 export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml, nlbin
@@ -103,6 +104,7 @@ include("recognise.jl")
 include("colours.jl")
 include("alignment.jl")
 include("words.jl")
+include("line_words.jl")
 include("baselines.jl")
 include("outlines.jl")
 include("regions.jl")
