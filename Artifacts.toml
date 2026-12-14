@@ -16,10 +16,6 @@ git-tree-sha1 = "0dfdb105361ef6255d008050376cffd647c56c3f"
 git-tree-sha1 = "ebf4d6559a0b6a383a8cb6aa1a3bc214fc153444"
 lazy = true
 
-[ru-trocr-1700s]
-git-tree-sha1 = "b1b502401c708a14696ea51daea2ba12a7bd2b62"
-lazy = true
-
 [kiessling-2020]
 git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
 
@@ -31,13 +27,17 @@ git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
 git-tree-sha1 = "b3abfb3dc5d105e80b14b809fd90790b385e03b8"
 lazy = true
 
+    [[kohandocr.download]]
+    sha256 = "7f3ed4640d3541461a7ff18752ad7d2beb444a694d1cf5b02605da4fc064f837"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/kohandocr.tar.gz"
+
 [korean-handwriting-rec]
 git-tree-sha1 = "e2e51f4b38b0e03fb04136a7f3beaaec35a07410"
 lazy = true
 
-[ppocrv6-cyrillic]
-git-tree-sha1 = "4774667100dc58152e26b0eea2e7603e8f000cfc"
-lazy = true
+    [[korean-handwriting-rec.download]]
+    sha256 = "866771fdc882552ec2cc2c08a82068119d8dcf63c3594ecd463231aed4ef7627"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/korean-handwriting-rec.tar.gz"
 
 [ndlkotenocr]
 git-tree-sha1 = "a13fea6db0b944a129ce91cc77ef584d48dafc10"
@@ -90,6 +90,10 @@ git-tree-sha1 = "5cb4c2c39fe83db978be9daa2e54ea45b7d18e61"
 git-tree-sha1 = "fede223a9c356d7967fb14fb1b4f73de88dbfd77"
 lazy = true
 
+    [[pp-ocrv5-server-rec.download]]
+    sha256 = "54545d0f6fa3310bf3e57e274ca880b9be808d45a8125d5bb084fe94cc8eb605"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pp-ocrv5-server-rec.tar.gz"
+
 [pp-ocrv6-medium]
 git-tree-sha1 = "98b48375d021988d15e1711f31624d6e166a0459"
 
@@ -123,6 +127,10 @@ lazy = true
 git-tree-sha1 = "280474d15b6d262873ce593784bd1e99a881efb6"
 lazy = true
 
+    [[ppocrv5-korean.download]]
+    sha256 = "b8402deb412c3130180ca8f4720e24a85be3bd8c7afb00f4d3127b5f3e6f69ee"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-korean.tar.gz"
+
 [ppocrv5-tamil]
 git-tree-sha1 = "4db87bd5877685be1aeb66844ea26d7746297c4e"
 lazy = true
@@ -147,6 +155,14 @@ lazy = true
     sha256 = "da6b5abcda4f2678757037b58cc3ca84d5b7ee8a0b45d3026cbff993191b3ee2"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv5-thai.tar.gz"
 
+[ppocrv6-cyrillic]
+git-tree-sha1 = "4774667100dc58152e26b0eea2e7603e8f000cfc"
+lazy = true
+
+    [[ppocrv6-cyrillic.download]]
+    sha256 = "82d1e028f8b3911a36d6e45e34f7f45a399dbb6751e98effd10fa2630f4d140c"
+    url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/ppocrv6-cyrillic.tar.gz"
+
 [pylaia-casia-hwdb2]
 git-tree-sha1 = "40b51a86ecc2550083924f1243342b6330131ab3"
 lazy = true
@@ -170,6 +186,10 @@ lazy = true
     [[pylaia-newseye-austrian.download]]
     sha256 = "fc085653d6ef6f137a4164a0f0a2774dff76f2530eb3013be378cfbf3cde0ee6"
     url = "https://github.com/Trumpingtons/Seshat.jl/releases/download/models-1/pylaia-newseye-austrian.tar.gz"
+
+[ru-trocr-1700s]
+git-tree-sha1 = "b1b502401c708a14696ea51daea2ba12a7bd2b62"
+lazy = true
 
 [tesseract-afr]
 git-tree-sha1 = "b8fb5d9b8656adb2646150552dc6e4c90c5f48f5"

@@ -880,7 +880,7 @@ The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
 checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati
-OCR, ru-trocr-1700s, PP-OCRv5 Korean, PP-OCRv5_server_rec, KoHandOCR, korean-handwriting-rec and PP-OCRv6 Medium Cyrillic, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
+OCR and ru-trocr-1700s, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)

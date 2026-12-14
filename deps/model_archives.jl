@@ -20,11 +20,13 @@ const MODELS_RELEASE = "https://github.com/Trumpingtons/Seshat.jl/releases/downl
 const COPIES = abspath.(ARGS[2:end])
 # A release of GitHub takes files under 2 GiB
 const PART = 2_000_000_000
-# The models installed with Seshat: all but TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, NDLkotenOCR, Himanis, NewsEye Austrian,
-# CASIA-HWDB2, the models of PP-OCRv5 and the models of tessdata_best but Latin and English
-const EAGER = Set([[name for name in keys(Seshat.MODEL_ARTIFACTS) if name ∉ ("tridis-v2", "trocr-medieval-base", "gujarati-ocr", "ndlkotenocr", "pylaia-himanis",
-	"pylaia-newseye-austrian", "pylaia-casia-hwdb2", "ppocrv5-devanagari", "ppocrv5-thai",
-	"ppocrv5-telugu", "ppocrv5-tamil")]; ["tesseract-lat", "tesseract-eng"]])
+# The models installed with Seshat: all but TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s, NDLkotenOCR, Himanis,
+# NewsEye Austrian, CASIA-HWDB2, the models of PP-OCRv5, KoHandOCR, korean-handwriting-rec, PP-OCRv6 Medium Cyrillic and the
+# models of tessdata_best but Latin and English
+const EAGER = Set([[name for name in keys(Seshat.MODEL_ARTIFACTS) if name ∉ ("tridis-v2", "trocr-medieval-base", "gujarati-ocr", "ru-trocr-1700s",
+	"ndlkotenocr", "pylaia-himanis", "pylaia-newseye-austrian", "pylaia-casia-hwdb2", "ppocrv5-devanagari", "ppocrv5-thai",
+	"ppocrv5-telugu", "ppocrv5-tamil", "ppocrv5-korean", "pp-ocrv5-server-rec", "kohandocr", "korean-handwriting-rec",
+	"ppocrv6-cyrillic")]; ["tesseract-lat", "tesseract-eng"]])
 
 sha256(path) = bytes2hex(open(SHA.sha256, path))
 
