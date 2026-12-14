@@ -2443,12 +2443,42 @@ licence and downloaded the first time it is used (1.3 GB). Its encoder and decod
 TrOCR Medieval Base's, and its tokens are RoBERTa's 50,265 pieces of bytes, a Gujarati character taking one token or
 more. It reads by the greedy search of its model card, the most probable token at each step, 64 tokens at most after
 the starting one. Its model card gives a character error rate of 1.35\% and 96.2\% of words read exactly on 10,090
-images of scanned printed Gujarati words. It was trained on images of single words, so \fn{recognise} cuts each line
-into its words (\fn{line\_words}) and reads each word alone, as it does for any model trained on single words
-(\fn{reads\_words}): the gaps between the inked columns of the line, the specks among them left out, wider than the
-gap between words its gaps show. On three words of a line of Govardhanram Tripathi's \emph{Saraswatichandra} (1887), each
+images of scanned printed Gujarati words. It was trained on images of single words, and a whole line comes out wrong,
+so \fn{recognise} cuts each line into its words (\fn{line\_words}), reads each word alone and joins them with spaces,
+as it does for any model trained on single words (\fn{reads\_words}). The cut is Seshat's own. The ink inside the
+line's outline is found by Otsu's threshold; marks smaller than a quarter of the height of the ink, such as dots,
+commas and specks, are set apart; and the gaps between the columns that hold the other marks are split into those
+between letters and those between words by Otsu's method on the logarithms of their widths. A small mark joins the
+word it touches, and a speck alone in a gap is left out. On eight pages of \emph{Saraswatichandra}, Part 1, whose
+transcriptions on Gujarati Wikisource were validated (13,843 characters, 2,433 words, lines found by BLLA), Gujarati
+OCR makes 7.37\% character errors and 28.61\% word errors when it reads word by word; on two of them, it makes 64.21\%
+and 100\% when it reads each line whole. With the spaces left out, about 7\% of the characters are still wrong, so
+nearly all the errors are the model's reading and few the cut's: the pages were printed in 1887 and are scanned worn. A
+gap overhung by a vowel sign written before its consonant, as the short i is, is not seen between the columns, and the two words around it are read as one. On three words of a line of Govardhanram Tripathi's \emph{Saraswatichandra} (1887), each
 alone, and on the whole line, Seshat writes the same tokens as Transformers 5.8.1, with the same five most probable at
 every step, their scores within 0.00004; it reads two of the words as printed, the third without its doubled t.
+
+\textbf{Gujarati OCR and Tesseract.} Seshat reads printed Gujarati with two models: Gujarati OCR, word by word, and
+Tesseract's model of tessdata\_best for Gujarati, \texttt{guj}, or for the Gujarati script, \texttt{script/Gujarati},
+which read whole lines. On the same eight validated pages of \emph{Saraswatichandra}, Part 1 (13,843 characters, 2,433
+words), with the same lines found by BLLA, Gujarati OCR makes a third fewer character errors and a quarter
+fewer word errors, fewer on every page, and Tesseract reads more than a thousand times faster, once its first page is
+read, on 8 threads of an Apple M4:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{3}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
+\toprule
+\textbf{Model} & \textbf{Character Error Rate} & \textbf{Word Error Rate} & \textbf{Seconds a Page} \\
+\midrule
+Gujarati OCR, word by word & 7.37\% & 28.61\% & 219 to 343 \\
+Tesseract, \texttt{guj} & 11.21\% & 39.42\% & 0.1 to 0.3 \\
+Tesseract, \texttt{script/Gujarati} & 11.23\% & 39.75\% & 0.2 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The gap between them is widest on the cleanest pages (5.46\% and 10.47\% of the characters on one) and nearly closes on
+the most worn (10.81\% and 11.20\%). Their errors differ: Tesseract, reading whole lines, misses no gap between words
+but misreads more letters; Gujarati OCR reads letters better and joins two words where the cut misses the gap between
+them.
 
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
@@ -2763,13 +2793,39 @@ encoder is left as it is. It has the network and the tokenizer of PaddleOCR-VL-1
 \fn{load\_model(:paddleocr\_vl\_bangla)} reads it as it reads 1.8; it is downloaded the first time it is used (1.9 GB)
 and kept, as BiblIA\_01 is, in Seshat's folder of models. Its model card gives its character error rates on test sets
 it was not trained on: 1.25\% on lines of books of Bangla Wikisource, 0.15\% on whole Bangla pages and 0.81\% on
-printed words of IIIT Mozhi. On 57 lines of a Bangla book of Wikisource whose transcription was validated, Seshat
-reads 55 as Transformers reads them in bfloat16, as the model card runs it, and the other two where the two most
-probable tokens are close. \fn{load\_paddleocr\_vl}\texttt{(folder; adapter)} merges a LoRA adapter of PaddleOCR-VL,
+printed words of IIIT Mozhi. On twelve pages of two Bangla books of Bangla Wikisource whose transcriptions were
+validated (257 lines found by BLLA, the running heads left out), Seshat reads 250 lines as Transformers reads them in
+bfloat16, as the model card runs it, and the other seven where the most probable tokens are close: 2.33\% character
+errors and 12.50\% word errors, where Transformers makes 2.21\% and 12.55\%. On three crops of a page of a Bangla book of 1890 (its first line, its second, and three lines whole), Seshat
+writes the same tokens as Transformers 5.8.1 in 32-bit numbers, with the same five most probable at every step, their
+scores within 0.00007. \fn{load\_paddleocr\_vl}\texttt{(folder; adapter)} merges a LoRA adapter of PaddleOCR-VL,
 as PEFT saves one, into the model in \texttt{folder}, as PEFT's \texttt{merge\_and\_unload} merges one, each weight it
 changes turned from bfloat16 into a 32-bit number. An adapter reads well only merged into the weights it was trained
 on: that of PaddleOCR-VL-1.6-Bangla, merged into PaddleOCR-VL-1.8, made 8.83\% character errors on 257 lines of
-twelve validated pages of two Bangla books, where PaddleOCR-VL-1.6-Bangla made 2.21\%.
+twelve validated pages of two Bangla books, where PaddleOCR-VL-1.6-Bangla made 2.33\%.
+
+\textbf{PaddleOCR-VL-1.6-Bangla and Tesseract.} Seshat reads printed Bangla with two models: PaddleOCR-VL-1.6-Bangla,
+and Tesseract's model of tessdata\_best for Bengali, \texttt{ben}, or for the Bengali script, \texttt{script/Bengali}.
+On the same twelve validated pages (12,555 characters, 1,888 words), with the same lines, PaddleOCR-VL-1.6-Bangla makes
+a third of Tesseract's character errors, fewer on every page, and half its word errors, and Tesseract reads
+two hundred times faster, on 8 threads of an Apple M4 (the times of PaddleOCR-VL-1.6-Bangla of the ten pages it read
+with the processor to itself):
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{3}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
+\toprule
+\textbf{Model} & \textbf{Character Error Rate} & \textbf{Word Error Rate} & \textbf{Seconds a Page} \
+\midrule
+PaddleOCR-VL-1.6-Bangla & 2.33\% & 12.50\% & 67 to 85 \
+Tesseract, \texttt{ben} & 6.83\% & 26.27\% & 0.3 to 0.4 \
+Tesseract, \texttt{script/Bengali} & 6.43\% & 30.51\% & 0.3 to 0.4 \
+Tesseract, \texttt{ben+eng} & 9.12\% & 25.74\% & 0.5 to 0.7 \
+\bottomrule
+\end{tabularx}
+\end{center}
+One page quotes a speech in English. PaddleOCR-VL-1.6-Bangla, trained on Bangla and English, reads it; \texttt{ben},
+which has no Latin letters, writes digits and Bengali letters for it, 20.45\% of the page's characters wrong; with
+English beside Bengali (\texttt{ben+eng}), Tesseract reads that page better, 10.13\%, but reads some Bangla as English on
+the others.
 
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines

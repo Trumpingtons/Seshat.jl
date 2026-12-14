@@ -102,12 +102,13 @@ end
 
 # Gujarati OCR through Seshat, downloaded the first time it is used (1.3 GB): a TrOCR model of TrOCR-base's design,
 # read by the greedy search of its model card, against transformers 5.8.1 (trocr_gujarati_transformers.toml) on
-# trocr_gujarati.png, a line of printed Gujarati of 1887: its first three words, each alone, as the model was trained to
-# read them, and the whole line, which it cannot read, cut at 64 tokens
+# trocr_gujarati.png, a line of printed Gujarati of 1887: its eleven words, each alone, as the model was trained to read
+# them, and the whole line, which it cannot read, cut at 64 tokens; and the line read by recognise, which cuts it into
+# its words and joins their texts
 
 const GUJARATI = load_model(:gujarati_ocr)
 
-@testset "Gujarati OCR: $(name), its network, greedy search and text" for name in ("word1", "word2", "word3", "line")
+@testset "Gujarati OCR: $(name), its network, greedy search and text" for name in ["word$(k)" for k in 1:11] ∪ ["line"]
 	model = GUJARATI
 	case = Seshat.TOML.parsefile(joinpath(DATA, "trocr_gujarati_transformers.toml"))["cases"][name]
 	image = read_image(joinpath(DATA, "trocr_gujarati.png"))
@@ -126,6 +127,18 @@ const GUJARATI = load_model(:gujarati_ocr)
 	output = Seshat.network_output(model, Seshat.network_input(model, image))
 	@test (abs(sum(Float64, x) - case["pixel_sum"]) < 1.0e-6, close, [n.start; [argmax(c) - 1 for c in eachcol(output)]],
 		join(c.text for c in Seshat.decode(model, output))) == (true, true, case["ids"], case["text"])
+end
+
+@testset "Gujarati OCR: a line read word by word" begin
+	cases = Seshat.TOML.parsefile(joinpath(DATA, "trocr_gujarati_transformers.toml"))["cases"]
+	image = read_image(joinpath(DATA, "trocr_gujarati.png"))
+	line = TextLine("l1", [(0, 60), (1361, 60)], [(0, 0), (1361, 0), (1361, 79), (0, 79)], "")
+	# the words of the line, from the boxes of the reference, and its text, those of the words read by transformers joined
+	words = line_words(image, line)
+	read = recognise(GUJARATI, image, [line])
+	@test (reads_words(GUJARATI), [w.boundary for w in words], read[1].id, read[1].text) ==
+		(true, [let (a, _, b, _) = cases["word$(k)"]["box"]; [(a, 0), (b, 0), (b, 79), (a, 79)] end for k in 1:11], "l1",
+			join((cases["word$(k)"]["text"] for k in 1:11), ' '))
 end
 
 @testset "Gujarati OCR: described as the Transcription panel describes a recognition model" begin
