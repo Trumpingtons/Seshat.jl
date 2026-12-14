@@ -202,6 +202,8 @@ function load_model(path::AbstractString)
 	paddleocr_source(path) === nothing || return load_paddleocr(path)
 	# A PyLaia model's folder, as PyLaia publishes them
 	is_pylaia_folder(path) && return load_pylaia(path)
+	# One of Achim Rabus's CRNNs, as he publishes them
+	is_crnn_folder(path) && return load_crnn(path)
 	# A folder of PARSeq networks, as NDLOCR-Lite's
 	isdir(path) && return load_parseq_folder(path)
 	# A PyLaia model Seshat wrote as ONNX

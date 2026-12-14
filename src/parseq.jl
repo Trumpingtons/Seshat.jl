@@ -267,7 +267,8 @@ files and its list of characters, in the order of their names, each written in h
 PaddlePaddle's, the checksum of its weights, `model.safetensors`, or `inference.pdiparams` in PaddlePaddle's own
 format, or `inference.onnx` for a PP-OCRv5 model as an ONNX file; for a LoRA adapter, as PEFT saves one, that of its
 matrices, `adapter_model.safetensors`; for NDLkotenOCR's folder `model-ver2`, that of its
-network's weights, `kotenseki-trocr-honkoku-ver2/pytorch_model.bin`.
+network's weights, `kotenseki-trocr-honkoku-ver2/pytorch_model.bin`; for a TrOCR model whose weights PyTorch saved,
+that of `pytorch_model.bin`.
 """
 function folder_sha256(folder::AbstractString)
 	# a folder of PaddlePaddle's, by its weights, as Seshat lists them
@@ -282,6 +283,8 @@ function folder_sha256(folder::AbstractString)
 	isfile(adapter) && return bytes2hex(open(SHA.sha256, adapter))
 	# NDLkotenOCR's folder model-ver2, by the weights of its network
 	is_ndlkotenocr_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "kotenseki-trocr-honkoku-ver2", "pytorch_model.bin")))
+	# a TrOCR model whose weights PyTorch saved, by them
+	is_trocr_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "pytorch_model.bin")))
 	# a PyLaia model's folder, by its checkpoint, which Himanis and HOME-Alcar share
 	is_pylaia_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "weights.ckpt")))
 	onnx, characters = parseq_files(folder)

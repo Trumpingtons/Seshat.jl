@@ -10,7 +10,7 @@
 # have no archive: their
 # files are downloaded from where they were published, at the commit MODELS names, checked against their checksums,
 # and packed on the computer into the folder of their artifact, of the tree hash its entry in Artifacts.toml gives.
-# BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla are not artifacts: each is downloaded from where it was published, the first time it is
+# BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic are not artifacts: each is downloaded from where it was published, the first time it is
 # used, into Seshat's folder of models (models_folder), and checked against its checksum. Every download from where a
 # model was published first prints the model's licence (licence_notice).
 
@@ -51,6 +51,16 @@ const MODELS = Dict(
 		"BiblIA_01.mlmodel",
 		"bb48c481d8c46b41465920482e253dc990163405c584d24700cfb0d9b4ca9147",
 		"biblia-01", "Hebrew, Aramaic", "BiblIA", ["SBJLK...2021a"], "biblia"),
+	# Generic Old Cyrillic (Zenodo 10.5281/zenodo.7755483, CC BY 2.0 by its record, CC BY-SA 2.0 by its metadata), Achim
+	# Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old Cyrillic in uncial and semi-uncial hands of the
+	# 11th to the 16th century, trained on parts of the Great Reading Menology, the Codex Suprasliensis and an 11th-century
+	# manuscript of the Catecheses of Cyril of Jerusalem; no archive, downloaded from its record
+	:generic_old_cyrillic => PublishedModel(
+		"https://zenodo.org/api/records/7755483/files/Cyr02full_best.mlmodel/content",
+		"Cyr02full_best.mlmodel",
+		"b7f5093da27b559dde74556badc31e5ac9888c4e0075e4700e6f450f2bead690",
+		"generic-old-cyrillic", "Old Church Slavonic, Russian Church Slavonic",
+		"Great Reading Menology, Codex Suprasliensis, Catecheses of Cyril of Jerusalem", String[], "generic-old-cyrillic"),
 	# OpenITI Printed Arabic (Zenodo 10.5281/zenodo.7050296, CC0 1.0), Benjamin Kiessling's base model of printed Arabic,
 	# trained on the Arabic lines of OpenITI's arabic_print_data, about 23,000 in many typefaces, with 600 drawn in Tahoma,
 	# fine-tuned from his model of printed Arabic-script text
@@ -367,6 +377,28 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"76875c73585f5ec48386c5b75680bfc0ccf3c93c2939d4a25b7018d57c7f5881",
 		"ru-trocr-1700s-tokenizer", "", "", String[], "ru-trocr-1700s"),
+	# cyrillic-htr-model (huggingface.co/Kansallisarkisto/cyrillic-htr-model, the National Archives of Finland, Apache 2.0),
+	# at the commit 0a43f33 of 18 June 2025: a TrOCR model of Russian handwriting of the 17th to the 20th century,
+	# fine-tuned from Microsoft's trocr-large-handwritten on 740 pages, with 71 Cyrillic letters and signs added to
+	# RoBERTa's tokens, among them ѣ and і; its weights in PyTorch's format, its configuration and its tokenizer (in the
+	# folder processor of its repository) in one folder; load_model(:cyrillic_htr) reads with the beam search of its
+	# generation configuration (trocr.jl)
+	:cyrillic_htr_weights => PublishedModel(
+		"https://huggingface.co/Kansallisarkisto/cyrillic-htr-model/resolve/0a43f3356a33f9a88d10a91047bc75f73354cd13/pytorch_model.bin",
+		"pytorch_model.bin",
+		"72daef5445ae1588d320793dc00b2a14f7f7f4ea1852e75820343629166af58e",
+		"cyrillic-htr-model", "Russian", "740 pages of Russian handwriting of the 17th to the 20th century, more than 30,000 lines",
+		["LLCCL...2023a"], "cyrillic-htr-model"),
+	:cyrillic_htr_config => PublishedModel(
+		"https://huggingface.co/Kansallisarkisto/cyrillic-htr-model/resolve/0a43f3356a33f9a88d10a91047bc75f73354cd13/config.json",
+		"config.json",
+		"b876021bf606f77ad60f1fbe8decf10f83b98be48cef50184f201cada37663a6",
+		"cyrillic-htr-model-config", "", "", String[], "cyrillic-htr-model"),
+	:cyrillic_htr_tokenizer => PublishedModel(
+		"https://huggingface.co/Kansallisarkisto/cyrillic-htr-model/resolve/0a43f3356a33f9a88d10a91047bc75f73354cd13/processor/tokenizer.json",
+		"tokenizer.json",
+		"c96c6b8e6de7ee6c2f53ab49eb392d7cca8466f7108a50e49ffcee440a30142f",
+		"cyrillic-htr-model-tokenizer", "", "", String[], "cyrillic-htr-model"),
 	# PaddleOCR-VL-1.8 (huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8, PaddlePaddle, Apache 2.0), at the commit 104b2c0 of
 	# 8 December 2026: a vision-language model of documents (Cui et al., 2026), a vision encoder of SigLIP's design and
 	# the decoder ERNIE-4.5 0.3B, its weights in bfloat16, its configuration and its tokenizer in one folder;
@@ -409,6 +441,29 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d",
 		"paddleocr-vl-1.6-bangla-tokenizer", "", "", String[], "paddleocr-vl-bangla"),
+	# crnn-ctc-church-slavonic (huggingface.co/achimrabus/crnn-ctc-church-slavonic, Apache 2.0), at the commit 2b253a8:
+	# Achim Rabus's CRNN of Church Slavonic manuscripts, PyLaia's network in his own PyTorch, its weights (best_model.pt),
+	# its characters (symbols.txt) and its settings (model_config.json), trained on the lines of Transkribus's model of
+	# Church Slavonic handwriting of the QuantiSlav project, from the four sources its model card lists;
+	# load_model(:crnn_church_slavonic) loads them together (crnn.jl); no archive, downloaded from its repository into
+	# Seshat's folder of models
+	:crnn_church_slavonic_weights => PublishedModel(
+		"https://huggingface.co/achimrabus/crnn-ctc-church-slavonic/resolve/2b253a83840eba1948e750b246d60991d3a15285/best_model.pt",
+		"best_model.pt",
+		"929feb8ae61fda9b411c2d5a2d7c00fd8e0ef8f3889a45d4a57d5ea46aeeb091",
+		"crnn-ctc-church-slavonic", "Church Slavonic",
+		"Codex Suprasliensis, Catecheses of Cyril of Jerusalem, Methodius of Olympus's Symposion, Velikie Minei Četʹi",
+		String[], "crnn-church-slavonic"),
+	:crnn_church_slavonic_symbols => PublishedModel(
+		"https://huggingface.co/achimrabus/crnn-ctc-church-slavonic/resolve/2b253a83840eba1948e750b246d60991d3a15285/symbols.txt",
+		"symbols.txt",
+		"d054ba8f912e8922a2adf4a0133aa181db036af38803984b7ef3f198d48881f0",
+		"crnn-ctc-church-slavonic-symbols", "", "", String[], "crnn-church-slavonic"),
+	:crnn_church_slavonic_config => PublishedModel(
+		"https://huggingface.co/achimrabus/crnn-ctc-church-slavonic/resolve/2b253a83840eba1948e750b246d60991d3a15285/model_config.json",
+		"model_config.json",
+		"6462b033e6aa46377940ba752fe5cbfcccf76463447824b0c6382217bd527a41",
+		"crnn-ctc-church-slavonic-config", "", "", String[], "crnn-church-slavonic"),
 	# Himanis (huggingface.co/Teklia/pylaia-himanis, Teklia, MIT), at the commit 6842cd0 of 10 September 2024: a PyLaia
 	# model of medieval manuscripts in French and Latin, trained on Himanis and HOME-Alcar, its network (model,
 	# weights.ckpt), its characters (syms.txt) and its language model of characters, six-grams in the ARPA format from
@@ -522,7 +577,7 @@ const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_med
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
 	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
 	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8",
-	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :ru_trocr_1700s => "ru-trocr-1700s", :biblia => "BiblIA_01",
+	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :ru_trocr_1700s => "ru-trocr-1700s", :cyrillic_htr => "cyrillic-htr-model", :biblia => "BiblIA_01", :generic_old_cyrillic => "Generic Old Cyrillic", :crnn_church_slavonic => "crnn-ctc-church-slavonic",
 	:openiti_arabic => "OpenITI Printed Arabic", :ppocrv5_devanagari => "PP-OCRv5 Devanagari",
 	:ppocrv5_thai => "PP-OCRv5 Thai", :ppocrv5_telugu => "PP-OCRv5 Telugu", :ppocrv5_tamil => "PP-OCRv5 Tamil",
 	:pp_ocrv5_server_rec => "PP-OCRv5_server_rec", :kohandocr => "KoHandOCR", :ppocrv5_korean => "PP-OCRv5 Korean",
@@ -545,16 +600,18 @@ const ARTIFACTS_TOML = joinpath(dirname(@__DIR__), "Artifacts.toml")
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
 	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base",
-	:gujarati_ocr => "gujarati-ocr", :ru_trocr_1700s => "ru-trocr-1700s", :himanis => "pylaia-himanis",
+	:gujarati_ocr => "gujarati-ocr", :ru_trocr_1700s => "ru-trocr-1700s", :cyrillic_htr => "cyrillic-htr-model", :himanis => "pylaia-himanis",
 	:newseye_austrian => "pylaia-newseye-austrian", :casia_hwdb2 => "pylaia-casia-hwdb2",
 	:paddleocr_vl => "paddleocr-vl-1.8", :paddleocr_vl_bangla => "paddleocr-vl-bangla", :ppocrv5_devanagari => "ppocrv5-devanagari",
 	:ppocrv5_thai => "ppocrv5-thai", :ppocrv5_telugu => "ppocrv5-telugu", :ppocrv5_tamil => "ppocrv5-tamil",
 	:pp_ocrv5_server_rec => "pp-ocrv5-server-rec", :kohandocr => "kohandocr", :ppocrv5_korean => "ppocrv5-korean",
-	:korean_handwriting_rec => "korean-handwriting-rec", :ppocrv6_cyrillic => "ppocrv6-cyrillic")
+	:korean_handwriting_rec => "korean-handwriting-rec", :ppocrv6_cyrillic => "ppocrv6-cyrillic",
+	:crnn_church_slavonic => "crnn-church-slavonic")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0, CC BY-SA 4.0 and CC BY-NC-SA 4.0 ask for a link to it
 const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/licenses/by/4.0/", nothing),
+	"CC BY 2.0" => ("https://creativecommons.org/licenses/by/2.0/", nothing),
 	"CC BY-SA 4.0" => ("https://creativecommons.org/licenses/by-sa/4.0/", nothing),
 	"CC BY-NC-SA 4.0" => ("https://creativecommons.org/licenses/by-nc-sa/4.0/", nothing),
 	"CC0 1.0" => ("https://creativecommons.org/publicdomain/zero/1.0/", nothing),
@@ -579,6 +636,8 @@ const MODEL_ARTIFACTS = Dict(
 	"pp-ocrv6-medium" => ("PP-OCRv6 [Medium]", "Apache 2.0"),
 	"catmus-print-large" => ("CATMuS-Print [Large]", "CC BY 4.0"),
 	"biblia" => ("BiblIA_01, Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts", "CC BY-SA 4.0"),
+	"generic-old-cyrillic" => ("Generic Old Cyrillic, Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old Cyrillic uncial and semi-uncial hands", "CC BY 2.0"),
+	"crnn-church-slavonic" => ("crnn-ctc-church-slavonic, Achim Rabus's CRNN of Church Slavonic manuscripts", "Apache 2.0"),
 	"biblialong02" => ("BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, " *
 		"from the repository of Sofer Mahir, for non-commercial use only", "CC BY-NC-SA 4.0"),
 	"openiti-arabic" => ("OpenITI Printed Arabic, Benjamin Kiessling's base model of printed Arabic", "CC0 1.0"),
@@ -604,6 +663,7 @@ const MODEL_ARTIFACTS = Dict(
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
 	"gujarati-ocr" => ("Gujarati OCR, a TrOCR model of printed Gujarati by GIL AI Department", "Apache 2.0"),
 	"ru-trocr-1700s" => ("ru-trocr-1700s, a TrOCR model of 18th-century Russian civil type by Maria Levchenko", "MIT"),
+	"cyrillic-htr-model" => ("cyrillic-htr-model, a TrOCR model of Russian handwriting by the National Archives of Finland (Kansallisarkisto)", "Apache 2.0"),
 	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
 	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia, with a language model of characters estimated by Seshat.jl", "MIT"),
 	"pylaia-casia-hwdb2" => ("CASIA-HWDB2, a PyLaia model by Teklia, with its language model of characters", "MIT"),
@@ -703,13 +763,13 @@ scratch_models() = joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgI
 
 # The published models that are not artifacts, by the folder of their files: downloaded from where they were published
 # into Seshat's folder of models
-const FOLDER_MODELS = ("biblia", "biblialong02", "paddleocr-vl-bangla")
+const FOLDER_MODELS = ("biblia", "biblialong02", "crnn-church-slavonic", "generic-old-cyrillic", "paddleocr-vl-bangla")
 
 """
 	models_folder() -> String
 
-The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01, BiblIAlong02 and
-PaddleOCR-VL-1.6-Bangla, each
+The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01, Generic Old Cyrillic,
+BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, each
 in a folder of its own: the one the environment variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its
 Pollis Cabinet, or else the folder `models` of Seshat's scratch space.
 """
@@ -725,6 +785,9 @@ const LICENCE_NOTES = Dict(
 	"biblialong02" => "CC BY-NC-SA 4.0 covers both the BiblIA dataset (https://doi.org/10.5281/zenodo.5167263) and the " *
 		"weights of BiblIAlong02: they are for non-commercial use only, and what is made from them, such as a model " *
 		"trained further, is to be shared under the same licence.",
+	"generic-old-cyrillic" => "Its record gives CC BY 2.0; the metadata published beside it gives CC BY-SA 2.0 " *
+		"(https://creativecommons.org/licenses/by-sa/2.0/), by which what is made from it, such as a model trained " *
+		"further, is to be shared under the same licence.",
 	"paddleocr-vl-bangla" => "It is fine-tuned from PaddleOCR-VL-1.6, under Apache 2.0. What is made from it, such as a " *
 		"model trained further, is to be shared under the same licence.")
 
@@ -895,8 +958,10 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
-is asked for, or, for BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla, in Seshat's folder of models
+is asked for, or, for BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, in
+Seshat's folder of models
 ([`models_folder`](@ref)), downloaded the first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
+`:generic_old_cyrillic`,
 `:biblialong02`, `:openiti_arabic`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
@@ -921,11 +986,12 @@ th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec or korean
 `:pp_ocrv5_server_rec_characters`, `:pp_ocrv5_server_rec_config`, `:pp_ocrv5_server_rec_inference`) or KoHandOCR
 (`:kohandocr_weights`, `:kohandocr_program`, `:kohandocr_inference`) or korean-handwriting-rec
 (`:korean_handwriting_rec_weights`, `:korean_handwriting_rec_inference`) or PP-OCRv6 Medium Cyrillic
-(`:ppocrv6_cyrillic_weights`, `:ppocrv6_cyrillic_program`, `:ppocrv6_cyrillic_inference`); or
+(`:ppocrv6_cyrillic_weights`, `:ppocrv6_cyrillic_program`, `:ppocrv6_cyrillic_inference`) or crnn-ctc-church-slavonic
+(`:crnn_church_slavonic_weights`, `:crnn_church_slavonic_symbols`, `:crnn_church_slavonic_config`); or
 the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
 `:trocr_medieval_base`, `:gujarati_ocr`, `:ru_trocr_1700s`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
-PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, `:ppocrv6_cyrillic`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
+PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, `:ppocrv6_cyrillic`, `:crnn_church_slavonic`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
@@ -954,10 +1020,10 @@ end
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), ru-trocr-1700s (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
 (65 MB), NewsEye Austrian (70 MB), PaddleOCR-VL-1.6-Bangla (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil
-(23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), PP-OCRv6 Medium Cyrillic (63 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
+(23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), PP-OCRv6 Medium Cyrillic (63 MB), BiblIA_01 (16 MB), Generic Old Cyrillic (16 MB), crnn-ctc-church-slavonic (43 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
 time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
 `tesseract` (`["grc", "script/Greek"]`), those of Latin and English coming with Seshat. The folders of their artifacts,
-then those of BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla in Seshat's folder of models. The licence of each model downloaded from where
+then those of BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic in Seshat's folder of models. The licence of each model downloaded from where
 it was published is printed before it is downloaded.
 """
 function download_models(; tesseract::AbstractVector{<:AbstractString} = String[])
@@ -975,9 +1041,11 @@ Install the model `name` (as [`load_model`](@ref) names it, `:catmus_medieval`, 
 from the release models-1 of Seshat's GitHub repository, `<artifact>.tar.gz`, checked against its SHA-256 checksum;
 for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati OCR and ru-trocr-1700s, which have no archive, a folder of their files as they were
 published (`config.json`, `model.safetensors`, `tokenizer.json`), each checked against its SHA-256 checksum. The
-folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01, BiblIAlong02 and
-PaddleOCR-VL-1.6-Bangla, which are not artifacts, its file (`BiblIA_01.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a
-folder that holds its files (`config.json`, `model.safetensors` and `tokenizer.json` of PaddleOCR-VL-1.6-Bangla), each
+folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01, Generic Old Cyrillic,
+BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, which are not artifacts, its file (`BiblIA_01.mlmodel`,
+`Cyr02full_best.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a folder that holds its files (`config.json`,
+`model.safetensors` and `tokenizer.json` of PaddleOCR-VL-1.6-Bangla; `best_model.pt`, `symbols.txt` and
+`model_config.json` of crnn-ctc-church-slavonic), each
 checked against its SHA-256 checksum and copied into its folder of Seshat's folder of models, which is returned.
 """
 function install_model(name::Union{Symbol, AbstractString}, source::AbstractString)
@@ -1017,7 +1085,9 @@ end
 	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser, PaddleOCRVLRecogniser}
 
 The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large`, `:biblia` (BiblIA_01, Daniel
-Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script) or `:openiti_arabic` (OpenITI Printed
+Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script), `:generic_old_cyrillic` (Generic Old
+Cyrillic, Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old Cyrillic uncial and semi-uncial
+hands of the 11th to the 16th century) or `:openiti_arabic` (OpenITI Printed
 Arabic, Benjamin Kiessling's base model of printed Arabic), each a [`LineRecogniser`](@ref),
 `:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ppocrv5_devanagari`, `:ppocrv5_thai`,
@@ -1046,9 +1116,10 @@ medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecognis
 modern Chinese handwriting, which reads lines scaled to 128 rows, the height it was trained at) or `:paddleocr_vl`
 (PaddlePaddle's vision-language model PaddleOCR-VL-1.8, a [`PaddleOCRVLRecogniser`](@ref) that reads a line or a region
 whole, [`load_paddleocr_vl`](@ref)) or `:paddleocr_vl_bangla` (PaddleOCR-VL-1.6-Bangla, PaddleOCR-VL-1.6 fine-tuned for
-printed Bangla and English documents, a `PaddleOCRVLRecogniser` too), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
+printed Bangla and English documents, a `PaddleOCRVLRecogniser` too) or `:crnn_church_slavonic` (crnn-ctc-church-slavonic, Achim
+Rabus's CRNN of Church Slavonic manuscripts, a `PyLaiaRecogniser`, [`load_crnn`](@ref)), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
 Medieval Base, Gujarati OCR, ru-trocr-1700s, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, PaddleOCR-VL-1.6-Bangla,
-BiblIA_01, and the models of PP-OCRv5, KoHandOCR and PP-OCRv6 Medium Cyrillic, downloaded the first time. The language model of
+crnn-ctc-church-slavonic, BiblIA_01, Generic Old Cyrillic, and the models of PP-OCRv5, KoHandOCR and PP-OCRv6 Medium Cyrillic, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
 `CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the
@@ -1060,6 +1131,8 @@ function load_model(name::Symbol)
 	# CASIA-HWDB2's network pools the height of a line, and reads it at the 128 rows it was trained on
 	published in (:himanis, :newseye_austrian, :casia_hwdb2) &&
 		return load_pylaia(model_path(name); name = MODEL_NAMES[published], height = published == :casia_hwdb2 ? 128 : nothing)
+	# Achim Rabus's CRNN, by its published name
+	published === :crnn_church_slavonic && return load_crnn(model_path(name); name = MODEL_NAMES[published])
 	load_model(model_path(name))
 end
 

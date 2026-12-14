@@ -185,11 +185,12 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   other models of tessdata\_best, one for each language or script. The five largest, TRIDIS v2, PaddleOCR-VL-1.8,
   TrOCR Medieval Base, Gujarati OCR and ru-trocr-1700s, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
   SHA-256 checksum, and packed into their folder on the computer.
-\item \textbf{Not artifacts}: BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence, and
+\item \textbf{Not artifacts}: BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence,
+  Generic Old Cyrillic (16 MB), under the Creative Commons Attribution 2.0 licence by its record, and
   BiblIAlong02 (5 MB), under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence (CC BY-NC-SA 4.0),
-  for non-commercial use only, and PaddleOCR-VL-1.6-Bangla (1.9 GB), under the Creative Commons
-  Attribution-ShareAlike 4.0 licence. Each is downloaded the first time it is used from where it was published, BiblIA\_01 from
-  its record on Zenodo, BiblIAlong02 from the repository of Sofer Mahir on GitHub and PaddleOCR-VL-1.6-Bangla from
+  for non-commercial use only, PaddleOCR-VL-1.6-Bangla (1.9 GB), under the Creative Commons
+  Attribution-ShareAlike 4.0 licence, and crnn-ctc-church-slavonic (43 MB), under the Apache 2.0 licence. Each is downloaded the first time it is used from where it was published, BiblIA\_01 and Generic Old Cyrillic from
+  their records on Zenodo, BiblIAlong02 from the repository of Sofer Mahir on GitHub and PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic from
   Hugging Face, at the commit Seshat names, checked
   against its checksum and kept, with a \texttt{NOTICE.md}, in a folder of its own in Seshat's folder of models
   (\fn{models\_folder}): the folder named by \texttt{SESHAT\_MODELS}, \texttt{models/atr} of the Pollis Cabinet in
@@ -200,11 +201,13 @@ For BiblIAlong02 this is a warning: CC BY-NC-SA 4.0 covers both the BiblIA datas
 Ezra et al., 2021}) and the weights of the model, which are for non-commercial use only, and what is made from them,
 such as a model trained further, is to be shared under the same licence. For BiblIA\_01, whose own licence allows any
 use with attribution and the same licence for what is made from it, the notice adds that the BiblIA dataset it was
-trained on is under CC BY-NC-SA 4.0.
+trained on is under CC BY-NC-SA 4.0. For Generic Old Cyrillic, it adds that the metadata published beside the model
+gives the Creative Commons Attribution-ShareAlike 2.0 licence, by which what is made from it is to be shared under the
+same licence.
 An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
 \fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
 lose its connection, and \fn{download\_models(tesseract = ["grc", "script/Greek"])} also the Tesseract models
-named, and BiblIA\_01 and BiblIAlong02. \fn{install\_model} installs a model from its archive, the three largest from a folder of their files, or BiblIA\_01 and BiblIAlong02 from their file, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
+named, and BiblIA\_01, Generic Old Cyrillic, BiblIAlong02 and crnn-ctc-church-slavonic. \fn{install\_model} installs a model from its archive, the three largest from a folder of their files, or BiblIA\_01, Generic Old Cyrillic and BiblIAlong02 from their file, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
 or folder that \fn{load\_model} and \fn{load\_segmenter} read. Where the depot is, and so where the models are, is the
 same on macOS, Linux and Windows (\texttt{.julia} in the home folder) unless \texttt{JULIA\_DEPOT\_PATH} says otherwise.
 Julia's \texttt{Pkg.gc()} removes an artifact only once no environment on the computer has had, for a week, a version of Seshat
@@ -939,6 +942,37 @@ BiblIAlong02 finds nearly every transcribed line and few others. The other two a
 the ends of the lines of the facing page, titles and notes added later, the library's stamps and printed labels. The
 outlines of the dataset were probably drawn with BiblIAlong02 and then corrected, and it may have been trained on these
 pages, so the comparison favours it.
+
+\nmsub{Old Cyrillic: Generic Old Cyrillic}
+\fn{load\_model(:generic\_old\_cyrillic)} reads Generic Old Cyrillic (\href{https://doi.org/10.5281/zenodo.7755483}{\color{pblue}Zenodo
+10.5281/zenodo.7755483}, CC BY 2.0), Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old
+Cyrillic in uncial and semi-uncial hands of the 11th to the 16th century, a reading model Kraken runs, installed the
+first time it is used. It was trained on parts of three manuscripts: the Russian Church Slavonic Great Reading Menology
+(16th century), the Old Church Slavonic Codex Suprasliensis (11th century) and an 11th-century manuscript of the
+Catecheses of Cyril of Jerusalem. Its lines are 120 rows high; it has 222 characters and 4,082,287 weights, and was
+trained for 28 epochs. Its metadata gives an accuracy of 94.3\%, a character error rate of 5.7\%; its record warns that
+the export of its training lines from Transkribus may have distorted some baselines and outlines, which may have raised
+that rate. On three lines of a page of the Codex Suprasliensis (a scan of the National Library of Poland), found by the
+default segmentation model, Seshat cuts, prepares and reads each line as Kraken 7.2 does: the likeliest character at
+each step the same, with the same probability to four decimals, and the same text. The codex is among the manuscripts the model was trained on, so these lines
+check the port, not the model.
+
+\nmsub{Church Slavonic: crnn-ctc-church-slavonic}
+\fn{load\_model(:crnn\_church\_slavonic)} reads crnn-ctc-church-slavonic (\texttt{achimrabus/\allowbreak
+crnn-ctc-church-slavonic} on Hugging Face, Apache 2.0), Achim Rabus's model of Church Slavonic manuscripts, installed
+the first time it is used. It is the network of PyLaia (\nmcite{puigcerver2017}{Puigcerver, 2017}) written in his own
+PyTorch: four convolution blocks of 12, 24, 48 and 48 channels, a bidirectional LSTM of three layers of 256 units each
+way, and 153 labels, read with CTC. Its model card gives a character error rate of 2.89\% on 20,679 lines of 205 pages
+held out, and 309,959 lines of 2,643 pages trained on, those of the model of Church Slavonic handwriting that Elena
+Renje trained on Transkribus for the QuantiSlav project: the Codex Suprasliensis, an 11th-century manuscript of the
+Catecheses of Cyril of Jerusalem, a 17th-century manuscript of Methodius of Olympus's \emph{Symposion}, and much of the
+March and May volumes of the Great Reading Menology, with the Apostolos of its June volume. \fn{load\_crnn} reads it as a PyLaia model, which differs from PyLaia's own in three things its settings record: the bias of each convolution,
+which Seshat takes into the running mean of the batch normalisation after it, with the same output; leaky ReLUs of slope
+0.2, where PyLaia's take PyTorch's 0.01; and lines in grey from $-1$ to 1, not inverted. On the three lines above, each cut
+to the box of its outline and scaled by Pillow's Lanczos filter to 128 rows, Seshat reads as his network does, run in
+PyTorch from his code with his weights loaded: the likeliest character at each step the same, with the same probability
+to four decimals, and the same text. Seshat writes the model as a PyLaia folder or an ONNX file, its slope and its
+centred lines with it, except for its label 131, a tab, which PyLaia's \texttt{syms.txt} cannot hold.
 
 \nmsub{Printed Arabic: OpenITI Printed Arabic}
 \fn{load\_model(:openiti\_arabic)} reads OpenITI Printed Arabic (\nmcite{kiessling2022}{Kiessling, 2022}, CC0 1.0),

@@ -60,7 +60,7 @@ export PARSeqRecogniser, PaddleDetSegmenter, load_parseq, load_paddleocr, load_p
 export RTMDetSegmenter, load_rtmdet
 export TrOCRRecogniser, load_trocr, load_ndlkotenocr
 export PaddleOCRVLRecogniser, load_paddleocr_vl, read_regions, read_page_regions, read_pages_regions, paddleocrvl_markdown, restructure_pages, write_parsed_document, PARSED_FORMATS
-export PyLaiaRecogniser, load_pylaia
+export PyLaiaRecogniser, load_pylaia, load_crnn
 export DocLayoutSegmenter, LayoutRegion, load_doclayout, analyse_layout, page_correction, page_homography, region_crops, PADDLEOCR_VL_LAYOUT,
 	order_lines, segment_regions, analyse_pages, write_regions, saved_regions, LAYOUT_TEXT_KINDS, LayoutPage, parse_kinds, show_region_kinds
 export TesseractRecogniser, TesseractSegmenter, load_tesseract, tesseract_path, tesseract_specification, tesseract_vgsl, tesseract_layers
@@ -147,6 +147,7 @@ include("trocr.jl")
 include("paddleocrvl_tokens.jl")
 include("paddleocrvl.jl")
 include("pylaia.jl")
+include("crnn.jl")
 include("pylaia_training.jl")
 include("pylaia_onnx.jl")
 include("kraken_onnx.jl")

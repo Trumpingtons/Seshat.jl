@@ -94,7 +94,7 @@ respect to that output: of ReLU, tanh and LeakyReLU (whose output is above 0 whe
 function activation_gradient(activation::Symbol, y::Array{Float32, 4}, dy::Array{Float32, 4})
 	activation === :relu && return dy .* (y .> 0f0)
 	activation === :tanh && return dy .* (1f0 .- y .^ 2)
-	activation === :leaky_relu && return dy .* ifelse.(y .> 0f0, 1f0, LEAKY_SLOPE)
+	haskey(LEAKY_SLOPES, activation) && return dy .* ifelse.(y .> 0f0, 1f0, LEAKY_SLOPES[activation])
 	dy
 end
 

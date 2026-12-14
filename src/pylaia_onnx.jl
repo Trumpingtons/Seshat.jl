@@ -148,7 +148,7 @@ end
 
 """
 The ONNX graph of `model` (a GraphProto): its inputs `image`, the lines (lines, 1, the model's height, width), each as
-the network takes it (inverted, 1 − x/255) and padded to the widest, and `widths`, the width of each line before the
+the network takes it (inverted, 1 − x/255, or, for a model of centred input, x/127.5 − 1) and padded to the widest, and `widths`, the width of each line before the
 padding, from which on the columns of each line are set to zero before each convolution, so that each line is read as it
 is read alone; for a model of height 0, which reads each line at its own height, the lines padded below to the highest
 too, and `heights`, the height of each before the padding, its rows from which on are set to zero before each
@@ -179,7 +179,7 @@ function pylaia_onnx_graph(model::PyLaiaRecogniser)
 					initializer!(b, prefix * "batchnorm.bias", [out], norm.bias), initializer!(b, prefix * "batchnorm.running_mean", [out], norm.mean),
 					initializer!(b, prefix * "batchnorm.running_var", [out], norm.variance)], "epsilon" => Float64(norm.eps))
 			end
-			x = layer.activation === :leaky_relu ? node!(b, "LeakyRelu", [x], "alpha" => Float64(LEAKY_SLOPE)) :
+			x = haskey(LEAKY_SLOPES, layer.activation) ? node!(b, "LeakyRelu", [x], "alpha" => Float64(LEAKY_SLOPES[layer.activation])) :
 				layer.activation === :relu ? node!(b, "Relu", [x]) : layer.activation === :tanh ? node!(b, "Tanh", [x]) :
 				error("ONNX has no activation $(layer.activation) of Seshat's.")
 			w = onnx_width!(b, w, kw, pw, sw)
@@ -258,7 +258,8 @@ setting_from_json(x) = x isa AbstractDict && Set(keys(x)) == Set(["module", "nam
 Writes the PyLaia model `model` to `path` as an ONNX model (IR version 8, opset 17), which ONNX Runtime and the other
 runtimes of ONNX run, and [`load_model`](@ref) reads back as `model`; `save_model(path, model)` writes it so when `path`
 ends with `.onnx`. Its graph ([`pylaia_onnx_graph`](@ref)) takes `image`, the lines (lines, 1, height, width), each as
-the network takes it, its grey values inverted and scaled, 1 − x/255, padded to the widest, and `widths`, the width
+the network takes it, its grey values inverted and scaled, 1 − x/255 (or, for a model of centred input, such as Achim
+Rabus's CRNNs, taken to −1 to 1, x/127.5 − 1), padded to the widest, and `widths`, the width
 of each before the padding, from which on the graph sets each line to zero before each convolution, so that a line is
 read in a batch as it is read alone; for a model of height 0, which reads each line at its own height, the lines are
 padded below to the highest as well, and `heights` gives the height of each, whose rows from it on are set to zero and
@@ -272,13 +273,14 @@ function save_onnx(path::AbstractString, model::PyLaiaRecogniser)
 		throw(ArgumentError("The model has $(length(model.codec)) labels but its output layer $(length(last(model.network).bias))."))
 	settings = copy(model.settings)
 	settings["num_output_labels"] = length(model.codec)
+	values = centred_input(model) ? "x/127.5 - 1 (paper near 1, ink near -1)" : "1 - x/255 (ink near 1, paper near 0)"
 	metadata = [
 		"model" => "PyLaia LaiaCRNN, $(model.name)",
 		"input" => model.height == 0 ?
-			"image: lines in grey, (lines, 1, height, width), each at its own height, 1 - x/255 (ink near 1, paper near 0) and " *
+			"image: lines in grey, (lines, 1, height, width), each at its own height, $(values) and " *
 			"padded to the widest and below to the highest; widths and heights: the width and height of each line before the " *
 			"padding, each line read as it is read alone" :
-			"image: lines in grey, (lines, 1, $(model.height), width), each 1 - x/255 (ink near 1, paper near 0) and padded " *
+			"image: lines in grey, (lines, 1, $(model.height), width), each $(values) and padded " *
 			"to the widest; widths: the width of each line before the padding, each line read as it is read alone",
 		"output" => "log_probabilities: (steps, lines, labels), the log-softmax of the network's output, read with CTC, label 0 " *
 			"the blank; lengths: the steps of each line",

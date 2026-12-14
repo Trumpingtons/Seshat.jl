@@ -44,7 +44,7 @@ changes the time, not the output.
 """
 function blocked_convolution(layer::Convolution, x::Array{Float32, 4}; block::Int = patch_block(size(layer.weight)),
 		pool::NTuple{2, Int} = (1, 1))
-	layer.activation in (:relu, :leaky_relu, :tanh, :linear, :sigmoid) || error("The activation $(layer.activation) is not one Seshat computes.")
+	layer.activation in (:relu, :leaky_relu, :leaky_relu_02, :tanh, :linear, :sigmoid) || error("The activation $(layer.activation) is not one Seshat computes.")
 	pooled = pool != (1, 1)
 	pooled && layer.activation !== :relu && error("Only a convolution followed by ReLU takes its max pooling with it.")
 	width, height, channels, batch = size(x)
@@ -108,7 +108,8 @@ and linear is none), into image `b` of `y`, the places in the columns of the pad
 function write_places!(y::Array{Float32, 4}, b::Int, product::Matrix{Float32}, m::Int, before::Int, padded::Int,
 		bias::Vector{Float32}, activation::Symbol)
 	width = size(y, 1)
-	relu, leaky, tanh = activation === :relu, activation === :leaky_relu, activation === :tanh
+	relu, leaky, tanh = activation === :relu, haskey(LEAKY_SLOPES, activation), activation === :tanh
+	slope = get(LEAKY_SLOPES, activation, 0.0f0)
 	@inbounds for o in axes(y, 3)
 		h, w = divrem(before, padded)
 		r = 1
@@ -118,7 +119,7 @@ function write_places!(y::Array{Float32, 4}, b::Int, product::Matrix{Float32}, m
 			last = min(n, width - w)
 			@simd for k in 1:last
 				v = product[r + k - 1, o] + bias[o]
-				y[w + k, h + 1, o, b] = relu ? max(v, 0.0f0) : leaky ? (v < 0 ? LEAKY_SLOPE * v : v) : tanh ? Base.tanh(v) : v
+				y[w + k, h + 1, o, b] = relu ? max(v, 0.0f0) : leaky ? (v < 0 ? slope * v : v) : tanh ? Base.tanh(v) : v
 			end
 			r += n
 			w, h = 0, h + 1
@@ -399,13 +400,17 @@ end
 # The slope of a leaky ReLU below 0, PyTorch's default (`nn.LeakyReLU`), as PyLaia's convolutions take it
 const LEAKY_SLOPE = 0.01f0
 
+# The slope below 0 of each leaky ReLU Seshat computes: `:leaky_relu`, PyTorch's default, and `:leaky_relu_02`, 0.2, as
+# the convolutions of Achim Rabus's CRNNs take it
+const LEAKY_SLOPES = Dict(:leaky_relu => LEAKY_SLOPE, :leaky_relu_02 => 0.2f0)
+
 """
 The activation `name` applied to `y`. A sigmoid is not applied: Kraken keeps the outputs of a convolution with a sigmoid
 as logits.
 """
 function activate(y, name::Symbol)
 	name === :relu && return NNlib.relu.(y)
-	name === :leaky_relu && return NNlib.leakyrelu.(y, LEAKY_SLOPE)
+	haskey(LEAKY_SLOPES, name) && return NNlib.leakyrelu.(y, LEAKY_SLOPES[name])
 	name === :tanh && return tanh.(y)
 	name in (:linear, :sigmoid) && return y
 	error("The activation $(name) is not one Seshat computes.")

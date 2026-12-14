@@ -348,7 +348,8 @@ The settings of the published TrOCR model in `folder`, known by the checksum of 
 keywords: Gujarati OCR read by the greedy search of its model card, 64 tokens at most after the starting one, word by
 word ([`reads_words`](@ref)); ru-trocr-1700s from the token 0, by the beam search of its `generation_config.json`,
 which its model card's `generate` follows (4 beams, early stopping, 256 tokens at most, a length penalty of 1 and no
-n-gram kept from repeating); none for another model.
+n-gram kept from repeating); cyrillic-htr-model from the token 0, by the beam search of its generation configuration (4 beams,
+a length penalty of 2, no 3 tokens written twice, early stopping, 128 tokens at most); none for another model.
 """
 function published_trocr(folder::AbstractString)
 	config = joinpath(folder, "config.json")
@@ -359,12 +360,18 @@ function published_trocr(folder::AbstractString)
 			metadata = Dict{String, Any}("reads" => "words"))
 	sha == MODELS[:ru_trocr_1700s_config].sha256 &&
 		return (start = 0, generation = (beams = 4, length_penalty = 1.0, no_repeat = 0, max_length = 256, early_stopping = true))
+	sha == MODELS[:cyrillic_htr_config].sha256 &&
+		return (start = 0, generation = (beams = 4, length_penalty = 2.0, no_repeat = 3, max_length = 128, early_stopping = true))
 	NamedTuple()
 end
 
-"""Whether `folder` holds a TrOCR model, a `VisionEncoderDecoderModel` of transformers with its weights and tokenizer."""
+"""
+Whether `folder` holds a TrOCR model, a `VisionEncoderDecoderModel` of transformers with its weights, in safetensors
+(`model.safetensors`) or PyTorch's format (`pytorch_model.bin`), and its tokenizer.
+"""
 function is_trocr_folder(folder::AbstractString)
-	isdir(folder) && all(f -> isfile(joinpath(folder, f)), ("config.json", "model.safetensors", "tokenizer.json")) || return false
+	isdir(folder) && all(f -> isfile(joinpath(folder, f)), ("config.json", "tokenizer.json")) &&
+		any(f -> isfile(joinpath(folder, f)), ("model.safetensors", "pytorch_model.bin")) || return false
 	config = JSON.parse(read(joinpath(folder, "config.json"), String))
 	get(config, "model_type", "") == "vision-encoder-decoder" && get(get(config, "decoder", Dict()), "model_type", "") == "trocr"
 end
@@ -1266,9 +1273,11 @@ function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
 	network.head === nothing || return merge!(shapes, roberta_expected(network, tokens, embedded))
 	merge!(shapes, Dict("decoder.model.decoder.embed_tokens.weight" => [embedded, d], "decoder.model.decoder.embed_positions.weight" => [positions, d],
 		"decoder.model.decoder.layernorm_embedding.weight" => [d], "decoder.model.decoder.layernorm_embedding.bias" => [d]))
-	# an output layer of its own, when its file has one, else its input embeddings, tied to it
+	# an output layer of its own, when its file has one, else its input embeddings, tied to it; its bias when its file
+	# has one, as TRIDIS v2's, none in transformers' TrOCR
 	any(t -> t.name == "decoder.output_projection.weight", network.tensors) &&
-		merge!(shapes, Dict("decoder.output_projection.weight" => [tokens, d], "decoder.output_projection.bias" => [tokens]))
+		merge!(shapes, Dict("decoder.output_projection.weight" => [tokens, d]))
+	any(t -> t.name == "decoder.output_projection.bias", network.tensors) && merge!(shapes, Dict("decoder.output_projection.bias" => [tokens]))
 	for i in 0:length(network.layers) - 1
 		l = "decoder.model.decoder.layers.$(i)"
 		for attention in ("self_attn", "encoder_attn"), projection in ("q_proj", "k_proj", "v_proj", "out_proj")

@@ -110,6 +110,19 @@ pylaia_pair(x) = x isa Integer ? (Int(x), Int(x)) : (Int(x[1]), Int(x[2]))
 const PYLAIA_ACTIVATIONS = Dict("LeakyReLU" => :leaky_relu, "ReLU" => :relu, "Tanh" => :tanh)
 
 """
+The activation `activation` of a convolution block, as Seshat computes it: a leaky ReLU of the slope of the setting
+`cnn_leaky_slope`, which PyLaia does not have, of Achim Rabus's CRNNs (0.2), or else of PyTorch's default (0.01).
+"""
+function pylaia_activation(activation::PickleGlobal, settings::AbstractDict, source::AbstractString)
+	name = PYLAIA_ACTIVATIONS[activation.name]
+	name === :leaky_relu || return name
+	slope = Float32(get(settings, "cnn_leaky_slope", LEAKY_SLOPE))
+	leaky = findfirst(==(slope), LEAKY_SLOPES)
+	leaky === nothing && error("$(source) has leaky ReLUs of slope $(slope), which Seshat does not compute: only $(join(sort(collect(values(LEAKY_SLOPES))), " and ")).")
+	leaky
+end
+
+"""
 	read_syms(path) -> Vector{String}
 
 The output labels of a PyLaia model from its `syms.txt`, a symbol and its number on each line: the text of each label
@@ -259,7 +272,7 @@ function pylaia_model(settings::Dict{String, Any}, tensors::AbstractDict{String,
 			bias = tensor(tensors, prefix * "conv.bias", (out,), weights_source)
 		end
 		add_dropout!(layers, at("cnn_dropout"))
-		push!(layers, PyLaiaConvolution(weight, bias, norm, ((kw - 1) ÷ 2, (kh - 1) ÷ 2), (sw, sh), PYLAIA_ACTIVATIONS[activation.name]))
+		push!(layers, PyLaiaConvolution(weight, bias, norm, ((kw - 1) ÷ 2, (kh - 1) ÷ 2), (sw, sh), pylaia_activation(activation, settings, source)))
 		pooled_height *= sh
 		if ph * pw >= 2
 			push!(layers, MaxPool((pw, ph), (pw, ph)))
@@ -342,8 +355,17 @@ function line_image(model::PyLaiaRecogniser, cut::Array{UInt8, 3})
 	padded
 end
 
-"""The prepared line `image` (width, height) as PyLaia's network takes it (height, width): inverted, 1 - x/255."""
-network_input(model::PyLaiaRecogniser, image::AbstractMatrix{UInt8}) = permutedims((255 .- Float32.(image)) ./ 255)
+"""
+The prepared line `image` (width, height) as PyLaia's network takes it (height, width): inverted, 1 - x/255; or, for a
+model of centred input, as Achim Rabus's CRNNs take it, from −1 to 1, (x/255 − 0.5)/0.5, as torchvision's `ToTensor`
+and `Normalize(0.5, 0.5)` compute it.
+"""
+network_input(model::PyLaiaRecogniser, image::AbstractMatrix{UInt8}) = centred_input(model) ?
+	permutedims((Float32.(image) ./ 255.0f0 .- 0.5f0) ./ 0.5f0) : permutedims((255 .- Float32.(image)) ./ 255)
+
+# Whether the model takes its lines from −1 to 1, not inverted (its setting `input_normalisation`, `"centred"`), as
+# Achim Rabus's CRNNs do, or, as PyLaia's models, inverted from 0 to 1
+centred_input(model::PyLaiaRecogniser) = get(model.settings, "input_normalisation", "inverted") == "centred"
 
 function network_output(model::PyLaiaRecogniser, input::AbstractMatrix{<:Real})
 	x = run_layers(model.layers, reshape(Float32.(permutedims(input)), size(input, 2), size(input, 1), 1, 1))
