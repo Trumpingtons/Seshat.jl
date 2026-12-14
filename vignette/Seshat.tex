@@ -3467,6 +3467,65 @@ PyLaia Himanis & 20.94\% & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 &
 \noindent The error rates of fine-tuning are those of the two held-out folios, before and after the three epochs;
 beside the times and the memory, they show whether a change leaves the result of the training as it was.
 
+\nmsub{Change: lines differentiated at once}
+In Seshat 0.1.80 the lines of a batch of fine-tuning were differentiated one a thread, up to ten at a time on the M4,
+as many as half the memory holds. \fn{fine\_tune}'s keyword \texttt{lines\_at\_once} now sets the most at a time,
+by default 4, for every kind of model, and the user can choose another number. The lines' gradients are added in their
+order whatever the number: with Accelerate the gradient is the same, bit for bit, at 1, 4 and 8 lines at a time, and
+the error rates of the training with it. Each model was trained for four epochs at 1, 2, 4, 8 and 10 lines at a time,
+each in a Julia process of its own on 10 threads, on the M4; F3 is the fastest of the epochs 2 to 4, the first holding
+the compilation, and the peak the most memory the process held.
+\begin{valuetable}{@{}L P{24mm} *{5}{>{\raggedleft\arraybackslash}p{13mm}}@{}}
+Model, Apple M4 & Measure & 1 line & 2 lines & 4 lines & 8 lines & 10 lines \\ \midrule
+PyLaia Himanis & Epoch, F3 & 24.14 s & 18.00 s & 16.36 s & 14.28 s & 14.24 s \\
+ & Peak (MiB) & 2,988 & 3,503 & 3,651 & 3,845 & 4,196 \\ \midrule
+CATMuS Medieval 1.6.2 & Epoch, F3 & 37.80 s & 34.25 s & 30.95 s & 29.99 s & 30.17 s \\
+ & Peak (MiB) & 4,141 & 4,082 & 4,196 & 5,241 & 5,192 \\ \midrule
+PP-OCRv6 [Medium] & Epoch, F3 & 157.42 s & 120.13 s & 117.19 s & 163.12 s & 183.86 s \\
+ & Peak (MiB) & 5,203 & 6,714 & 9,072 & 11,557 & 11,291 \\
+\end{valuetable}
+The three warm epochs of each case are within 4\% of one another, but for PP-OCRv6 [Medium] at 4, 8 and 10 lines,
+whose epochs differ by 11\%, 32\% and 24\%, its peak 9 to 11.6 GB of the computer's 16.
+
+On an Intel Xeon Platinum 8573C of a GitHub runner, with 4 threads and 15.6 GB, oneMKL the matrix library, the same
+training for three epochs, its epochs' mean holding the first's compilation:
+\begin{valuetable}{@{}L P{24mm} *{3}{>{\raggedleft\arraybackslash}p{15mm}}@{}}
+Model, Intel Xeon, oneMKL & Measure & 1 line & 2 lines & 4 lines \\ \midrule
+PyLaia Himanis & Epoch, mean & 46.6 s & 32.3 s & 28.9 s \\
+ & CER after & 12.21\% & 12.17\% & 12.17\% \\ \midrule
+CATMuS Medieval 1.6.2 & Epoch, mean & 97.9 s & 76.4 s & 69.2 s \\
+ & CER after & 3.61\% & 3.07\% & 3.12\% \\ \midrule
+PP-OCRv6 [Medium] & Epoch, mean & 295.6 s & 253.8 s & 232.8 s \\
+ & CER after & 3.70\% & 3.52\% & 3.70\% \\
+\end{valuetable}
+
+\vspace{4pt}
+\begin{valuetable}{@{}L P{24mm} *{3}{>{\raggedleft\arraybackslash}p{15mm}}@{}}
+Model, Intel Xeon, OpenBLAS & Measure & 1 line & 2 lines & 4 lines \\ \midrule
+PyLaia Himanis & Epoch, mean & 51.2 s & 36.2 s & 32.6 s \\
+ & CER after & 12.48\% & 12.48\% & 12.48\% \\ \midrule
+CATMuS Medieval 1.6.2 & Epoch, mean & 115.4 s & 90.6 s & 81.5 s \\
+ & CER after & 3.21\% & 3.21\% & 3.21\% \\ \midrule
+PP-OCRv6 [Medium] & Epoch, mean & 363.8 s & 368.9 s & 428.8 s \\
+ & CER after & 3.30\% & 3.30\% & 3.30\% \\
+\end{valuetable}
+With oneMKL the results of the training differ with the number of lines at a time, where with Accelerate and with
+OpenBLAS they do not. With OpenBLAS, PP-OCRv6 [Medium] trains faster at one line at a time than at four.
+
+The fine-tuning of the baseline, at up to ten lines at a time, and at 4, the default, on the M4, three epochs:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Fine-tuning & Lines at a time & CER after & WER after & First run & Epoch & Peak (MiB) & Allocated (GiB) & GC \\ \midrule
+CATMuS Medieval 1.6.2 & up to 10 & 3.16\% & 16.49\% & 131.8 s & 37.1 s & 4,545 & 265.7 & 15.8\% \\
+ & 4 & 3.16\% & 16.49\% & 128.4 s & 35.8 s & 3,954 & 268.2 & 15.6\% \\ \midrule
+PP-OCRv6 [Medium] & up to 10 & 4.46\% & 25.65\% & 581.9 s & 180.2 s & 11,914 & 733.3 & 20.4\% \\
+ & 4 & 4.46\% & 25.65\% & 421.9 s & 126.8 s & 9,053 & 748.0 & 12.0\% \\ \midrule
+PyLaia Himanis & up to 10 & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 & 15.0\% \\
+ & 4 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 17.0\% \\
+\end{valuetable}
+\noindent The number of lines at a time changes neither the memory allocated nor transcription, whose table is the
+baseline's. The times are those of the lines of the Leipzig folios: lines of other widths, other models and other
+computers give others, and a user can measure them with the benchmark's sweep (\texttt{run.jl sweep}).
+
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
 \emph{Principia} (\nmcite{newton1687}{Newton, 1687}) is in Latin, in roman and italic type. It uses the long s, æ and

@@ -520,11 +520,36 @@ used: macOS counts the memory it can take back as used.)
 group_size(width::Integer, at_most::Integer = Threads.nthreads()) =
 	clamp(Int(Sys.total_memory() ÷ 2 ÷ (350_000 * max(width, 1))), 1, max(1, min(at_most, Threads.nthreads())))
 
+"""Whether the products of matrices of the session are OpenBLAS's, as Julia's own library or one Seshat did not load in its place."""
+function openblas_products()
+	library = LinearAlgebra.BLAS.lbt_find_backing_library("sgemm_", :ilp64)
+	library !== nothing && occursin("openblas", lowercase(basename(library.libname)))
+end
+
+"""
+`f()`, with OpenBLAS on one thread when it is the library of the products of matrices and `lines`, more than one, are
+differentiated at the same time, its threads restored after. OpenBLAS keeps one pool of threads for the whole session:
+each line waiting for its part of a product keeps its core busy, and with as many lines as cores the pool's threads
+wait for a core, where one thread a line computes its own products.
+"""
+function one_openblas_thread(f, lines::Integer)
+	(lines > 1 && openblas_products()) || return f()
+	threads = LinearAlgebra.BLAS.get_num_threads()
+	threads == 1 && return f()
+	LinearAlgebra.BLAS.set_num_threads(1)
+	try
+		return f()
+	finally
+		LinearAlgebra.BLAS.set_num_threads(threads)
+	end
+end
+
 """
 The loss summed over the lines `xs` (padded, of `lens` columns) with the labels `targets`, and its gradient with respect
 to `layers` (a tuple, of the same layers) by `backend` ([`line_gradient`](@ref)), each line's gradient times its
 number in `scales` (by default 1, the gradient of the sum) and with the dropout of its
-seed in `seeds` (`nothing` for none), on Julia's threads, in groups of [`group_size`](@ref) lines, at most `lines_at_once`. The gradients of the lines are added in their
+seed in `seeds` (`nothing` for none), on Julia's threads, in groups of [`group_size`](@ref) lines, at most `lines_at_once`, with OpenBLAS on one thread while they are more than one
+([`one_openblas_thread`](@ref)). The gradients of the lines are added in their
 order, so that the result does not depend on the threads nor on which line is done first. With Enzyme, the garbage
 collector is off while a group is differentiated and collects after it: Enzyme 0.13's code for the network does not
 always keep the arrays it passes from layer to layer alive for the collector, which then frees them in use (on Julia
@@ -543,22 +568,25 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 	enzyme = backend isa ADTypes.AutoEnzyme
 	by_hand = backend isa ADTypes.NoAutoDiff
 	prepared = by_hand ? map(prepare_layer, layers) : nothing
-	for group in Iterators.partition(eachindex(xs), group_size(size(first(xs), 1), lines_at_once))
-		shadows = Vector{typeof(total)}(undef, length(group))
-		collecting = enzyme ? GC.enable(false) : false
-		try
-			Threads.@threads :dynamic for j in eachindex(group)
-				i = group[j]
-				losses[i], shadows[j] = by_hand ?
-					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i];
-						prepared, guide_scale = guide_scales[i]) :
-					line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i])
+	lines = group_size(size(first(xs), 1), lines_at_once)
+	one_openblas_thread(lines) do
+		for group in Iterators.partition(eachindex(xs), lines)
+			shadows = Vector{typeof(total)}(undef, length(group))
+			collecting = enzyme ? GC.enable(false) : false
+			try
+				Threads.@threads :dynamic for j in eachindex(group)
+					i = group[j]
+					losses[i], shadows[j] = by_hand ?
+						line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i];
+							prepared, guide_scale = guide_scales[i]) :
+						line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i])
+				end
+			finally
+				enzyme && GC.enable(collecting)
 			end
-		finally
-			enzyme && GC.enable(collecting)
+			foreach(shadow -> add!(total, shadow), shadows)
+			collecting && GC.gc(false)
 		end
-		foreach(shadow -> add!(total, shadow), shadows)
-		collecting && GC.gc(false)
 	end
 	by_hand && foreach(finish_gradient!, total, layers)
 	sum(losses), total

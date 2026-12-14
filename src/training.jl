@@ -472,7 +472,7 @@ default_warmup(model::AbstractRecogniser) = 0
 default_schedule(model::AbstractRecogniser) = :constant
 default_epochs(model::AbstractRecogniser) = nothing
 default_lag(model::AbstractRecogniser) = 10
-# the most lines differentiated at the same time: 4 for a Kraken or PyLaia model, 2 for a PP-OCR model (ppocr_training.jl)
+# the most lines differentiated at the same time, for every kind of model (the vignette's Profiling gives the times measured)
 default_lines_at_once(model::AbstractRecogniser) = 4
 loss_reduction(model::AbstractRecogniser) = :sum
 
@@ -562,10 +562,14 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
   each; a number is that many lines. A batch is the same on every computer only as a number: with `:auto`, a computer
   with other cores trains in other steps. Kraken's default is 1; CATMuS Medieval was trained with batches of 64.
 - `lines_at_once = :auto`: the most lines of a batch differentiated at the same time, each on a thread of its own, and no
-  more than Julia's threads, nor than half the memory holds; `:auto` is 4, and 2 for a PP-OCR model. It changes the
-  time and memory of a step, not its gradient, which adds the lines' gradients in their order. Lines differentiated
-  together share the processor's cores, caches and memory, and, on Apple's M processors, the matrix unit that runs
-  their convolutions, so that more of them at once take more memory and can take longer.
+  more than Julia's threads, nor than half the memory holds; `:auto` is 4. Lines differentiated together share the
+  processor's cores, caches and memory, and, on Apple's M processors, the matrix unit that runs their convolutions,
+  so that more of them at once take more memory, and can take longer: the vignette's Profiling gives the times and
+  memory measured for 1 to 10 lines. The lines' gradients are added in their order whatever the number; with
+  Accelerate, the gradient is the same, bit for bit; with oneMKL, on an Intel Xeon, the results of the training differed
+  with the number. With OpenBLAS, while more than one line is differentiated at a time, OpenBLAS runs on one thread
+  and its threads are restored after: its pool of threads, shared by the lines, slowed PP-OCRv6 [Medium] down when
+  the lines and the pool's threads were more than the cores.
 - `backend = NoAutoDiff()`: the gradient by Seshat's own backward pass, written by hand for every layer; or by an
   automatic differentiation, through DifferentiationInterface: `AutoEnzyme()` or `AutoMooncake()` (with Mooncake
   loaded).
