@@ -2704,6 +2704,54 @@ spelling before 1918 (\textit{командиръ Калужскаго полка
 running Metrika Labs' ONNX file of the model, each line cut and prepared by PaddleX 3.8.0 as the model card gives, its
 largest probability at each step within 0.0002 of ONNX Runtime's but at one step of one line (0.0011).
 
+\textbf{PP-OCRv6 Medium Cyrillic on ru-ocr-benchmark-hard.} Metrika Labs' benchmark of Russian
+(\texttt{metrika-labs/ru-ocr-benchmark-hard}, Apache 2.0, at the commit 35c69fc) has 3,182 lines cut from their pages,
+each with its text, and 145 pages, 29 documents in five forms (originals, scans, low quality, print defects and
+distortions), each with its text and the box of each of its characters. Metrika Labs gives, for the model, a
+normalised edit distance (one minus its \texttt{1-NED}) and a WER; Seshat's character error rate is the edits to the
+text read summed over the lines, divided by the characters of the authoritative transcription. On the first 1,048 of
+the cut lines, each read whole, and on the first ten pages, all originals, their lines found by
+PP-OCRv6\_medium\_det, each page scored as one text in Seshat's order of the lines:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{2}{>{\raggedleft\arraybackslash}p{38mm}}@{}}
+\toprule
+\textbf{Part} & \textbf{Seshat.jl} & \textbf{Metrika Labs} \\
+\midrule
+Cut lines & 1,048 lines: CER 5.53\%, & 3,182 lines: NED 5.50\%, \\
+ & WER 17.22\%, NED 5.22\% & WER 16.51\% \\
+Pages, originals & 10 pages: CER 6.17\%, & 29 pages: NED 0.84\%, \\
+ & WER 8.50\%, NED 8.38\% & WER 1.52\% \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The pages' rates vary widely: 0.02\%, 0.87\% and 0.92\% on pages 0002, 0004 and 0008, of running text; 21.29\%,
+22.56\% and 16.21\% on pages 0001, 0006 and 0010, forms of many short lines (0006 has 138 lines for 2,686 characters).
+Scored by position rather than by order, each character of the authoritative transcription given to the line found
+whose outline holds the centre of its box, and the characters of each line in the order of the transcription, a gap
+in it a space, page 0001 has a CER of 17.64\% and a WER of 17.33\% (21.29\% and 23.76\% in Seshat's order), page 0002
+of 0.02\% and 0.19\%, as before. Of page 0001's 1,315 characters, 232 are wrong by position, in eight lines:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}r r >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{48mm}@{}}
+\toprule
+\textbf{Line} & \textbf{Errors} & \textbf{Authoritative Transcription} & \textbf{Read by Seshat.jl} \\
+\midrule
+56 & 218 & (Сокращенное наименование организации (обособленное подразделение организации) , Ф.И.О.
+индивидуального предпринимателя, \ldots\ частной & (nothing) \\
+25 & 5 & 6 6 2 7 0 2 & 662702 \\
+20 & 2 & 0 9 7 & 097 \\
+11 & 1 & (наименование и код налогового органа & (наименование и код налогового органа) \\
+55 & 1 & АКЦИОНЕРНОЕ ОБЩЕСТВО "ЮВЕЛИРНЫЙ ДОМ САПФИР & АКЦИОНЕРНОЕ ОБЩЕСТВО "ЮВЕЛИРНЫЙ ДОМ САПФИР" \\
+33 & 1 & 3 & \textbackslash 3 \\
+39, 44 & 1 each & 0, the digit & о, the Cyrillic letter \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Line 56 is a block of several printed lines of small type that PP-OCRv6\_medium\_det finds as one line, 218
+characters, of which the model reads nothing; without it, page 0001 would have 14 errors in 1,315 characters, about
+1\%. Lines 20 and 25 are digits in the cells of a form, written with spaces between them in the transcription and
+without them by the model. The closing bracket and quotation mark of lines 11 and 55 are read, but their boxes lie
+outside the outlines of the lines found, so that scoring by position counts them as missed and as added.
+
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
