@@ -189,8 +189,12 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   Generic Old Cyrillic (16 MB), under the Creative Commons Attribution 2.0 licence by its record, and
   BiblIAlong02 (5 MB), under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence (CC BY-NC-SA 4.0),
   for non-commercial use only, PaddleOCR-VL-1.6-Bangla (1.9 GB), under the Creative Commons
-  Attribution-ShareAlike 4.0 licence, and crnn-ctc-church-slavonic (43 MB), under the Apache 2.0 licence. Each is downloaded the first time it is used from where it was published, BiblIA\_01 and Generic Old Cyrillic from
-  their records on Zenodo, BiblIAlong02 from the repository of Sofer Mahir on GitHub and PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic from
+  Attribution-ShareAlike 4.0 licence, crnn-ctc-church-slavonic (43 MB), under the Apache 2.0 licence, CLLG Polytonic
+  Greek Model (63 MB), under the Creative Commons Attribution 4.0 licence, Annette von Stockhausen's model of Greek
+  minuscule (20 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence, and PP-OCRv5 Greek (22 MB), under
+  the Apache 2.0 licence. Each is downloaded the first time it is used from where it was published, BiblIA\_01, Generic
+  Old Cyrillic and the two models of Greek of Zenodo from
+  their records on Zenodo, BiblIAlong02 from the repository of Sofer Mahir on GitHub and PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic and PP-OCRv5 Greek from
   Hugging Face, at the commit Seshat names, checked
   against its checksum and kept, with a \texttt{NOTICE.md}, in a folder of its own in Seshat's folder of models
   (\fn{models\_folder}): the folder named by \texttt{SESHAT\_MODELS}, \texttt{models/atr} of the Pollis Cabinet in
@@ -203,11 +207,12 @@ such as a model trained further, is to be shared under the same licence. For Bib
 use with attribution and the same licence for what is made from it, the notice adds that the BiblIA dataset it was
 trained on is under CC BY-NC-SA 4.0. For Generic Old Cyrillic, it adds that the metadata published beside the model
 gives the Creative Commons Attribution-ShareAlike 2.0 licence, by which what is made from it is to be shared under the
-same licence.
+same licence. For the model of Greek minuscule, it adds that its record calls it a preview, built from a dataset
+not yet published, and that what is made from it is to be shared under the same licence.
 An artifact is installed once, and shared by every version of Seshat that names it; it is read without the internet afterwards.
 \fn{download\_models} installs all the models of the second kind at once, before a journey or on a computer about to
 lose its connection, and \fn{download\_models(tesseract = ["grc", "script/Greek"])} also the Tesseract models
-named, and BiblIA\_01, Generic Old Cyrillic, BiblIAlong02 and crnn-ctc-church-slavonic. \fn{install\_model} installs a model from its archive, the three largest from a folder of their files, or BiblIA\_01, Generic Old Cyrillic and BiblIAlong02 from their file, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
+named, and BiblIA\_01, Generic Old Cyrillic, BiblIAlong02, crnn-ctc-church-slavonic and the three models of Greek. \fn{install\_model} installs a model from its archive, the three largest from a folder of their files, or BiblIA\_01, Generic Old Cyrillic and BiblIAlong02 from their file, copied from another computer, on one that cannot reach GitHub or Hugging Face at all. \fn{model\_artifact} gives the folder of a model's artifact, and \fn{model\_path} the file
 or folder that \fn{load\_model} and \fn{load\_segmenter} read. Where the depot is, and so where the models are, is the
 same on macOS, Linux and Windows (\texttt{.julia} in the home folder) unless \texttt{JULIA\_DEPOT\_PATH} says otherwise.
 Julia's \texttt{Pkg.gc()} removes an artifact only once no environment on the computer has had, for a week, a version of Seshat
@@ -973,6 +978,61 @@ to the box of its outline and scaled by Pillow's Lanczos filter to 128 rows, Ses
 PyTorch from his code with his weights loaded: the likeliest character at each step the same, with the same probability
 to four decimals, and the same text. Seshat writes the model as a PyLaia folder or an ONNX file, its slope and its
 centred lines with it, except for its label 131, a tab, which PyLaia's \texttt{syms.txt} cannot hold.
+
+\nmsub{Greek: CLLG Polytonic Greek Model, a model of Greek minuscule and PP-OCRv5 Greek}
+\fn{load\_model(:cllg\_polytonic\_greek)} reads CLLG Polytonic Greek Model (\href{https://doi.org/10.5281/zenodo.23999544}{\color{pblue}Zenodo
+10.5281/zenodo.23999544}, CC BY 4.0), Antonia Karamolegkou, Thibault Clérice and their co-authors' model of printed
+polytonic Greek, with the Latin of translations and apparatus, installed the first time it is used. It is a network of
+PP-OCRv6 [Medium], read as \fn{load\_model(:ppocr\_medium)} is, with 281 characters and 15,661,498 weights, trained on
+794,564 lines of 3,351 books, found by aligning their scans with digital editions. Its record gives character error rates
+of 3.93\% on pages of Greek held out, 1.41\% on the development set of ICDAR and 2.57\% on five volumes of the
+\emph{Patrologia Graeca}, and word error rates of 21.63\%, 9.08\% and 16.20\%, scored after NFKD.
+
+\fn{load\_model(:greek\_minuscule)} reads Annette von Stockhausen's model of Greek minuscule hands of the 9th to the
+12th century (\href{https://doi.org/10.5281/zenodo.15838142}{\color{pblue}Zenodo 10.5281/zenodo.15838142}, CC BY-SA
+4.0), a reading model Kraken runs, installed the first time it is used. Its record calls it a preview, built from a
+dataset of the Patristic Text Archive not yet published. Its lines are 120 rows high; it has 205 characters and
+5,038,670 weights, was trained for 57 epochs, and writes its transcriptions in NFC. Its metadata gives an accuracy of
+95.0\%, a character error rate of 5.0\%.
+
+\fn{load\_model(:ppocrv5\_greek)} reads PaddlePaddle's el\_PP-OCRv5\_mobile\_rec (Apache 2.0), the mobile recognition
+model of PP-OCRv5 for Greek, a \fn{PPOCRV5Recogniser} as those of Devanagari, Thai, Telugu, Tamil and Korean are, with
+5,571,080 weights and 355 characters: the letters of monotonic Greek, without the breathings and accents of polytonic
+Greek, with Latin letters, digits and symbols. Its model card gives a line accuracy of 89.28\%, a line error rate of
+10.72\%, a line counted wrong when any of its characters is.
+
+On six lines of page 43 of Gottfried Kinkel's \emph{Epicorum Graecorum Fragmenta} (Teubner, 1877) and five lines of
+the beginning of the \emph{Crito} in the Clarke Plato (Oxford, Bodleian Library, MS. E. D. Clarke 39, of 895), found
+by the default segmentation model, Seshat reads with the first two models the same text as Kraken 7.2, the confidence
+of each character within 0.0001. On eight lines of a page of the Government Gazette of the Hellenic Republic of 13
+April 2020, found by PP-OCRv6\_medium\_det, Seshat reads with el\_PP-OCRv5\_mobile\_rec the same text as PaddleOCR
+3.8.0, given the same line images.
+
+Seshat measures the three models on lines with authoritative transcriptions, and the table below gives the rates. CLLG Polytonic Greek Model reads 1,750
+lines of Pogretra (Bruce Robertson's lines of printed polytonic Greek, made from texts edited by hand, under the Open
+Database License), up to 100 of each of its 19 volumes, drawn with a fixed seed: a CER of 3.11\% and a WER of 15.29\% after NFKD,
+as its record scores, from 1.59\% to 12.14\% by volume. Pogretra's pages come from scans of the Internet Archive, as
+some of the books CLLG was trained on do, so a few of them may have been among its training lines. The model of Greek
+minuscule reads the 3,345 lines of the main text and margins of pages 143 to 215 of the Palatine Anthology (Heidelberg,
+Cod. Pal. gr. 23, of the 10th century) on the baselines and outlines of their authoritative transcription (CC BY 4.0),
+a manuscript it was not trained on. That transcription writes every sigma as σ, every punctuation as a middle dot, and
+abbreviations in full, and it marks epigrams and scholia; the model writes final sigma as ς, punctuation as the
+manuscript has it, and nomina sacra abbreviated. Made alike, final sigma written σ and punctuation and marks left out
+in both, its CER is 15.66\%, and 12.96\% on the letters alone, without accents and breathings. el\_PP-OCRv5\_mobile\_rec
+reads the 2,532 lines of the body of pages 1370 to 1392 of the Government Gazette of the Hellenic Republic of 13 April
+2020, each cut from its box in the gazette's PDF, whose text is their authoritative transcription. At least 286 of its
+657 errors of characters are of two characters it cannot write: the Greek numeral sign (΄), which it reads as an
+apostrophe, and the opening guillemet («).
+
+\begin{valuetable}{@{}L rrr@{}}
+Model and lines & Lines & CER & WER \\ \midrule
+CLLG Polytonic Greek Model, Pogretra (NFKD) & 1,750 & 3.11\% & 15.29\% \\
+CLLG Polytonic Greek Model, Pogretra (NFC) & 1,750 & 3.59\% & 15.42\% \\
+Greek minuscule, Palatine Anthology & 3,345 & 21.39\% & 76.66\% \\
+Greek minuscule, conventions made alike & 3,345 & 15.66\% & 61.68\% \\
+Greek minuscule, letters alone & 3,345 & 12.96\% & 56.32\% \\
+el\_PP-OCRv5\_mobile\_rec, Government Gazette (NFC) & 2,532 & 0.56\% & 3.15\% \\
+\end{valuetable}
 
 \nmsub{Printed Arabic: OpenITI Printed Arabic}
 \fn{load\_model(:openiti\_arabic)} reads OpenITI Printed Arabic (\nmcite{kiessling2022}{Kiessling, 2022}, CC0 1.0),

@@ -11,7 +11,7 @@
 # have no archive: their
 # files are downloaded from where they were published, at the commit MODELS names, checked against their checksums,
 # and packed on the computer into the folder of their artifact, of the tree hash its entry in Artifacts.toml gives.
-# BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic are not artifacts: each is downloaded from where it was published, the first time it is
+# BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century (NFC) and PP-OCRv5 Greek are not artifacts: each is downloaded from where it was published, the first time it is
 # used, into Seshat's folder of models (models_folder), and checked against its checksum. Every download from where a
 # model was published first prints the model's licence (licence_notice).
 
@@ -62,6 +62,25 @@ const MODELS = Dict(
 		"b7f5093da27b559dde74556badc31e5ac9888c4e0075e4700e6f450f2bead690",
 		"generic-old-cyrillic", "Old Church Slavonic, Russian Church Slavonic",
 		"Great Reading Menology, Codex Suprasliensis, Catecheses of Cyril of Jerusalem", String[], "generic-old-cyrillic"),
+	# CLLG Polytonic Greek Model (Recognition) (Zenodo 10.5281/zenodo.23999544, CC BY 4.0), Antonia Karamolegkou, Nicolas
+	# Angleraud, Benoît Sagot, Maïna Laurent, David A. Smith, Simon Gabay and Thibault Clérice's model of printed polytonic
+	# Greek, with the Latin of translations and apparatus, a network of PP-OCRv6 [Medium] trained on lines of 3,351 books
+	# aligned with digital editions; no archive, downloaded from its record
+	:cllg_polytonic_greek => PublishedModel(
+		"https://zenodo.org/api/records/23999544/files/CLLG%20-%203.safetensors/content",
+		"CLLG - 3.safetensors",
+		"b845365d5aa26c52359f5a3f68f80d4d69c2c1e4e34f8780a861d6fac6f8514d",
+		"cllg-polytonic-greek", "Ancient Greek, Latin", "lines of 3,351 printed books of Greek aligned with digital editions",
+		String[], "cllg-polytonic-greek"),
+	# Greek Handwritten Text Recognition Model (9th-12th century minuscule), NFC-normalized (Zenodo
+	# 10.5281/zenodo.15838142, CC BY-SA 4.0), Annette von Stockhausen's model of Greek minuscule hands of the 9th to the
+	# 12th century, which its record calls a preview, built from a dataset of the Patristic Text Archive not yet
+	# published; no archive, downloaded from its record
+	:greek_minuscule => PublishedModel(
+		"https://zenodo.org/api/records/15838142/files/greek_minuscule_s9-12_NFC.mlmodel/content",
+		"greek_minuscule_s9-12_NFC.mlmodel",
+		"8bd7dbf64350fde6e87aef628e491bdcaa7a4403aafba7b713c40612bf982aef",
+		"greek-minuscule", "Ancient Greek", "GreekHTR of the Patristic Text Archive", String[], "greek-minuscule"),
 	# OpenITI Printed Arabic (Zenodo 10.5281/zenodo.7050296, CC0 1.0), Benjamin Kiessling's base model of printed Arabic,
 	# trained on the Arabic lines of OpenITI's arabic_print_data, about 23,000 in many typefaces, with 600 drawn in Tahoma,
 	# fine-tuned from his model of printed Arabic-script text
@@ -160,12 +179,14 @@ const MODELS = Dict(
 		"pp-ocrv6-medium-rec-characters", "", "", String[], "pp-ocrv6-medium-rec"),
 	# devanagari_PP-OCRv5_mobile_rec (huggingface.co/PaddlePaddle/devanagari_PP-OCRv5_mobile_rec_safetensors, PaddlePaddle,
 	# Apache 2.0), at the commit 4b1f198, and th_PP-OCRv5_mobile_rec (th_PP-OCRv5_mobile_rec_safetensors), at the commit
-	# 4cc4c99, te_PP-OCRv5_mobile_rec, at the commit 1949a6f, ta_PP-OCRv5_mobile_rec, at the commit d1a8d42, and
-	# korean_PP-OCRv5_mobile_rec, at the commit 6ef525a: PaddlePaddle's mobile recognition models of PP-OCRv5 of
-	# Devanagari, Thai, Telugu, Tamil and Korean, each its weights with the
+	# 4cc4c99, te_PP-OCRv5_mobile_rec, at the commit 1949a6f, ta_PP-OCRv5_mobile_rec, at the commit d1a8d42,
+	# korean_PP-OCRv5_mobile_rec, at the commit 6ef525a, and el_PP-OCRv5_mobile_rec, at the commit 0d7a6ed: PaddlePaddle's
+	# mobile recognition models of PP-OCRv5 of Devanagari, Thai, Telugu, Tamil, Korean and Greek, each its weights with the
 	# names of the Transformers port, its configuration, its characters and PaddleOCR's settings for it (inference.yml,
 	# which names it), in one folder; load_model(:ppocrv5_devanagari), load_model(:ppocrv5_thai),
-	# load_model(:ppocrv5_telugu), load_model(:ppocrv5_tamil) and load_model(:ppocrv5_korean) load them (ppocrv5.jl); their languages are those PaddleOCR's documentation of its models of text recognition names
+	# load_model(:ppocrv5_telugu), load_model(:ppocrv5_tamil), load_model(:ppocrv5_korean) and load_model(:ppocrv5_greek)
+	# load them (ppocrv5.jl), the Greek one not an artifact, downloaded from its repository into Seshat's folder of
+	# models; their languages are those PaddleOCR's documentation of its models of text recognition names
 	(Symbol("ppocrv5_$(short)_$(part)") => PublishedModel(
 		"https://huggingface.co/PaddlePaddle/$(script)_PP-OCRv5_mobile_rec_safetensors/resolve/$(commit)/$(file)", file, sha256,
 		part == "weights" ? "ppocrv5-$(short)" : "ppocrv5-$(short)-$(part)", part == "weights" ? languages : "", "", part == "weights" ? ["CSLGZ...2025a"] : String[], "ppocrv5-$(short)")
@@ -194,7 +215,12 @@ const MODELS = Dict(
 				("weights", "model.safetensors", "d636a01a66c6efd9f344865fd43111f8d12098131e4d416c6c7488e1022fb162"),
 				("characters", "preprocessor_config.json", "b2ec2b91bcdbe548bee7aae5952921a36377caececf74705280df82dbb637d3d"),
 				("config", "config.json", "96481635294a6f65675f454e45367e43e375a559949f7dfddbe5d72cbd343404"),
-				("inference", "inference.yml", "75c8335db92fe9dfaa7495417a83ebaa33cc3746326ba3540eb06905a8f58053"))))
+				("inference", "inference.yml", "75c8335db92fe9dfaa7495417a83ebaa33cc3746326ba3540eb06905a8f58053"))),
+			("el", "greek", "0d7a6ed5020d57efffb993b7979328481bb04c3b", "Greek", (
+				("weights", "model.safetensors", "4b2d76d32d7b4e7acdd1c9c08bac156a9c2afb4ce9e7c6000c424cca7f116807"),
+				("characters", "preprocessor_config.json", "ec36342d540e5130d8b02e07fb420ed7d72059ad0d6657669215df7bce7016b3"),
+				("config", "config.json", "b3bc991f5f3df59b7ade54ee6e4bfb9790095b953c099d00335e026f413516ce"),
+				("inference", "inference.yml", "268b173b389ced3503396d2bd7f5b189c3213b7b88d67054f2bc95af028c757b"))))
 		for (part, file, sha256) in files)...,
 	# PP-OCRv5_server_rec (huggingface.co/PaddlePaddle/PP-OCRv5_server_rec_safetensors, PaddlePaddle, Apache 2.0), at the
 	# commit 542979d: PaddlePaddle's server recognition model of PP-OCRv5, a backbone of PP-HGNetV2, its weights with the
@@ -608,7 +634,9 @@ const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_med
 	:openiti_arabic => "OpenITI Printed Arabic", :ppocrv5_devanagari => "PP-OCRv5 Devanagari",
 	:ppocrv5_thai => "PP-OCRv5 Thai", :ppocrv5_telugu => "PP-OCRv5 Telugu", :ppocrv5_tamil => "PP-OCRv5 Tamil",
 	:pp_ocrv5_server_rec => "PP-OCRv5_server_rec", :kohandocr => "KoHandOCR", :ppocrv5_korean => "PP-OCRv5 Korean",
-	:korean_handwriting_rec => "korean-handwriting-rec", :ppocrv6_cyrillic => "PP-OCRv6 Medium Cyrillic")
+	:korean_handwriting_rec => "korean-handwriting-rec", :ppocrv6_cyrillic => "PP-OCRv6 Medium Cyrillic",
+	:ppocrv5_greek => "PP-OCRv5 Greek", :cllg_polytonic_greek => "CLLG Polytonic Greek Model",
+	:greek_minuscule => "Greek Minuscule 9th-12th Century (NFC)")
 
 # Earlier names of the published models, which still load them
 # and the other names of a model: HOME-Alcar, Teklia's same network as Himanis
@@ -633,7 +661,7 @@ const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "
 	:ppocrv5_thai => "ppocrv5-thai", :ppocrv5_telugu => "ppocrv5-telugu", :ppocrv5_tamil => "ppocrv5-tamil",
 	:pp_ocrv5_server_rec => "pp-ocrv5-server-rec", :kohandocr => "kohandocr", :ppocrv5_korean => "ppocrv5-korean",
 	:korean_handwriting_rec => "korean-handwriting-rec", :ppocrv6_cyrillic => "ppocrv6-cyrillic",
-	:crnn_church_slavonic => "crnn-church-slavonic")
+	:crnn_church_slavonic => "crnn-church-slavonic", :ppocrv5_greek => "ppocrv5-greek")
 
 # The licences of the models: where each is written, and the file of Seshat's LICENSES of its text, for those that ask
 # for their text to go with the files (Apache 2.0, MIT); CC BY 4.0, CC BY-SA 4.0 and CC BY-NC-SA 4.0 ask for a link to it
@@ -665,6 +693,8 @@ const MODEL_ARTIFACTS = Dict(
 	"biblia" => ("BiblIA_01, Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts", "CC BY-SA 4.0"),
 	"generic-old-cyrillic" => ("Generic Old Cyrillic, Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old Cyrillic uncial and semi-uncial hands", "CC BY 2.0"),
 	"crnn-church-slavonic" => ("crnn-ctc-church-slavonic, Achim Rabus's CRNN of Church Slavonic manuscripts", "Apache 2.0"),
+	"cllg-polytonic-greek" => ("CLLG Polytonic Greek Model, a model of printed polytonic Greek by Antonia Karamolegkou, Thibault Clérice and their co-authors", "CC BY 4.0"),
+	"greek-minuscule" => ("Annette von Stockhausen's model of Greek minuscule hands of the 9th to the 12th century, NFC-normalized", "CC BY-SA 4.0"),
 	"biblialong02" => ("BiblIAlong02, Daniel Stökl Ben Ezra's segmentation model of medieval Hebrew manuscripts, " *
 		"from the repository of Sofer Mahir, for non-commercial use only", "CC BY-NC-SA 4.0"),
 	"openiti-arabic" => ("OpenITI Printed Arabic, Benjamin Kiessling's base model of printed Arabic", "CC0 1.0"),
@@ -680,6 +710,7 @@ const MODEL_ARTIFACTS = Dict(
 	"pp-ocrv5-server-rec" => ("PaddlePaddle's PP-OCRv5_server_rec", "Apache 2.0"),
 	"kohandocr" => ("KoHandOCR, PaddlePaddle's PP-OCRv5_server_rec fine-tuned by gaebalja626 for Korean handwriting", "Apache 2.0"),
 	"ppocrv5-korean" => ("PaddlePaddle's korean_PP-OCRv5_mobile_rec", "Apache 2.0"),
+	"ppocrv5-greek" => ("PaddlePaddle's el_PP-OCRv5_mobile_rec", "Apache 2.0"),
 	"korean-handwriting-rec" => ("korean-handwriting-rec, PaddlePaddle's korean_PP-OCRv5_mobile_rec fine-tuned by VerifiedIdiot for Korean handwriting", "Apache 2.0"),
 	"ppocrv6-cyrillic" => ("PP-OCRv6 Medium Cyrillic, PaddlePaddle's PP-OCRv6_medium_rec trained by Metrika Labs for Cyrillic", "Apache 2.0"),
 	"pp-doclayoutv4" => ("PaddlePaddle's PP-DocLayoutV4", "Apache 2.0"),
@@ -792,13 +823,14 @@ scratch_models() = joinpath(first(DEPOT_PATH), "scratchspaces", string(Base.PkgI
 
 # The published models that are not artifacts, by the folder of their files: downloaded from where they were published
 # into Seshat's folder of models
-const FOLDER_MODELS = ("biblia", "biblialong02", "crnn-church-slavonic", "generic-old-cyrillic", "paddleocr-vl-bangla")
+const FOLDER_MODELS = ("biblia", "biblialong02", "cllg-polytonic-greek", "crnn-church-slavonic", "generic-old-cyrillic", "greek-minuscule",
+	"paddleocr-vl-bangla", "ppocrv5-greek")
 
 """
 	models_folder() -> String
 
 The folder into which Seshat downloads the published models that are not artifacts, BiblIA_01, Generic Old Cyrillic,
-BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, each
+BiblIAlong02, PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century (NFC) and PP-OCRv5 Greek, each
 in a folder of its own: the one the environment variable `SESHAT_MODELS` names, as Pollis names `models/atr` of its
 Pollis Cabinet, or else the folder `models` of Seshat's scratch space.
 """
@@ -814,6 +846,9 @@ const LICENCE_NOTES = Dict(
 	"biblialong02" => "CC BY-NC-SA 4.0 covers both the BiblIA dataset (https://doi.org/10.5281/zenodo.5167263) and the " *
 		"weights of BiblIAlong02: they are for non-commercial use only, and what is made from them, such as a model " *
 		"trained further, is to be shared under the same licence.",
+	"greek-minuscule" => "Its record calls it a preview, built from a dataset not yet published " *
+		"(https://github.com/PatristicTextArchive/GreekHTR). What is made from it, such as a model trained further, is " *
+		"to be shared under the same licence.",
 	"generic-old-cyrillic" => "Its record gives CC BY 2.0; the metadata published beside it gives CC BY-SA 2.0 " *
 		"(https://creativecommons.org/licenses/by-sa/2.0/), by which what is made from it, such as a model trained " *
 		"further, is to be shared under the same licence.",
@@ -987,10 +1022,10 @@ end
 	model_path(name::Symbol) -> String
 
 The path of the published model `name` in its artifact (`model_artifact`), installed with Seshat or the first time it
-is asked for, or, for BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, in
+is asked for, or, for BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century (NFC) and PP-OCRv5 Greek, in
 Seshat's folder of models
 ([`models_folder`](@ref)), downloaded the first time with their licence printed: a file, `:catmus_medieval`, `:biblia`,
-`:generic_old_cyrillic`,
+`:generic_old_cyrillic`, `:cllg_polytonic_greek`, `:greek_minuscule`,
 `:biblialong02`, `:openiti_arabic`, `:default_segmentation` (also by its earlier names `:blla` and
 `:kraken_default`), `:ppocr_medium`, `:catmus_print_large`, a file of NDLOCR-Lite (`:ndlocr_lite_30`, `:ndlocr_lite_50`,
 `:ndlocr_lite_100`, `:ndlocr_lite_characters`), of NDLkotenOCR-Lite (`:ndlkotenocr_lite_layout`,
@@ -1013,7 +1048,7 @@ Seshat's folder of models
 `:paddleocr_vl_bangla_tokenizer`) or PaddlePaddle's devanagari_PP-OCRv5_mobile_rec (`:ppocrv5_devanagari_weights`,
 `:ppocrv5_devanagari_characters`, `:ppocrv5_devanagari_config`, `:ppocrv5_devanagari_inference`) or
 th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec or korean_PP-OCRv5_mobile_rec (the same, from
-`:ppocrv5_thai_`, `:ppocrv5_telugu_`, `:ppocrv5_tamil_` or `:ppocrv5_korean_`) or PP-OCRv5_server_rec (`:pp_ocrv5_server_rec_weights`,
+`:ppocrv5_thai_`, `:ppocrv5_telugu_`, `:ppocrv5_tamil_`, `:ppocrv5_korean_` or `:ppocrv5_greek_`) or PP-OCRv5_server_rec (`:pp_ocrv5_server_rec_weights`,
 `:pp_ocrv5_server_rec_characters`, `:pp_ocrv5_server_rec_config`, `:pp_ocrv5_server_rec_inference`) or KoHandOCR
 (`:kohandocr_weights`, `:kohandocr_program`, `:kohandocr_inference`) or korean-handwriting-rec
 (`:korean_handwriting_rec_weights`, `:korean_handwriting_rec_inference`) or PP-OCRv6 Medium Cyrillic
@@ -1022,7 +1057,7 @@ th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec or korean
 the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
 `:trocr_medieval_base`, `:gujarati_ocr`, `:ru_trocr_1700s`, `:cyrillic_htr`, `:cyrillic_large`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
-PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, `:ppocrv6_cyrillic`, `:crnn_church_slavonic`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
+PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:ppocrv5_greek`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, `:ppocrv6_cyrillic`, `:crnn_church_slavonic`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
 	name = get(MODEL_ALIASES, name, name)
@@ -1051,10 +1086,11 @@ end
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
 (2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), ru-trocr-1700s (1.3 GB), cyrillic-htr-model (2.2 GB), cyrillic-large-handwritten (2.4 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
 (65 MB), NewsEye Austrian (70 MB), PaddleOCR-VL-1.6-Bangla (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil
-(23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), PP-OCRv6 Medium Cyrillic (63 MB), BiblIA_01 (16 MB), Generic Old Cyrillic (16 MB), crnn-ctc-church-slavonic (43 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
+(23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), PP-OCRv6 Medium Cyrillic (63 MB), BiblIA_01 (16 MB), Generic Old Cyrillic (16 MB), crnn-ctc-church-slavonic (43 MB), CLLG Polytonic Greek Model (63 MB), Greek Minuscule 9th-12th Century (NFC)
+(20 MB), PP-OCRv5 Greek (22 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
 time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
 `tesseract` (`["grc", "script/Greek"]`), those of Latin and English coming with Seshat. The folders of their artifacts,
-then those of BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic in Seshat's folder of models. The licence of each model downloaded from where
+then those of BiblIA_01, Generic Old Cyrillic, BiblIAlong02, PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century (NFC) and PP-OCRv5 Greek in Seshat's folder of models. The licence of each model downloaded from where
 it was published is printed before it is downloaded.
 """
 function download_models(; tesseract::AbstractVector{<:AbstractString} = String[])
@@ -1074,10 +1110,12 @@ for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati OCR, ru-trocr-170
 published (`config.json`, `model.safetensors` or, of cyrillic-htr-model, `pytorch_model.bin`, `tokenizer.json`, and
 `processor_config.json` of cyrillic-large-handwritten), each checked against its SHA-256 checksum. The
 folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01, Generic Old Cyrillic,
-BiblIAlong02, PaddleOCR-VL-1.6-Bangla and crnn-ctc-church-slavonic, which are not artifacts, its file (`BiblIA_01.mlmodel`,
-`Cyr02full_best.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a folder that holds its files (`config.json`,
+BiblIAlong02, PaddleOCR-VL-1.6-Bangla, crnn-ctc-church-slavonic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century (NFC) and PP-OCRv5 Greek, which are not artifacts, its file (`BiblIA_01.mlmodel`,
+`Cyr02full_best.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`, `CLLG - 3.safetensors`,
+`greek_minuscule_s9-12_NFC.mlmodel`) or a folder that holds its files (`config.json`,
 `model.safetensors` and `tokenizer.json` of PaddleOCR-VL-1.6-Bangla; `best_model.pt`, `symbols.txt` and
-`model_config.json` of crnn-ctc-church-slavonic), each
+`model_config.json` of crnn-ctc-church-slavonic;
+`model.safetensors`, `preprocessor_config.json`, `config.json` and `inference.yml` of PP-OCRv5 Greek), each
 checked against its SHA-256 checksum and copied into its folder of Seshat's folder of models, which is returned.
 """
 function install_model(name::Union{Symbol, AbstractString}, source::AbstractString)
@@ -1119,13 +1157,15 @@ end
 The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large`, `:biblia` (BiblIA_01, Daniel
 Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script), `:generic_old_cyrillic` (Generic Old
 Cyrillic, Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old Cyrillic uncial and semi-uncial
-hands of the 11th to the 16th century) or `:openiti_arabic` (OpenITI Printed
+hands of the 11th to the 16th century), `:greek_minuscule` (Annette von Stockhausen's model of Greek minuscule
+hands of the 9th to the 12th century) or `:openiti_arabic` (OpenITI Printed
 Arabic, Benjamin Kiessling's base model of printed Arabic), each a [`LineRecogniser`](@ref),
-`:ppocr_medium` (a [`PPOCRRecogniser`](@ref)), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
+`:ppocr_medium` or `:cllg_polytonic_greek` (CLLG Polytonic Greek Model, a network of PP-OCRv6 [Medium] of printed
+polytonic Greek), each a [`PPOCRRecogniser`](@ref), `:pp_ocrv6_medium_rec` (PaddlePaddle's PP-OCRv6_medium_rec, a
 `PPOCRRecogniser` that reads as PaddleOCR reads), `:ppocrv5_devanagari`, `:ppocrv5_thai`,
-`:ppocrv5_telugu`, `:ppocrv5_tamil` or `:ppocrv5_korean` (PP-OCRv5 Devanagari, Thai, Telugu, Tamil and Korean, PaddlePaddle's
-devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec and
-korean_PP-OCRv5_mobile_rec, each
+`:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean` or `:ppocrv5_greek` (PP-OCRv5 Devanagari, Thai, Telugu, Tamil, Korean and
+Greek, PaddlePaddle's devanagari_PP-OCRv5_mobile_rec, th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec,
+ta_PP-OCRv5_mobile_rec, korean_PP-OCRv5_mobile_rec and el_PP-OCRv5_mobile_rec, each
 a [`PPOCRV5Recogniser`](@ref) that reads as PaddleOCR reads), `:pp_ocrv5_server_rec` (PaddlePaddle's
 PP-OCRv5_server_rec, its server recognition model of Chinese, English and Japanese) or `:kohandocr` (KoHandOCR,
 PP-OCRv5_server_rec fine-tuned by gaebalja626 for Korean handwriting, read from PaddlePaddle's own format) or
@@ -1155,7 +1195,8 @@ whole, [`load_paddleocr_vl`](@ref)) or `:paddleocr_vl_bangla` (PaddleOCR-VL-1.6-
 printed Bangla and English documents, a `PaddleOCRVLRecogniser` too) or `:crnn_church_slavonic` (crnn-ctc-church-slavonic, Achim
 Rabus's CRNN of Church Slavonic manuscripts, a `PyLaiaRecogniser`, [`load_crnn`](@ref)), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
 Medieval Base, Gujarati OCR, ru-trocr-1700s, cyrillic-htr-model, cyrillic-large-handwritten, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, PaddleOCR-VL-1.6-Bangla,
-crnn-ctc-church-slavonic, BiblIA_01, Generic Old Cyrillic, and the models of PP-OCRv5, KoHandOCR and PP-OCRv6 Medium Cyrillic, downloaded the first time. The language model of
+crnn-ctc-church-slavonic, BiblIA_01, Generic Old Cyrillic, CLLG Polytonic Greek Model, Greek Minuscule 9th-12th Century
+(NFC), and the models of PP-OCRv5, KoHandOCR and PP-OCRv6 Medium Cyrillic, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's
 `CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the
