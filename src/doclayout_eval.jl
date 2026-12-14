@@ -4,12 +4,6 @@
 # as PaddleDetection measures its layout models with pycocotools' COCOeval (the boxes of the 300 best pairs of query and
 # kind, at overlaps of 0.50 to 0.95), and the order of the regions it finds against their reading order.
 
-"""
-`n` values from `start` to `stop` as numpy's `linspace` computes them, to the last bit: each `k * step + start`, `step`
-the difference over `n - 1`, and the last `stop` itself.
-"""
-numpy_linspace(start::Float64, stop::Float64, n::Int) = [k == n - 1 ? stop : k * ((stop - start) / (n - 1)) + start for k in 0:n - 1]
-
 """The overlaps (intersection over union) of COCOeval's mean average precision, 0.50 to 0.95."""
 const COCO_IOU_THRESHOLDS = numpy_linspace(0.5, 0.95, 10)
 

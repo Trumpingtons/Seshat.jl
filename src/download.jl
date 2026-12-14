@@ -3,9 +3,10 @@
 # model's files as they were published, unchanged, with a NOTICE.md of where they come from and of their licence, and
 # that licence's text when it asks for it to go with them. Julia installs each once, in the artifacts folder of its depot
 # (~/.julia/artifacts), shared by every version of Seshat: the models of a few hundred megabytes with Seshat itself, so
-# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, NDLkotenOCR, Himanis, NewsEye
+# that they are read without the internet; TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s, NDLkotenOCR, Himanis, NewsEye
 # Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8 and the models of tessdata_best but Latin and English the first time they are
-# used, or by download_models. The four largest, TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base and Gujarati OCR,
+# used, or by download_models. The five largest, TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati OCR and
+# ru-trocr-1700s,
 # have no archive: their
 # files are downloaded from where they were published, at the commit MODELS names, checked against their checksums,
 # and packed on the computer into the folder of their artifact, of the tree hash its entry in Artifacts.toml gives.
@@ -345,6 +346,27 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"2bb1a22cfbe25b8e5a232b7fc4d7fc5073923b45724a5f813b00811bb6620f66",
 		"gujarati-ocr-tokenizer", "", "", String[], "gujarati-ocr"),
+	# ru-trocr-1700s (huggingface.co/taiga75/ru-trocr-1700s, Maria Levchenko, MIT), at the commit 375e207 of 31 December
+	# 2024: a TrOCR model of Russian printed in the civil type of the 18th century, with its letters ѣ, і, ѳ and ѵ,
+	# fine-tuned from raxtemur's trocr-base-ru on 18th-century books of the National Library of Russia, its weights, its
+	# configuration and its tokenizer in one folder; load_model(:ru_trocr_1700s) reads with the beam search of its
+	# generation configuration (trocr.jl)
+	:ru_trocr_1700s_weights => PublishedModel(
+		"https://huggingface.co/taiga75/ru-trocr-1700s/resolve/375e207a6fecc871b47dbe62c73f4fb7fe6bd85e/model.safetensors",
+		"model.safetensors",
+		"52176226bbe849befe48a03f5111332fd6d12de50186084c02796d7dbe1bd0bd",
+		"ru-trocr-1700s", "Russian", "18th-century Russian books printed in civil type, from the National Library of Russia",
+		["LLCCL...2023a"], "ru-trocr-1700s"),
+	:ru_trocr_1700s_config => PublishedModel(
+		"https://huggingface.co/taiga75/ru-trocr-1700s/resolve/375e207a6fecc871b47dbe62c73f4fb7fe6bd85e/config.json",
+		"config.json",
+		"ede211f4946edf5e776a5edcdd482b3a5517b8ea08866082cec671c4c258482f",
+		"ru-trocr-1700s-config", "", "", String[], "ru-trocr-1700s"),
+	:ru_trocr_1700s_tokenizer => PublishedModel(
+		"https://huggingface.co/taiga75/ru-trocr-1700s/resolve/375e207a6fecc871b47dbe62c73f4fb7fe6bd85e/tokenizer.json",
+		"tokenizer.json",
+		"76875c73585f5ec48386c5b75680bfc0ccf3c93c2939d4a25b7018d57c7f5881",
+		"ru-trocr-1700s-tokenizer", "", "", String[], "ru-trocr-1700s"),
 	# PaddleOCR-VL-1.8 (huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8, PaddlePaddle, Apache 2.0), at the commit 104b2c0 of
 	# 8 December 2026: a vision-language model of documents (Cui et al., 2026), a vision encoder of SigLIP's design and
 	# the decoder ERNIE-4.5 0.3B, its weights in bfloat16, its configuration and its tokenizer in one folder;
@@ -500,7 +522,7 @@ const MODEL_NAMES = Dict(:catmus_medieval => "CATMuS Medieval 1.6.2", :ppocr_med
 	:catmus_print_large => "CATMuS-Print [Large]", :pp_ocrv6_medium_rec => "PP-OCRv6_medium_rec", :tridis_v2 => "TRIDIS v2",
 	:ndlkotenocr => "NDLkotenOCR", :trocr_medieval_base => "TrOCR Medieval Base", :himanis => "Himanis",
 	:newseye_austrian => "NewsEye Austrian", :casia_hwdb2 => "CASIA-HWDB2", :paddleocr_vl => "PaddleOCR-VL-1.8",
-	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :biblia => "BiblIA_01",
+	:paddleocr_vl_bangla => "PaddleOCR-VL-1.6-Bangla", :gujarati_ocr => "Gujarati OCR", :ru_trocr_1700s => "ru-trocr-1700s", :biblia => "BiblIA_01",
 	:openiti_arabic => "OpenITI Printed Arabic", :ppocrv5_devanagari => "PP-OCRv5 Devanagari",
 	:ppocrv5_thai => "PP-OCRv5 Thai", :ppocrv5_telugu => "PP-OCRv5 Telugu", :ppocrv5_tamil => "PP-OCRv5 Tamil",
 	:pp_ocrv5_server_rec => "PP-OCRv5_server_rec", :kohandocr => "KoHandOCR", :ppocrv5_korean => "PP-OCRv5 Korean",
@@ -523,7 +545,7 @@ const ARTIFACTS_TOML = joinpath(dirname(@__DIR__), "Artifacts.toml")
 const MODEL_FOLDERS = Dict(:ndlocr_lite => "ndlocr-lite", :ndlkotenocr_lite => "ndlkotenocr-lite", :pp_doclayoutv4 => "pp-doclayoutv4",
 	:pp_ocrv6_medium_det => "pp-ocrv6-medium-det", :pp_ocrv6_medium_rec => "pp-ocrv6-medium-rec", :tridis_v2 => "tridis-v2",
 	:ndlkotenocr => "ndlkotenocr", :trocr_medieval_base => "trocr-medieval-base",
-	:gujarati_ocr => "gujarati-ocr", :himanis => "pylaia-himanis",
+	:gujarati_ocr => "gujarati-ocr", :ru_trocr_1700s => "ru-trocr-1700s", :himanis => "pylaia-himanis",
 	:newseye_austrian => "pylaia-newseye-austrian", :casia_hwdb2 => "pylaia-casia-hwdb2",
 	:paddleocr_vl => "paddleocr-vl-1.8", :paddleocr_vl_bangla => "paddleocr-vl-bangla", :ppocrv5_devanagari => "ppocrv5-devanagari",
 	:ppocrv5_thai => "ppocrv5-thai", :ppocrv5_telugu => "ppocrv5-telugu", :ppocrv5_tamil => "ppocrv5-tamil",
@@ -540,7 +562,8 @@ const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/license
 	"MIT" => ("https://opensource.org/license/mit", "TRIDIS-MIT.txt"))
 
 # The text of the licence of an artifact whose copyright is another's than that of MODEL_LICENCES' text
-const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "pylaia-himanis" => "Teklia-PyLaia-MIT.txt",
+const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "ru-trocr-1700s" => "ru-trocr-1700s-MIT.txt",
+	"pylaia-himanis" => "Teklia-PyLaia-MIT.txt",
 	"pylaia-newseye-austrian" => "Teklia-PyLaia-MIT.txt", "pylaia-casia-hwdb2" => "Teklia-PyLaia-MIT.txt")
 
 # The address of the licence of the artifact `name`, and the file of Seshat's LICENSES of its text, or nothing
@@ -580,6 +603,7 @@ const MODEL_ARTIFACTS = Dict(
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
 	"gujarati-ocr" => ("Gujarati OCR, a TrOCR model of printed Gujarati by GIL AI Department", "Apache 2.0"),
+	"ru-trocr-1700s" => ("ru-trocr-1700s, a TrOCR model of 18th-century Russian civil type by Maria Levchenko", "MIT"),
 	"pylaia-himanis" => ("Himanis, a PyLaia model by Teklia, with HOME-Alcar's language model of characters", "MIT"),
 	"pylaia-newseye-austrian" => ("NewsEye Austrian, a PyLaia model by Teklia, with a language model of characters estimated by Seshat.jl", "MIT"),
 	"pylaia-casia-hwdb2" => ("CASIA-HWDB2, a PyLaia model by Teklia, with its language model of characters", "MIT"),
@@ -856,7 +880,7 @@ The folder of Seshat's artifact `name` (`"catmus-medieval-1.6.2"`, `"tridis-v2"`
 it is not: from a copy of its files Seshat downloaded before (`SESHAT_MODELS`, its scratch space), when there is one;
 else downloaded from the release models-1 of Seshat's GitHub repository, its archive checked against its SHA-256
 checksum and its folder against its tree hash; or, for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati
-OCR, PP-OCRv5 Korean, PP-OCRv5_server_rec, KoHandOCR, korean-handwriting-rec and PP-OCRv6 Medium Cyrillic, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
+OCR, ru-trocr-1700s, PP-OCRv5 Korean, PP-OCRv5_server_rec, KoHandOCR, korean-handwriting-rec and PP-OCRv6 Medium Cyrillic, which have no archive, their files downloaded from where they were published (`download_published`), their licence printed first.
 """
 function model_artifact(name::AbstractString)
 	hash = Pkg.Artifacts.artifact_hash(name, ARTIFACTS_TOML)
@@ -882,7 +906,8 @@ is asked for, or, for BiblIA_01, BiblIAlong02 and PaddleOCR-VL-1.6-Bangla, in Se
 `:pp_doclayoutv4_config`, `:pp_doclayoutv4_preprocessor`), or of TRIDIS v2 (`:tridis_v2_weights`, `:tridis_v2_config`,
 `:tridis_v2_tokenizer`) or TrOCR Medieval Base (`:trocr_medieval_base_weights`, `:trocr_medieval_base_config`,
 `:trocr_medieval_base_tokenizer`) or Gujarati OCR (`:gujarati_ocr_weights`, `:gujarati_ocr_config`,
-`:gujarati_ocr_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
+`:gujarati_ocr_tokenizer`) or ru-trocr-1700s (`:ru_trocr_1700s_weights`, `:ru_trocr_1700s_config`,
+`:ru_trocr_1700s_tokenizer`) or Himanis (`:himanis_model`, `:himanis_weights`, `:himanis_characters`,
 `:himanis_language_model`, `:himanis_tokens`, `:himanis_lexicon`, `:home_alcar_language_model`), NewsEye Austrian
 (`:newseye_austrian_model`, `:newseye_austrian_weights`, `:newseye_austrian_characters`,
 `:newseye_austrian_language_model`) or CASIA-HWDB2
@@ -899,7 +924,7 @@ th_PP-OCRv5_mobile_rec, te_PP-OCRv5_mobile_rec, ta_PP-OCRv5_mobile_rec or korean
 (`:ppocrv6_cyrillic_weights`, `:ppocrv6_cyrillic_program`, `:ppocrv6_cyrillic_inference`); or
 the folder of a model of several files, `:ndlocr_lite`,
 `:ndlkotenocr_lite`, `:pp_ocrv6_medium_rec`, `:pp_ocrv6_medium_det`, `:pp_doclayoutv4`, `:tridis_v2`,
-`:trocr_medieval_base`, `:gujarati_ocr`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
+`:trocr_medieval_base`, `:gujarati_ocr`, `:ru_trocr_1700s`, `:himanis` (also `:home_alcar`, the same network), `:newseye_austrian`, `:casia_hwdb2`, each a
 PyLaia folder, `:paddleocr_vl`, `:paddleocr_vl_bangla`, `:ppocrv5_devanagari`, `:ppocrv5_thai`, `:ppocrv5_telugu`, `:ppocrv5_tamil`, `:ppocrv5_korean`, `:pp_ocrv5_server_rec`, `:kohandocr`, `:korean_handwriting_rec`, `:ppocrv6_cyrillic`, or `:ndlkotenocr`, the folder `model-ver2` of NDLkotenOCR's network and tokenizer.
 """
 function model_path(name::Symbol)
@@ -927,7 +952,7 @@ end
 	download_models(; tesseract = String[]) -> Vector{String}
 
 Install the published models not yet installed, so that each is read without the internet afterwards: TRIDIS v2
-(2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
+(2.3 GB), PaddleOCR-VL-1.8 (1.9 GB), TrOCR Medieval Base (1.3 GB), Gujarati OCR (1.3 GB), ru-trocr-1700s (1.3 GB), NDLkotenOCR (397 MB), Himanis (76 MB), CASIA-HWDB2
 (65 MB), NewsEye Austrian (70 MB), PaddleOCR-VL-1.6-Bangla (1.9 GB), PP-OCRv5 Devanagari, Thai, Telugu and Tamil
 (23 MB each), PP-OCRv5 Korean (28 MB), PP-OCRv5_server_rec (85 MB), KoHandOCR (82 MB), korean-handwriting-rec (15 MB), PP-OCRv6 Medium Cyrillic (63 MB), BiblIA_01 (16 MB) and BiblIAlong02 (5 MB), which are otherwise downloaded the first
 time they are used, and any of those installed with Seshat that is missing; and the models of tessdata_best named in
@@ -948,7 +973,7 @@ end
 Install the model `name` (as [`load_model`](@ref) names it, `:catmus_medieval`, or the name of its artifact,
 `"tesseract-grc"`) from `source`, copied otherwise than by Seshat, as for a computer without the internet: its archive
 from the release models-1 of Seshat's GitHub repository, `<artifact>.tar.gz`, checked against its SHA-256 checksum;
-for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base and Gujarati OCR, which have no archive, a folder of their files as they were
+for TRIDIS v2, PaddleOCR-VL-1.8, TrOCR Medieval Base, Gujarati OCR and ru-trocr-1700s, which have no archive, a folder of their files as they were
 published (`config.json`, `model.safetensors`, `tokenizer.json`), each checked against its SHA-256 checksum. The
 folder made is checked against its tree hash. The folder of the model's artifact; for BiblIA_01, BiblIAlong02 and
 PaddleOCR-VL-1.6-Bangla, which are not artifacts, its file (`BiblIA_01.mlmodel`, `BiblIAlong02_se3_2_tl.mlmodel`) or a
@@ -1012,7 +1037,9 @@ its model card does), `:ndlocr_lite` (NDLOCR-Lite's three networks of Japanese, 
 manuscripts, a [`TrOCRRecogniser`](@ref)) or `:trocr_medieval_base` (TrOCR Medieval Base, a `TrOCRRecogniser` of medieval
 manuscripts too) or `:gujarati_ocr` (Gujarati OCR, a `TrOCRRecogniser` of printed Gujarati, trained on
 images of single words, which reads by the greedy search of its model card, 64 tokens at most, and which
-`recognise` gives each line's words one by one, [`line_words`](@ref)) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
+`recognise` gives each line's words one by one, [`line_words`](@ref)) or `:ru_trocr_1700s` (ru-trocr-1700s, a
+`TrOCRRecogniser` of Russian printed in the civil type of the 18th century, with ѣ, і, ѳ and ѵ, which reads by the beam
+search of its generation configuration) or `:ndlkotenocr` (NDLkotenOCR's model of classical Japanese, a
 `TrOCRRecogniser` that reads as NDLkotenOCR reads, [`load_ndlkotenocr`](@ref)) or `:himanis` (Teklia's PyLaia model of
 medieval manuscripts in French and Latin, also `:home_alcar`, a [`PyLaiaRecogniser`](@ref)), `:newseye_austrian`
 (Teklia's PyLaia model of Austrian newspapers in Austrian German, printed in Fraktur) or `:casia_hwdb2` (Teklia's PyLaia model of
@@ -1020,7 +1047,7 @@ modern Chinese handwriting, which reads lines scaled to 128 rows, the height it 
 (PaddlePaddle's vision-language model PaddleOCR-VL-1.8, a [`PaddleOCRVLRecogniser`](@ref) that reads a line or a region
 whole, [`load_paddleocr_vl`](@ref)) or `:paddleocr_vl_bangla` (PaddleOCR-VL-1.6-Bangla, PaddleOCR-VL-1.6 fine-tuned for
 printed Bangla and English documents, a `PaddleOCRVLRecogniser` too), from its artifact (`model_path`): installed with Seshat, but TRIDIS v2, TrOCR
-Medieval Base, Gujarati OCR, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, PaddleOCR-VL-1.6-Bangla,
+Medieval Base, Gujarati OCR, ru-trocr-1700s, NDLkotenOCR, Himanis, NewsEye Austrian, CASIA-HWDB2, PaddleOCR-VL-1.8, PaddleOCR-VL-1.6-Bangla,
 BiblIA_01, and the models of PP-OCRv5, KoHandOCR and PP-OCRv6 Medium Cyrillic, downloaded the first time. The language model of
 characters published with Himanis is `CharacterLanguageModel(model_path(:himanis_language_model))`, HOME-Alcar's
 `CharacterLanguageModel(model_path(:home_alcar_language_model))`, CASIA-HWDB2's

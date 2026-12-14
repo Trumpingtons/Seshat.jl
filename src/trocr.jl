@@ -346,13 +346,20 @@ reads_words(model::TrOCRRecogniser) = get(model.metadata, "reads", "") == "words
 """
 The settings of the published TrOCR model in `folder`, known by the checksum of its `config.json`, as `load_trocr`'s
 keywords: Gujarati OCR read by the greedy search of its model card, 64 tokens at most after the starting one, word by
-word ([`reads_words`](@ref)); none for another model.
+word ([`reads_words`](@ref)); ru-trocr-1700s from the token 0, by the beam search of its `generation_config.json`,
+which its model card's `generate` follows (4 beams, early stopping, 256 tokens at most, a length penalty of 1 and no
+n-gram kept from repeating); none for another model.
 """
 function published_trocr(folder::AbstractString)
 	config = joinpath(folder, "config.json")
-	isfile(config) && bytes2hex(open(SHA.sha256, config)) == MODELS[:gujarati_ocr_config].sha256 || return NamedTuple()
-	(generation = (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),
-		metadata = Dict{String, Any}("reads" => "words"))
+	isfile(config) || return NamedTuple()
+	sha = bytes2hex(open(SHA.sha256, config))
+	sha == MODELS[:gujarati_ocr_config].sha256 &&
+		return (generation = (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),
+			metadata = Dict{String, Any}("reads" => "words"))
+	sha == MODELS[:ru_trocr_1700s_config].sha256 &&
+		return (start = 0, generation = (beams = 4, length_penalty = 1.0, no_repeat = 0, max_length = 256, early_stopping = true))
+	NamedTuple()
 end
 
 """Whether `folder` holds a TrOCR model, a `VisionEncoderDecoderModel` of transformers with its weights and tokenizer."""

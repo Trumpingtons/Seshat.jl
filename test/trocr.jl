@@ -1,4 +1,4 @@
-# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR and Gujarati OCR through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB and 1.3 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Gujarati OCR and ru-trocr-1700s through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB, 1.3 GB and 1.3 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
@@ -151,4 +151,44 @@ end
 		model.generation, [record[k] for k in ("label", "architecture", "languages")]) ==
 		(true, 478, 50265, Pair{Char, Int}[], 333331200, (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),
 			["gujarati-ocr", "TrOCR", "Gujarati"])
+end
+
+# ru-trocr-1700s through Seshat, downloaded the first time it is used (1.3 GB): a TrOCR model of TrOCR-base's design,
+# read from the token 0 by the beam search of its generation configuration, against transformers 5.8.1
+# (trocr_russian_transformers.toml) on trocr_russian.png, the first seven lines of page 40 of Lomonosov's Russian Grammar
+# (1755), each cut to its box; transformers' texts with the spaces of clean_up_tokenization dropped, as its tokenizer
+# asks and as transformers 4.44.1, which it was trained with, drops them
+
+const RU_TROCR = load_model(:ru_trocr_1700s)
+
+@testset "ru-trocr-1700s: line $(k), its network, beam search and text" for k in 1:7
+	model = RU_TROCR
+	case = Seshat.TOML.parsefile(joinpath(DATA, "trocr_russian_transformers.toml"))["cases"]["line$(k)"]
+	left, top, right, bottom = case["box"]
+	image = read_image(joinpath(DATA, "trocr_russian.png"))[:, left + 1:right, top + 1:bottom]
+	n = model.network
+	x = Seshat.trocr_input(n, Float32.(image))
+	cache = Seshat.TrOCRCache(n, Seshat.trocr_encode(n, x), length(case["ids"]), 1)
+	logits = [Seshat.trocr_step!(cache, n, [token], p - 1)[:, 1] for (p, token) in enumerate(case["ids"][1:end - 1])]
+	# The five greatest outputs of each step, given transformers' tokens before it, in transformers' order, within 0.001
+	close = all(zip(logits, case["steps"])) do (l, step)
+		partialsortperm(l, 1:5; rev = true) .- 1 == step["tokens"] && maximum(abs.(l[step["tokens"] .+ 1] .- step["logits"])) <= 1.0e-3
+	end
+	output = Seshat.network_output(model, Seshat.network_input(model, image))
+	text = foldl((t, p) -> replace(t, p => replace(p, " " => "")), Seshat.CLEAN_UP_TOKENIZATION; init = case["text"])
+	@test (abs(sum(Float64, x) - case["pixel_sum"]) < 1.0e-6, close, [n.start; [argmax(c) - 1 for c in eachcol(output)]],
+		join(c.text for c in Seshat.decode(model, output))) == (true, true, case["ids"], text)
+end
+
+@testset "ru-trocr-1700s: described as the Transcription panel describes a recognition model" begin
+	path = model_path(:ru_trocr_1700s)
+	model = RU_TROCR
+	checks = check_model(model; source = path, text = "человѣческомъ")
+	record = model_record(model; source = path)
+	# The 478 tensors of TrOCR-base's shapes (of its file's 480, all but the encoder's pooler, which TrOCR does not use),
+	# 333,331,200 weights, its output tied to its input embeddings; RoBERTa's 50265 tokens of bytes
+	@test (checks.architecture_matches, length(checks.architecture), checks.outputs, checks.coverage.lacking, Seshat.trocr_weights(model),
+		model.network.start, model.generation, [record[k] for k in ("label", "architecture", "languages", "references")]) ==
+		(true, 478, 50265, Pair{Char, Int}[], 333331200, 0, (beams = 4, length_penalty = 1.0, no_repeat = 0, max_length = 256, early_stopping = true),
+			["ru-trocr-1700s", "TrOCR", "Russian", "LLCCL...2023a"])
 end

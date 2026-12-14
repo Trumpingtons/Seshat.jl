@@ -26,6 +26,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | PP-OCRv6 Medium Cyrillic (`inference.json`, `inference.pdiparams` and `inference.yml`) | Apache 2.0 | [Metrika Labs](https://huggingface.co/metrika-labs/PP-OCRv6_medium_rec_cyrillic) |
 | TRIDIS v2 | MIT | [Sergio Torres Aguilar](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts) |
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
+| ru-trocr-1700s | MIT | [Maria Levchenko](https://huggingface.co/taiga75/ru-trocr-1700s) |
 | Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
 | NewsEye Austrian (PyLaia), with a language model of characters estimated by Seshat.jl | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-newseye-austrian) |
 | CASIA-HWDB2 (PyLaia), with its language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-casia-hwdb2) |
@@ -233,6 +234,12 @@ Gujarati OCR, which `load_model(:gujarati_ocr)` installs, is GIL AI Department's
 License 2.0. The test line `test/data/trocr_gujarati.png` is cut from page 22 of Govardhanram Tripathi's
 Saraswatichandra, Part 1 (1887), in the public domain, from
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Saraswati_Chandra_Part_1.pdf).
+ru-trocr-1700s, which `load_model(:ru_trocr_1700s)` installs, is Maria Levchenko's
+([huggingface.co/taiga75/ru-trocr-1700s](https://huggingface.co/taiga75/ru-trocr-1700s)), under the MIT licence, fine-tuned
+from raxtemur's trocr-base-ru ([huggingface.co/raxtemur/trocr-base-ru](https://huggingface.co/raxtemur/trocr-base-ru),
+Apache License 2.0). The test lines `test/data/trocr_russian.png` are the first seven lines of page 40 of Mikhail
+Lomonosov's Russian Grammar (1755), cut from the page and scaled to half its size, in the public domain, from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D0%B9%D1%81%D0%BA%D0%B0%D1%8F_%D0%B3%D1%80%D0%B0%D0%BC%D0%BC%D0%B0%D1%82%D0%B8%D0%BA%D0%B0_%28%D0%9B%D0%BE%D0%BC%D0%BE%D0%BD%D0%BE%D1%81%D0%BE%D0%B2_1755%29.djvu).
 The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0

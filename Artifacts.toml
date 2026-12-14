@@ -16,6 +16,10 @@ git-tree-sha1 = "0dfdb105361ef6255d008050376cffd647c56c3f"
 git-tree-sha1 = "ebf4d6559a0b6a383a8cb6aa1a3bc214fc153444"
 lazy = true
 
+[ru-trocr-1700s]
+git-tree-sha1 = "b1b502401c708a14696ea51daea2ba12a7bd2b62"
+lazy = true
+
 [kiessling-2020]
 git-tree-sha1 = "26fc4fe0454369de9616ca9a21f93402b6ceea64"
 

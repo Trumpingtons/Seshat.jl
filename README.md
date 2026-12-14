@@ -8,7 +8,7 @@ Reading historical manuscripts and printed books in Julia, without Python:
 - **Segmentation:** it finds a page's lines and regions with Kraken's, NDLkotenOCR-Lite's or PaddlePaddle's models,
   written to ALTO or PAGE.
 - **Recognition:** it reads each line's text with a published model: CATMuS Medieval, TRIDIS v2, TrOCR Medieval Base and Himanis for
-  manuscripts, CATMuS-Print and NewsEye Austrian for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 and CASIA-HWDB2 for Chinese, NDLOCR-Lite, NDLkotenOCR and NDLkotenOCR-Lite
+  manuscripts, CATMuS-Print, NewsEye Austrian and ru-trocr-1700s for printed books, PP-OCRv6 [Medium] for both, PaddlePaddle's PP-OCRv6 and CASIA-HWDB2 for Chinese, NDLOCR-Lite, NDLkotenOCR and NDLkotenOCR-Lite
   for Japanese, or Tesseract.
 - **Authoritative transcription:** it cuts an unbroken transcription into a page's lines.
 - **Evaluation:** it measures character and word error rates against an authoritative transcription.

@@ -174,7 +174,7 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   PP-OCRv6\_medium\_rec and PP-DocLayoutV4, under the Apache 2.0 licence; NDLOCR-Lite and NDLkotenOCR-Lite, with its
   layout network, under the Creative Commons Attribution 4.0 licence; and Tesseract's models of Latin and English, from
   tessdata\_best, under the Apache 2.0 licence. Together about 725 MB.
-\item \textbf{Installed the first time they are used}: TRIDIS v2 (2.3 GB), TrOCR Medieval Base (1.3 GB) and Teklia's
+\item \textbf{Installed the first time they are used}: TRIDIS v2 (2.3 GB), TrOCR Medieval Base (1.3 GB), ru-trocr-1700s (1.3 GB) and Teklia's
   PyLaia models Himanis (76 MB, with its language model of characters and HOME-Alcar's), CASIA-HWDB2 (65 MB, with its
   language model of characters) and NewsEye Austrian (70 MB, with a language model of characters Seshat estimated from
   the text of its training lines), under the MIT licence; NDLkotenOCR (397 MB),
@@ -183,8 +183,8 @@ GitHub, in the release \texttt{models-1}, each with its SHA-256 checksum (a fing
   (82 MB), korean-handwriting-rec (15 MB) and PP-OCRv6 Medium Cyrillic (63 MB), under the
   Apache 2.0 licence;
   and the
-  other models of tessdata\_best, one for each language or script. The four largest, TRIDIS v2, PaddleOCR-VL-1.8,
-  TrOCR Medieval Base and Gujarati OCR, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
+  other models of tessdata\_best, one for each language or script. The five largest, TRIDIS v2, PaddleOCR-VL-1.8,
+  TrOCR Medieval Base, Gujarati OCR and ru-trocr-1700s, have no archive: their three files are downloaded from Hugging Face, at the commit Seshat names, each checked against its
   SHA-256 checksum, and packed into their folder on the computer.
 \item \textbf{Not artifacts}: BiblIA\_01 (16 MB), under the Creative Commons Attribution-ShareAlike 4.0 licence, and
   BiblIAlong02 (5 MB), under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0 licence (CC BY-NC-SA 4.0),
@@ -1105,7 +1105,7 @@ its own, and the models differ in it:
   publishes one with twelve of its PyLaia models, six-grams estimated from the text of the training lines (see
   \emph{PyLaia Engine Models}): it lowers the character error rate of CASIA-HWDB2 from 4.61\% to 1.53\% and of Himanis
   from 9.87\% to 8.87\%, and raises Esposalles's from 0.76\% to 1.04\%.
-\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, NDLkotenOCR), PARSeq's
+\item \textbf{A decoder that writes the text}, as TrOCR's (TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s, NDLkotenOCR), PARSeq's
   (NDLOCR-Lite) and PaddleOCR-VL's: each character or piece of a word is written given those written before it (and, for PARSeq, read
   again given those after), so a language model is learnt inside the network, with it, from its training lines alone;
   none can be added to it (see \emph{Models of other kinds}).
@@ -2074,7 +2074,7 @@ Tesseract's models of tessdata\_best & No & Fine-tuned in Seshat and saved as a 
 PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Seshat \\
 PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
-TrOCR's models, TRIDIS v2, TrOCR Medieval Base and Gujarati OCR & No & Not fine-tuned in Seshat \\
+TrOCR's models, TRIDIS v2, TrOCR Medieval Base, Gujarati OCR and ru-trocr-1700s & No & Not fine-tuned in Seshat \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
 Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
 \end{valuetable}
@@ -2479,6 +2479,35 @@ The gap between them is widest on the cleanest pages (5.46\% and 10.47\% of the 
 the most worn (10.81\% and 11.20\%). Their errors differ: Tesseract, reading whole lines, misses no gap between words
 but misreads more letters; Gujarati OCR reads letters better and joins two words where the cut misses the gap between
 them.
+
+\textbf{Russian civil type with TrOCR: ru-trocr-1700s.} \fn{load\_model(:ru\_trocr\_1700s)} gives the
+\fn{TrOCRRecogniser} of ru-trocr-1700s, Maria Levchenko's TrOCR model of Russian printed in the civil type of the 18th
+century, published on Hugging Face under the MIT licence and downloaded the first time it is used (1.3 GB). It was
+fine-tuned from raxtemur's trocr-base-ru on 18th-century books of the National Library of Russia, and writes the
+letters ѣ, і, ѳ and ѵ that Russian spelling dropped in 1918. Its encoder and decoder have the sizes of TrOCR-base, its
+output layer is its input embeddings, and its tokens are RoBERTa's 50,265 pieces of bytes. It reads from the token 0
+by the beam search of its generation configuration, which its model card's \fn{generate} follows: 4 beams, a stop
+once four texts have ended, 256 tokens at most. Its model card gives a character error rate of 1.69\% and a word error
+rate of 5.75\%. On the first seven lines of page 40 of Mikhail Lomonosov's \textit{Российская грамматика} (1755),
+Seshat writes the same tokens as Transformers 5.8.1 with its image processor of PIL, with the same five most probable
+at every step, their scores within 0.0001. Maria Levchenko transcribed the lines of 98 pages of 18th-century books,
+published with their outlines as ALTO files (GitHub, \texttt{mary-lev/llm-ocr}, MIT) and their images apart
+(\texttt{mary-lev/historical-ocr-analysis}). On 14 of them (447 lines, 17,496 characters, 2,757 words), each line cut
+to the box of its outline as \fn{recognise} cuts a line for a TrOCR model, ru-trocr-1700s makes these errors, with
+the Latin i and the Cyrillic і and ї taken as one letter in the second row, on 8 threads of an Apple M4:
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{3}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
+\toprule
+\textbf{Texts Compared} & \textbf{Character Error Rate} & \textbf{Word Error Rate} & \textbf{Seconds a Page} \\
+\midrule
+As written & 2.33\% & 13.64\% & 18 to 141 \\
+i, і and ї as one letter & 2.26\% & 13.31\% & \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Most of the errors are spaces written inside words, Latin letters and words read as Cyrillic, and commas written as
+„. The pages come from the library whose books the model was trained on, and whether any of them was among its
+training lines is not known.
 
 \textbf{Classical Japanese with TrOCR: NDLkotenOCR.} \fn{load\_model(:ndlkotenocr)} gives the \fn{TrOCRRecogniser}
 of NDLkotenOCR, the National Diet Library's OCR of classical Japanese, of which NDLkotenOCR-Lite is the smaller
