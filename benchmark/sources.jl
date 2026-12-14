@@ -114,7 +114,8 @@ end
 
 """
 A case of the benchmark: its `name`, `kind` (`"transcription"`, `"layout"` or `"training"`), the `set` of pages it reads,
-the models it loads, and how many times its work is repeated warm after the first (0 for training).
+the models it loads, how many times its work is repeated warm after the first (0 for training), and, for a case of the
+kind `"sweep"`, a training case run with `lines_at_once` lines differentiated at the same time (`fine_tune`'s keyword).
 """
 struct Case
 	name::String
@@ -124,7 +125,10 @@ struct Case
 	segmentation::Union{Symbol, Nothing}
 	form::Symbol
 	repeats::Int
+	lines_at_once::Union{Int, Nothing}
 end
+
+Case(name, kind, set, recognition, segmentation, form, repeats) = Case(name, kind, set, recognition, segmentation, form, repeats, nothing)
 
 const CASES = [
 	Case("leipzig-catmus", "transcription", "leipzig", :catmus_medieval, :default_segmentation, :NFD, 3),
@@ -139,6 +143,19 @@ const CASES = [
 	Case("train-catmus", "training", "leipzig", :catmus_medieval, nothing, :NFD, 0),
 	Case("train-ppocrv6", "training", "leipzig", :ppocr_medium, nothing, :NFD, 0),
 	Case("train-pylaia", "training", "leipzig", :himanis, nothing, :NFD, 0),
+	# the training cases at 1, 2, 4 and 8 lines differentiated at the same time, run only when asked for (run.jl sweep)
+	Case("sweep-catmus-1", "sweep", "leipzig", :catmus_medieval, nothing, :NFD, 0, 1),
+	Case("sweep-catmus-2", "sweep", "leipzig", :catmus_medieval, nothing, :NFD, 0, 2),
+	Case("sweep-catmus-4", "sweep", "leipzig", :catmus_medieval, nothing, :NFD, 0, 4),
+	Case("sweep-catmus-8", "sweep", "leipzig", :catmus_medieval, nothing, :NFD, 0, 8),
+	Case("sweep-ppocrv6-1", "sweep", "leipzig", :ppocr_medium, nothing, :NFD, 0, 1),
+	Case("sweep-ppocrv6-2", "sweep", "leipzig", :ppocr_medium, nothing, :NFD, 0, 2),
+	Case("sweep-ppocrv6-4", "sweep", "leipzig", :ppocr_medium, nothing, :NFD, 0, 4),
+	Case("sweep-ppocrv6-8", "sweep", "leipzig", :ppocr_medium, nothing, :NFD, 0, 8),
+	Case("sweep-pylaia-1", "sweep", "leipzig", :himanis, nothing, :NFD, 0, 1),
+	Case("sweep-pylaia-2", "sweep", "leipzig", :himanis, nothing, :NFD, 0, 2),
+	Case("sweep-pylaia-4", "sweep", "leipzig", :himanis, nothing, :NFD, 0, 4),
+	Case("sweep-pylaia-8", "sweep", "leipzig", :himanis, nothing, :NFD, 0, 8),
 ]
 
 case(name::AbstractString) = something(findfirst(c -> c.name == name, CASES), 0) |>

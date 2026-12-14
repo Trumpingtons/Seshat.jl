@@ -3,14 +3,17 @@
 # median of the warm runs, by stage), the memory allocated and the share of it in garbage collection, the peak memory,
 # and the disk taken by its models, its output and Julia's depot. Run from Seshat's folder, after prepare.jl:
 #
-#     julia --project=benchmark --threads=auto benchmark/run.jl                  # every case
+#     julia --project=benchmark --threads=auto benchmark/run.jl                  # every case but the sweep
 #     julia --project=benchmark --threads=auto benchmark/run.jl transcription    # the cases of a kind
 #     julia --project=benchmark --threads=auto benchmark/run.jl russian-trocr    # one case
+#     julia --project=benchmark --threads=auto benchmark/run.jl sweep            # training at 1, 2, 4 and 8 lines at once
 #
-# Each case runs with the threads given to this process. The results are added to results.csv in SESHAT_BENCHMARK_RESULTS.
+# Each case runs with the threads given to this process; a case of the sweep with more lines at once than threads is
+# left out. The results are added to results.csv in SESHAT_BENCHMARK_RESULTS.
 
 const STARTED = time()
 include("sources.jl")
+using LinearAlgebra
 
 # --- Disk -------------------------------------------------------------------------------------------------------------
 
@@ -25,6 +28,9 @@ function depot_gigabytes()
 end
 
 model_bytes(name::Symbol) = try disk_bytes(model_path(name)) catch; 0 end
+
+"""The file of the matrix library the session runs, as libmkl_rt or libopenblas64_."""
+blas_library() = join(unique(first(splitext(basename(l.libname))) for l in BLAS.get_config().loaded_libs), ", ")
 
 # --- Results ----------------------------------------------------------------------------------------------------------
 
@@ -104,10 +110,10 @@ function run_case(c::Case)
 		"threads" => Threads.nthreads(), "cpu" => Sys.cpu_info()[1].model, "memory_gb" => round(Sys.total_memory() / 2^30; digits = 1),
 		"device" => "CPU", "using_s" => time() - STARTED, "depot_gb" => get(ENV, "SESHAT_BENCHMARK_DEPOT_GB", ""))
 	row["model_mb"] = megabytes(sum(model_bytes(m) for m in (c.recognition, c.segmentation) if m !== nothing; init = 0))
-	if c.kind == "training"
+	if c.kind in ("training", "sweep")
 		output = mktempdir(results_folder(); prefix = c.name * "-")
 		first = @timed fine_tune(:leipzig_ms758; model = c.recognition, folder = joinpath(data_folder(), "leipzig"),
-			sets = LEIPZIG_SETS, epochs = TRAINING_EPOCHS, output)
+			sets = LEIPZIG_SETS, epochs = TRAINING_EPOCHS, output, lines_at_once = something(c.lines_at_once, :auto))
 		result = first.value
 		rates = result.test.rates
 		row["first_s"] = first.time
@@ -116,7 +122,7 @@ function run_case(c::Case)
 		row["epoch_s"] = mean(e.seconds for e in result.report.epochs)
 		row["lines"] = length(result.lines.training)
 		row["cer"], row["wer"] = rates.tuned.cer, rates.tuned.wer
-		row["notes"] = "$(TRAINING_EPOCHS) epochs, $(length(result.lines.training)) training lines, $(length(result.lines.held_out)) held out; base CER $(round(100rates.base.cer; digits = 2))%"
+		row["notes"] = "$(TRAINING_EPOCHS) epochs, $(length(result.lines.training)) training lines, $(length(result.lines.held_out)) held out; base CER $(round(100rates.base.cer; digits = 2))%; $(something(c.lines_at_once, "default")) lines at once; $(blas_library())"
 		row["output_mb"] = megabytes(disk_bytes(output))
 		rm(output; recursive = true)
 	else
@@ -158,7 +164,10 @@ end
 if length(ARGS) == 2 && ARGS[1] == "--case"
 	run_case(case(ARGS[2]))
 else
-	chosen = isempty(ARGS) ? CASES : [c for c in CASES if c.name in ARGS || c.kind in ARGS]
+	chosen = isempty(ARGS) ? filter(c -> c.kind != "sweep", CASES) : [c for c in CASES if c.name in ARGS || c.kind in ARGS]
+	skipped = filter(c -> something(c.lines_at_once, 0) > Threads.nthreads(), chosen)
+	isempty(skipped) || println("Left out, with more lines at once than the $(Threads.nthreads()) threads: ", join((c.name for c in skipped), ", "))
+	filter!(c -> something(c.lines_at_once, 0) <= Threads.nthreads(), chosen)
 	isempty(chosen) && error("No case matches $(join(ARGS, ", ")): the cases are $(join([c.name for c in CASES], ", ")).")
 	depot = depot_gigabytes()
 	failed = String[]

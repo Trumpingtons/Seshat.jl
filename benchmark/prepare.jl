@@ -2,7 +2,8 @@
 # set.json, its images beside it, and every model of the cases downloaded, so that run.jl
 # measures with no download. Run from Seshat's folder:
 #
-#     julia --project=benchmark benchmark/prepare.jl
+#     julia --project=benchmark benchmark/prepare.jl          # every case
+#     julia --project=benchmark benchmark/prepare.jl sweep    # the pages and models of the cases named, or of a kind
 #
 # The folder is SESHAT_BENCHMARK_DATA (by default data/seshat-benchmark in the Pollis Cabinet); copied whole, it runs
 # on another computer, on Google Colab or in a GitHub workflow.
@@ -133,17 +134,25 @@ function prepare_japanese()
 	write_set("japanese", "National Diet Library, OCR dataset of public-domain books, tosho_1900_bunkei 1079343_R0000058", [Dict("image" => "page.jpg", "lines" => json_line.(lines))])
 end
 
-"""Every model of the cases, downloaded now, so that no case measures a download."""
-function prepare_models()
-	for c in CASES, name in (c.recognition, c.segmentation)
+"""Every model of `cases`, downloaded now, so that no case measures a download."""
+function prepare_models(cases)
+	for c in cases, name in (c.recognition, c.segmentation)
 		name === nothing && continue
 		println("model ", name, ": ", model_path(name))
 	end
 end
 
+chosen = isempty(ARGS) ? CASES : [c for c in CASES if c.name in ARGS || c.kind in ARGS]
+isempty(chosen) && error("No case matches $(join(ARGS, ", ")): the cases are $(join([c.name for c in CASES], ", ")).")
+sets = unique(c.set for c in chosen)
+# each step, with the sets it writes
+steps = Tuple{Vector{String}, Function}[(["leipzig", "layout"], prepare_examples), (["russian"], prepare_russian),
+	(["arabic"], prepare_arabic), (["greek"], prepare_greek), (["japanese"], prepare_japanese)]
+for name in ("chinese", "hindi", "bangla")
+	push!(steps, ([name], () -> prepare_wikisource(name)))
+end
 mkpath(data_folder())
-for step in (prepare_examples, prepare_russian, prepare_arabic, prepare_greek, prepare_japanese,
-		() -> foreach(prepare_wikisource, ("chinese", "hindi", "bangla")), prepare_models)
+for step in [[step for (written, step) in steps if any(in(sets), written)]; () -> prepare_models(chosen)]
 	try
 		step()
 	catch e

@@ -512,18 +512,19 @@ line_gradient(::ADTypes.NoAutoDiff, preparing::ReentrantLock, layers::Tuple, x, 
 	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false, guide_scale)
 
 """
-The number of lines of `width` columns (padded) to differentiate at a time: one for each of Julia's threads, at most
-as many as half of the computer's memory holds, at about 350 kB a column of a line (as CATMuS Medieval takes in
+The number of lines of `width` columns (padded) to differentiate at a time: one for each of Julia's threads, but no more than
+`at_most`, nor than half of the computer's memory holds, at about 350 kB a column of a line (as CATMuS Medieval takes in
 training: some 0.75 GB a line of 2,000 columns), and at least one. (The memory free is not a measure of what can be
 used: macOS counts the memory it can take back as used.)
 """
-group_size(width::Integer) = clamp(Int(Sys.total_memory() ÷ 2 ÷ (350_000 * max(width, 1))), 1, Threads.nthreads())
+group_size(width::Integer, at_most::Integer = Threads.nthreads()) =
+	clamp(Int(Sys.total_memory() ÷ 2 ÷ (350_000 * max(width, 1))), 1, max(1, min(at_most, Threads.nthreads())))
 
 """
 The loss summed over the lines `xs` (padded, of `lens` columns) with the labels `targets`, and its gradient with respect
 to `layers` (a tuple, of the same layers) by `backend` ([`line_gradient`](@ref)), each line's gradient times its
 number in `scales` (by default 1, the gradient of the sum) and with the dropout of its
-seed in `seeds` (`nothing` for none), on Julia's threads, in groups of [`group_size`](@ref) lines. The gradients of the lines are added in their
+seed in `seeds` (`nothing` for none), on Julia's threads, in groups of [`group_size`](@ref) lines, at most `lines_at_once`. The gradients of the lines are added in their
 order, so that the result does not depend on the threads nor on which line is done first. With Enzyme, the garbage
 collector is off while a group is differentiated and collects after it: Enzyme 0.13's code for the network does not
 always keep the arrays it passes from layer to layer alive for the collector, which then frees them in use (on Julia
@@ -534,7 +535,7 @@ loss of a decoder of guided training, when the first layer has one, is added wit
 """
 function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(),
 		first_trained::Int = 1, scales::AbstractVector{Float32} = ones(Float32, length(xs)),
-		guide_scales::AbstractVector{Float32} = zeros(Float32, length(xs)))
+		guide_scales::AbstractVector{Float32} = zeros(Float32, length(xs)), lines_at_once::Integer = Threads.nthreads())
 	total = Enzyme.make_zero(layers)
 	losses = zeros(Float32, length(xs))
 	isempty(xs) && return 0f0, total
@@ -542,7 +543,7 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 	enzyme = backend isa ADTypes.AutoEnzyme
 	by_hand = backend isa ADTypes.NoAutoDiff
 	prepared = by_hand ? map(prepare_layer, layers) : nothing
-	for group in Iterators.partition(eachindex(xs), group_size(size(first(xs), 1)))
+	for group in Iterators.partition(eachindex(xs), group_size(size(first(xs), 1), lines_at_once))
 		shadows = Vector{typeof(total)}(undef, length(group))
 		collecting = enzyme ? GC.enable(false) : false
 		try

@@ -832,4 +832,5 @@ default_warmup(model::PPOCRRecogniser) = 1000
 default_schedule(model::PPOCRRecogniser) = :cosine
 default_epochs(model::PPOCRRecogniser) = 100
 default_batch_size(model::PPOCRRecogniser) = 64
+default_lines_at_once(model::PPOCRRecogniser) = 2
 loss_reduction(model::PPOCRRecogniser) = :label_mean

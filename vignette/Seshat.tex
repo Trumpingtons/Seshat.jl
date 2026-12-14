@@ -3062,12 +3062,12 @@ with the processor to itself):
 \begin{center}\small
 \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{3}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
 \toprule
-\textbf{Model} & \textbf{Character Error Rate} & \textbf{Word Error Rate} & \textbf{Seconds a Page} \
+\textbf{Model} & \textbf{Character Error Rate} & \textbf{Word Error Rate} & \textbf{Seconds a Page} \\
 \midrule
-PaddleOCR-VL-1.6-Bangla & 2.33\% & 12.50\% & 67 to 85 \
-Tesseract, \texttt{ben} & 6.83\% & 26.27\% & 0.3 to 0.4 \
-Tesseract, \texttt{script/Bengali} & 6.43\% & 30.51\% & 0.3 to 0.4 \
-Tesseract, \texttt{ben+eng} & 9.12\% & 25.74\% & 0.5 to 0.7 \
+PaddleOCR-VL-1.6-Bangla & 2.33\% & 12.50\% & 67 to 85 \\
+Tesseract, \texttt{ben} & 6.83\% & 26.27\% & 0.3 to 0.4 \\
+Tesseract, \texttt{script/Bengali} & 6.43\% & 30.51\% & 0.3 to 0.4 \\
+Tesseract, \texttt{ben+eng} & 9.12\% & 25.74\% & 0.5 to 0.7 \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -3404,6 +3404,68 @@ of stride 1: BLLA's second of 256 filters, 0.73 s, and CATMuS Medieval's second 
 With each block's product in a small matrix used again (\emph{The convolutions}, above), timed both ways in one session, BLLA's second convolution of
 256 filters takes 0.46 s against 0.64 s and 267 MiB against 403, its output layer 2.4 MiB against 70, and CATMuS
 Medieval's second of 13 by 3 0.58 s against 0.62 s, the copying of its patches now as long as its products.
+
+\nmsection{Profiling}
+Seshat's benchmark, in the folder \texttt{benchmark} of the package, measures each change to Seshat on the same pages:
+how well it reads, how long it takes, and how much memory it holds and allocates. Each set of pages is fixed to a
+commit, a revision of Wikisource or a checksum, and each case runs in a Julia process of its own, so that its first run
+holds its compilation and its peak memory is its own. It runs from Seshat's folder, as Pollis's Profiling panel runs it:
+{\small\begin{verbatim}
+julia --project=benchmark benchmark/prepare.jl
+julia --project=benchmark --threads=auto benchmark/run.jl
+julia --project=benchmark benchmark/report.jl
+\end{verbatim}}
+\begin{valuetable}{@{}P{17mm} L@{}}
+Set & Pages \\ \midrule
+Latin & Leipzig, Universitätsbibliothek, Ms 758 (CREMMA Medieval LAT), folios 230r and 230v, their lines found by BLLA; for fine-tuning, folios 228r to 229v train, 230r validates, and 230v and 231r are held out and read \\
+Greek & Government Gazette of the Hellenic Republic, A 84, 13 April 2020, page 1370, its 113 lines given \\
+Russian & A page of the collection \texttt{mary-lev/llm-ocr}, its 38 lines given \\
+Chinese & State Council Gazette, 1990, issue 7, page 5 of the scan, Chinese Wikisource (revision 2461492), its lines found by PP-OCRv6\_medium\_det \\
+Japanese & National Diet Library, OCR dataset of public-domain books, 1079343\_R0000058, its 35 lines given \\
+Hindi & \emph{Aaj Bhi Khare Hain Talaab}, page 20 of the scan, Hindi Wikisource (revision 643470), its lines found by BLLA \\
+Bangla & \emph{Chander Pahar}, page 41 of the scan, Bengali Wikisource (revision 1863535), its lines found by BLLA \\
+Arabic & OpenITI, Ibn al-Faqih, \emph{al-Buldan}, its first 50 line images \\
+Layout & Page 3 of this vignette \\
+\end{valuetable}
+
+\vspace{4pt}
+\begin{valuetable}{@{}P{25mm} L@{}}
+Measure & What it is \\ \midrule
+CER, WER & Against the page's authoritative transcription; for Chinese and Japanese, whose texts do not separate words, the CER of the letters and digits alone (NFKC), with no WER \\
+First run & The case's work the first time in its process, with its compilation; for fine-tuning, the whole of \fn{fine\_tune}: three epochs, their validation and the reading of the held-out folios \\
+Warm run & The median of three runs after the first (one for Bangla) \\
+Epoch & The mean time of the three epochs of fine-tuning, the first with its compilation \\
+Peak memory & The most memory the process held (\texttt{Sys.maxrss}), with Julia and its models \\
+Allocated & The memory Julia allocated: in the median warm run, or in the whole of the fine-tuning \\
+GC & The share of the run's time in Julia's garbage collector \\
+\end{valuetable}
+
+\nmsub{The baseline: Seshat 0.1.80}
+Measured on 14 December 2026 with Julia 1.13.4 on an Apple M4 with 16 GB, Julia on 10 threads and Accelerate the
+matrix library. Fine-tuning ran with each model's own defaults of \fn{fine\_tune}, for three epochs on the 141 lines of
+the four training folios, the lines of each batch differentiated up to ten at a time, one a thread.
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{8mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Transcription & Lines & CER & WER & First run & Warm run & Peak (MiB) & Allocated (MiB) & GC \\ \midrule
+Latin, CATMuS Medieval 1.6.2 & 81 & 4.76\% & 21.71\% & 9.3 s & 7.09 s & 3,858 & 16,478 & 14.9\% \\
+Greek, PP-OCRv5 Greek & 113 & 0.46\% & 2.87\% & 5.3 s & 1.48 s & 2,656 & 329 & 4.3\% \\
+Russian, ru-trocr-1700s & 38 & 1.13\% & 5.82\% & 76.5 s & 65.9 s & 4,657 & 8,781 & 0.9\% \\
+Chinese, PP-OCRv6\_medium\_rec & 22 & 0.62\% & -- & 22.5 s & 13.99 s & 5,369 & 10,009 & 4.6\% \\
+Japanese, NDLOCR-Lite & 35 & 0.98\% & -- & 3.8 s & 0.78 s & 2,987 & 3,715 & 20.0\% \\
+Hindi, PP-OCRv5 Devanagari & 38 & 7.22\% & 14.06\% & 7.1 s & 2.25 s & 4,388 & 5,068 & 11.4\% \\
+Bangla, PaddleOCR-VL-1.6-Bangla & 17 & 10.80\% & 33.71\% & 38.1 s & 34.5 s & 5,299 & 24,665 & 5.0\% \\
+Arabic, OpenITI Printed Arabic & 50 & 2.49\% & 12.66\% & 4.6 s & 3.54 s & 2,171 & 2,951 & 3.2\% \\
+Layout, PP-DocLayoutV4 & -- & -- & -- & 17.4 s & 0.62 s & 2,769 & 1,386 & 17.3\% \\
+\end{valuetable}
+
+\vspace{4pt}
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Fine-tuning & CER before & CER after & WER after & First run & Epoch & Peak (MiB) & Allocated (GiB) & GC \\ \midrule
+CATMuS Medieval 1.6.2 & 1.69\% & 3.16\% & 16.49\% & 131.8 s & 37.1 s & 4,545 & 265.7 & 15.8\% \\
+PP-OCRv6 [Medium] & 4.77\% & 4.46\% & 25.65\% & 581.9 s & 180.2 s & 11,914 & 733.3 & 20.4\% \\
+PyLaia Himanis & 20.94\% & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 & 15.0\% \\
+\end{valuetable}
+\noindent The error rates of fine-tuning are those of the two held-out folios, before and after the three epochs;
+beside the times and the memory, they show whether a change leaves the result of the training as it was.
 
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's

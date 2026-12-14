@@ -472,6 +472,8 @@ default_warmup(model::AbstractRecogniser) = 0
 default_schedule(model::AbstractRecogniser) = :constant
 default_epochs(model::AbstractRecogniser) = nothing
 default_lag(model::AbstractRecogniser) = 10
+# the most lines differentiated at the same time: 4 for a Kraken or PyLaia model, 2 for a PP-OCR model (ppocr_training.jl)
+default_lines_at_once(model::AbstractRecogniser) = 4
 loss_reduction(model::AbstractRecogniser) = :sum
 
 """The norm the gradient of a step is clipped to by default (PyTorch's `clip_grad_norm_`), Kraken's 1, or `nothing`, not clipped."""
@@ -559,6 +561,11 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
   number of the computer's cores (`Sys.CPU_THREADS`), so that a batch keeps every core busy when Julia runs a thread on
   each; a number is that many lines. A batch is the same on every computer only as a number: with `:auto`, a computer
   with other cores trains in other steps. Kraken's default is 1; CATMuS Medieval was trained with batches of 64.
+- `lines_at_once = :auto`: the most lines of a batch differentiated at the same time, each on a thread of its own, and no
+  more than Julia's threads, nor than half the memory holds; `:auto` is 4, and 2 for a PP-OCR model. It changes the
+  time and memory of a step, not its gradient, which adds the lines' gradients in their order. Lines differentiated
+  together share the processor's cores, caches and memory, and, on Apple's M processors, the matrix unit that runs
+  their convolutions, so that more of them at once take more memory and can take longer.
 - `backend = NoAutoDiff()`: the gradient by Seshat's own backward pass, written by hand for every layer; or by an
   automatic differentiation, through DifferentiationInterface: `AutoEnzyme()` or `AutoMooncake()` (with Mooncake
   loaded).
@@ -640,7 +647,7 @@ rate of its last step and, with `gtc = true`, the mean loss of the decoder over 
 them, the number of training and validation lines, the lines left out and the characters added and removed.
 """
 function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
-		batch_size::Union{Int, Symbol} = default_batch_size(model), optimiser::Optimisers.AbstractRule = default_optimiser(model),
+		batch_size::Union{Int, Symbol} = default_batch_size(model), lines_at_once::Union{Int, Symbol} = :auto, optimiser::Optimisers.AbstractRule = default_optimiser(model),
 		learning_rate::Union{Nothing, Real} = nothing, warmup::Int = default_warmup(model), schedule = default_schedule(model), cosine_epochs::Int = 10,
 		cosine_minimum::Real = 1e-6, gamma::Real = 0.1, step_size::Int = 10, plateau_factor::Real = 0.1,
 		plateau_patience::Int = 5, freeze_backbone::Int = 0, epochs::Union{Nothing, Int} = default_epochs(model), lag::Int = default_lag(model), min_epochs::Int = 0, partition::Real = 0.9,
@@ -652,6 +659,9 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
 	batch_size isa Int && batch_size >= 1 ||
 		throw(ArgumentError("batch_size is a number of lines (1 or more) or :auto, not $(repr(batch_size))."))
+	lines_at_once === :auto && (lines_at_once = default_lines_at_once(model))
+	lines_at_once isa Int && lines_at_once >= 1 ||
+		throw(ArgumentError("lines_at_once is a number of lines (1 or more) or :auto, not $(repr(lines_at_once))."))
 	loss in (:sum, :line_mean, :label_mean) ||
 		throw(ArgumentError("loss is :sum, :line_mean or :label_mean, not $(repr(loss))."))
 	clip === nothing || clip > 0 || throw(ArgumentError("clip is a norm greater than 0, or nothing, not $(repr(clip))."))
@@ -779,7 +789,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			characters = gtc ? sum(length(targets[i]) + 1 for i in batch) : 0
 			guide_scales = fill(gtc ? 1.0f0 / Float32(characters) : 0.0f0, length(batch))
 			batch_loss, gradient = batch_gradient(layers, padded_lines(lines), [input_width(x) for x in lines], targets[batch], seeds;
-				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales)
+				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales, lines_at_once)
 			total += batch_loss
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1

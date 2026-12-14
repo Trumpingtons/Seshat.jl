@@ -1,0 +1,60 @@
+# Seshat's benchmark (benchmark/) on an Intel or AMD processor, started by hand: the cases chosen (by default the sweep,
+# the training cases at 1, 2, 4 and 8 lines differentiated at the same time, those with more lines than the runner's
+# threads left out) run with Julia's threads on all the runner's cores, with oneMKL and with OpenBLAS. Each job keeps its
+# results.csv, results.md and the runner's processor as an artifact; times compare within a job, as runners differ.
+name: Benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: 'Cases, or kinds of case, of benchmark/sources.jl, separated by spaces'
+        default: 'sweep'
+        required: true
+jobs:
+  benchmark:
+    name: ${{ matrix.os }}, ${{ matrix.blas }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            blas: MKL
+          - os: ubuntu-latest
+            blas: OpenBLAS
+    env:
+      SESHAT_BLAS: ${{ matrix.blas }}
+      SESHAT_BENCHMARK_DATA: ${{ github.workspace }}/benchmark-data
+      SESHAT_BENCHMARK_RESULTS: ${{ github.workspace }}/benchmark-results
+      CASES: ${{ inputs.cases }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      - name: The processor of the runner
+        shell: bash
+        run: |
+          mkdir -p "$SESHAT_BENCHMARK_RESULTS"
+          lscpu | tee "$SESHAT_BENCHMARK_RESULTS/lscpu.txt"
+      - name: The benchmark's environment
+        run: julia --color=yes --project=benchmark -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+      - name: The pages and models of the cases
+        shell: bash
+        run: julia --color=yes --project=benchmark benchmark/prepare.jl $CASES
+      - name: The cases
+        shell: bash
+        run: julia --color=yes --project=benchmark --threads=auto benchmark/run.jl $CASES
+      - name: The report
+        if: always()
+        run: julia --color=yes --project=benchmark benchmark/report.jl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-${{ matrix.os }}-${{ matrix.blas }}
+          path: |
+            ${{ github.workspace }}/benchmark-results/results.csv
+            ${{ github.workspace }}/benchmark-results/results.md
+            ${{ github.workspace }}/benchmark-results/lscpu.txt
