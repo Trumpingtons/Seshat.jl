@@ -16,6 +16,10 @@ git-tree-sha1 = "0dfdb105361ef6255d008050376cffd647c56c3f"
 git-tree-sha1 = "ff191ba245b0e57ea91e6d25aa42c2d2098d21dc"
 lazy = true
 
+[cyrillic-large-handwritten]
+git-tree-sha1 = "2945de039a67c8b8de35794abe32f4709072f842"
+lazy = true
+
 [gujarati-ocr]
 git-tree-sha1 = "ebf4d6559a0b6a383a8cb6aa1a3bc214fc153444"
 lazy = true

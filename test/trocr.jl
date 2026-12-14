@@ -1,4 +1,4 @@
-# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB, 1.3 GB, 1.3 GB and 2.2 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Gujarati OCR, ru-trocr-1700s, cyrillic-htr-model and cyrillic-large-handwritten through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB, 1.3 GB, 1.3 GB, 2.2 GB and 2.4 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
@@ -231,4 +231,51 @@ end
 		model.network.start, model.generation, [record[k] for k in ("label", "architecture", "languages", "references")]) ==
 		(true, 635, 50336, Pair{Char, Int}[], 608793600, 0, (beams = 4, length_penalty = 2.0, no_repeat = 3, max_length = 128, early_stopping = true),
 			["cyrillic-htr-model", "TrOCR", "Russian", "LLCCL...2023a"])
+end
+
+# cyrillic-large-handwritten through Seshat, downloaded the first time it is used (2.4 GB): a DINOv2 encoder, which reads a
+# line scaled to 182 by 1022 pixels by Pillow's bicubic filter and normalised by ImageNet's mean and standard deviation,
+# its positions interpolated to that image, and a RoBERTa decoder whose padding index is 0, read from the token 1 by the
+# greedy search of its generation configuration, against transformers 5.8.1 (trocr_cyrillic_hand_large_transformers.toml)
+# on the ten lines of Pushkin's autograph of trocr_cyrillic_hand.png; transformers' texts with the spaces of
+# clean_up_tokenization dropped, as for ru-trocr-1700s
+
+const CYRILLIC_LARGE = load_model(:cyrillic_large)
+
+@testset "cyrillic-large-handwritten: line $(k), its encoder, greedy search and text" for k in 1:10
+	model = CYRILLIC_LARGE
+	case = Seshat.TOML.parsefile(joinpath(DATA, "trocr_cyrillic_hand_large_transformers.toml"))["cases"]["line$(k)"]
+	left, top, right, bottom = case["box"]
+	image = read_image(joinpath(DATA, "trocr_cyrillic_hand.png"))[:, left + 1:right, top + 1:bottom]
+	n = model.network
+	x = Seshat.trocr_input(n, Float32.(image))
+	encoded = Seshat.trocr_encode(n, x)
+	cache = Seshat.TrOCRCache(n, encoded, length(case["ids"]), 1)
+	logits = [Seshat.trocr_step!(cache, n, [token], p - 1)[:, 1] for (p, token) in enumerate(case["ids"][1:end - 1])]
+	# The encoder's first values within 1e-4, and the five greatest outputs of each step, given transformers' tokens
+	# before it, in transformers' order, within 0.001
+	same_encoding = maximum(abs.(encoded[1:4, 1:2] .- reduce(hcat, case["encoded_first"]))) <= 1.0e-4
+	close = all(zip(logits, case["steps"])) do (l, step)
+		partialsortperm(l, 1:5; rev = true) .- 1 == step["tokens"] && maximum(abs.(l[step["tokens"] .+ 1] .- step["logits"])) <= 1.0e-3
+	end
+	output = Seshat.network_output(model, Seshat.network_input(model, image))
+	text = foldl((t, p) -> replace(t, p => replace(p, " " => "")), Seshat.CLEAN_UP_TOKENIZATION; init = case["text"])
+	@test (abs(sum(Float64, x) - case["pixel_sum"]) < 1.0e-6, same_encoding, close, [n.start; [argmax(c) - 1 for c in eachcol(output)]],
+		join(c.text for c in Seshat.decode(model, output))) == (true, true, true, case["ids"], text)
+end
+
+@testset "cyrillic-large-handwritten: described as the Transcription panel describes a recognition model" begin
+	path = model_path(:cyrillic_large)
+	model = CYRILLIC_LARGE
+	checks = check_model(model; source = path, text = "Тебѣ высокое свѣтило")
+	record = model_record(model; source = path)
+	specification = Seshat.model_specification(path)
+	# The 762 tensors of its file's 763 that it reads, all but lm_head.bias, which transformers does not use;
+	# 610,502,745 weights; 50265 outputs, of which the last 8 have no token in its tokenizer of 50257
+	@test (checks.architecture_matches, length(checks.architecture), checks.outputs, checks.unlabelled, checks.coverage.lacking,
+		Seshat.trocr_weights(model), model.network.start, model.generation, (specification.height, specification.widths),
+		[record[k] for k in ("label", "architecture", "languages", "references")]) ==
+		(true, 762, 50265, collect(50257:50264), Pair{Char, Int}[], 610502745, 1,
+			(beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 128, early_stopping = false), (182, [1022]),
+			["cyrillic-large-handwritten", "TrOCR", "Russian", "LLCCL...2023a"])
 end

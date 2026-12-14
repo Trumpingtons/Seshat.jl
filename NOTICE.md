@@ -28,6 +28,7 @@ them ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt), [LICENSES/TRIDIS-MIT.t
 | TrOCR Medieval Base | MIT | [Medieval Data](https://huggingface.co/medieval-data/trocr-medieval-base) |
 | ru-trocr-1700s | MIT | [Maria Levchenko](https://huggingface.co/taiga75/ru-trocr-1700s) |
 | cyrillic-htr-model | Apache 2.0 | [National Archives of Finland](https://huggingface.co/Kansallisarkisto/cyrillic-htr-model) |
+| cyrillic-large-handwritten | Apache 2.0 | [National Archives of Finland](https://huggingface.co/Kansallisarkisto/cyrillic-large-handwritten) |
 | Himanis (PyLaia), with HOME-Alcar's language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-himanis) |
 | NewsEye Austrian (PyLaia), with a language model of characters estimated by Seshat.jl | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-newseye-austrian) |
 | CASIA-HWDB2 (PyLaia), with its language model of characters | MIT | [Teklia](https://huggingface.co/Teklia/pylaia-casia-hwdb2) |
@@ -210,7 +211,7 @@ domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%E0%A6%
 ## Files ported from transformers
 
 `src/trocr.jl` is a port to Julia of Hugging Face's [transformers](https://github.com/huggingface/transformers) 5.8.1:
-the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/trocr/modeling_trocr.py`, `models/roberta/modeling_roberta.py`,
+the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/dinov2/modeling_dinov2.py`, `models/trocr/modeling_trocr.py`, `models/roberta/modeling_roberta.py`,
 `models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search and greedy search (`generation/utils.py`) and its
 ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
 (`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
@@ -246,6 +247,10 @@ cyrillic-htr-model, which `load_model(:cyrillic_htr)` installs, is the National 
 Apache License 2.0, fine-tuned from Microsoft's trocr-large-handwritten. The test lines `test/data/trocr_cyrillic_hand.png`
 are the ten lines of Alexander Pushkin's autograph of the Akathist to Ekaterina Nikolaevna Karamzina (1827), in grey, in
 the public domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%D0%90%D0%BA%D0%B0%D1%84%D0%B8%D1%81%D1%82_%D0%95%D0%BA%D0%B0%D1%82%D0%B5%D1%80%D0%B8%D0%BD%D0%B5_%D0%9D%D0%B8%D0%BA%D0%BE%D0%BB%D0%B0%D0%B5%D0%B2%D0%BD%D0%B5_%D0%9A%D0%B0%D1%80%D0%B0%D0%BC%D0%B7%D0%B8%D0%BD%D0%BE%D0%B9.jpg).
+cyrillic-large-handwritten, which `load_model(:cyrillic_large)` installs, is the National Archives of Finland's too
+([huggingface.co/Kansallisarkisto/cyrillic-large-handwritten](https://huggingface.co/Kansallisarkisto/cyrillic-large-handwritten)),
+under the Apache License 2.0, a DINOv2 encoder and a RoBERTa decoder fine-tuned from their cyrillic-large-stage1; it is
+tested on the same lines of Pushkin's.
 The test line `test/data/trocr_line.png` is cut from folio 228r of Leipzig,
 Universitätsbibliothek, Ms 758, and scaled to half its size, from
 [CREMMA Medieval LAT](https://github.com/HTR-United/CREMMA-Medieval-LAT), under the Creative Commons Attribution 4.0
@@ -291,7 +296,7 @@ licences, with their copyright.
 | [Pillow](https://github.com/python-pillow/Pillow) 13 (`libImaging/Draw.c`, `Geometry.c`, `Resample.c`, `Convert.c`, `GetBBox.c`) | MIT-CMU ([LICENSES/Pillow-MIT-CMU.txt](LICENSES/Pillow-MIT-CMU.txt)) | © 1997–2011 Secret Labs AB; © 1995–2011 Fredrik Lundh and contributors; © 2010 Jeffrey 'Alex' Clark and contributors | `src/pillow.jl` |
 | [SciPy](https://github.com/scipy/scipy) 1.16 (`ndimage`) | BSD 3-Clause ([LICENSES/SciPy-BSD-3-Clause.txt](LICENSES/SciPy-BSD-3-Clause.txt)) | © 2001–2002 Enthought, Inc.; 2003 SciPy Developers | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl` |
 | [scikit-image](https://github.com/scikit-image/scikit-image) 0.26 | BSD 3-Clause, and BSD 2-Clause for `graph/_mcp.pyx` and `graph/heap.pyx` ([LICENSES/scikit-image.txt](LICENSES/scikit-image.txt)) | © 2009–2022 the scikit-image team, and the holders that file names | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl`, `src/lines.jl`, `src/segtraining.jl` |
-| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample` and `linspace`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/doclayout_training.jl`, `src/pylaia_training.jl` |
+| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample`, `linspace` and the bicubic `interpolate`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/doclayout_training.jl`, `src/pylaia_training.jl`, `src/trocr.jl` |
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |
