@@ -93,15 +93,25 @@ end
 # Devanagari, as Tesseract reads it: tessdata_best's Hindi model (hin) and its model of the script (script/Devanagari),
 # downloaded the first time they are used, on the six lines PP-OCRv6_medium_det finds in ppocrv5_devanagari.png, the
 # first lines of page 4 of Gaurishankar Hirachand Ojha's Bhāratīya Prācīna Lipimālā (test/ppocrv5.jl), each with its
-# lexicon, against Tesseract's words and confidences on the same lines
+# lexicon, against Tesseract's words and confidences on the same lines. The lines, and Tesseract's reading of them on
+# an ARM processor, are kept in tesseract_devanagari.toml: on an ARM processor Seshat is checked against Tesseract run
+# here, elsewhere against that reading, whose order of computation Seshat follows; Tesseract's own kernels there, which
+# add in another order, choose other words on these lines.
 @testset "Tesseract: Devanagari read as Tesseract reads it" begin
 	Seshat.require_tesseract()
 	image = read_image(joinpath(DATA, "ppocrv5_devanagari.png"))
-	lines = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines
+	recorded = Seshat.TOML.parsefile(joinpath(DATA, "tesseract_devanagari.toml"))
+	lines = [TextLine(l["id"], [(p[1], p[2]) for p in l["baseline"]], [(p[1], p[2]) for p in l["boundary"]], "")
+		for l in recorded["lines"]]
+	found = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines
+	TESSERACT_EXACT && @test [(l.baseline, l.boundary) for l in found] == [(l.baseline, l.boundary) for l in lines]
 	for (name, datapath) in (("hin", dirname), ("script/Devanagari", dirname ∘ dirname))
 		model = load_tesseract(name)
 		greys = [Seshat.line_image(model, Seshat.line_cut(model, image, line)) for line in lines]
-		reference = Base.invokelatest(Seshat.tesseract_reference, datapath(model.files[1]), name, greys; user_words = "")
+		reference = TESSERACT_EXACT ?
+			Base.invokelatest(Seshat.tesseract_reference, datapath(model.files[1]), name, greys; user_words = "") :
+			[[(w, [(c, Float32(v)) for (c, v) in zip(cs, vs)]) for (w, cs, vs) in zip(r["words"], r["characters"], r["confidences"])]
+				for r in recorded["readings"] if r["model"] == name]
 		read = recognise(model, image, lines)
 		@test (length(lines), [split(p.text) for p in read]) == (6, [[w[1] for w in r] for r in reference])
 		@test confidence_difference(read, reference) < TESSERACT_TOLERANCE

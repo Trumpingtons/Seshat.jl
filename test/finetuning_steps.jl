@@ -110,8 +110,9 @@ layer_arrays(model) = [getfield(layer, f) for layer in model.layers for f in fie
 				(base = no_model, data = ["a"], validation = ["b"], keywords = Dict{Symbol, Any}(:epochs => 1))
 			@test isfile(joinpath(run, "train.jl"))
 			@test_throws ErrorException start_training(run, no_model, ["a"]; validation = ["b"])  # one is running there
+			# its base model is no file: the training stops before the end of its first epoch, and no model is kept
 			stopped, text = printed(() -> stop_training(training))
-			@test stopped && text == "Stopped; the model of the best epoch so far is $(joinpath(run, "best.safetensors"))\n"
+			@test (stopped, text) == (true, "Stopped, before the end of its first epoch: no model is kept\n")
 			@test !process_running(training.process)
 			@test printed(() -> stop_training(run)) == (false, "No training is running.\n")
 			# a training that fails says why in progress.json, and its log in training.log
