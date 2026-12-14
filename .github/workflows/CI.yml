@@ -23,6 +23,8 @@ jobs:
         include:
           - os: macos-latest
             blas: Accelerate
+          - os: macos-latest
+            blas: OpenBLAS
           - os: ubuntu-latest
             blas: OpenBLAS
           - os: ubuntu-latest
