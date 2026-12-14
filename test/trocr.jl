@@ -1,4 +1,4 @@
-# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Gujarati OCR and ru-trocr-1700s through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB, 1.3 GB and 1.3 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
+# TRIDIS v2, TrOCR Medieval Base, NDLkotenOCR, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model through Seshat, downloaded the first time they are used (2.3 GB, 1.3 GB, 397 MB, 1.3 GB, 1.3 GB and 2.2 GB). TRIDIS v2: against transformers 5.8.1 (trocr_transformers.toml),
 # as TRIDIS v2's README loads it, on trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r,
 # scaled to half its size, from CREMMA Medieval LAT (CC BY 4.0). Run with SESHAT_TEST_TROCR=true, for their downloads.
 
