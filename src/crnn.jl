@@ -49,12 +49,9 @@ function load_crnn(folder::AbstractString; name::AbstractString = basename(rstri
 		"rnn_units" => Int(config["rnn_hidden"]), "rnn_layers" => Int(config["rnn_layers"]), "rnn_dropout" => dropout,
 		"lin_dropout" => dropout, "rnn_type" => PickleGlobal("torch.nn.modules.rnn", "LSTM"), "vertical_text" => false,
 		"use_masks" => false, "cnn_leaky_slope" => 0.2, "input_normalisation" => "centred")
-	# His names, by PyTorch's Sequential: in each block a convolution, a batch normalisation, a leaky ReLU and its pooling
 	tensors = Dict{String, Tensor}()
 	tracked = Dict{String, Int64}()
-	at = 0
-	for (i, pool) in enumerate(pools)
-		conv, norm, to = "cnn.$(at).", "cnn.$(at + 1).", "conv.$(i - 1)."
+	for (i, (conv, norm, to)) in enumerate(crnn_blocks(pools))
 		bias = tensor(named, conv * "bias", (filters[i],), source)
 		tensors[to * "conv.weight"] = named[conv * "weight"]
 		mean = tensor(named, norm * "running_mean", (filters[i],), source)
@@ -64,7 +61,6 @@ function load_crnn(folder::AbstractString; name::AbstractString = basename(rstri
 		end
 		counted = get(state, norm * "num_batches_tracked", nothing)
 		counted isa LongTensor && length(counted.values) == 1 && (tracked[to * "batchnorm.num_batches_tracked"] = only(counted.values))
-		at += pool > 0 ? 4 : 3
 	end
 	for (key, value) in named
 		startswith(key, "rnn.") && (tensors[key] = value)
@@ -73,4 +69,52 @@ function load_crnn(folder::AbstractString; name::AbstractString = basename(rstri
 	kept = Dict{String, Any}("tracked" => tracked)
 	get(checkpoint, "epoch", nothing) isa Integer && (kept["epoch"] = Int(checkpoint["epoch"]))
 	pylaia_model(settings, tensors, codec, kept, height, String(name), joinpath(folder, "model_config.json"), source)
+end
+
+"""
+The architecture of the CRNN of Achim Rabus in `folder`, as [`model_specification`](@ref) gives it, read without its
+weights: a recognition model of the architecture `"CRNN"`, its input grey (one channel), as high as `model_config.json`
+gives it, and as its `alphabet` the text of each of its labels after the blank, from `symbols.txt`.
+"""
+function crnn_specification(folder::AbstractString)
+	config = JSON.parsefile(joinpath(folder, "model_config.json"))
+	codec = read_syms(joinpath(folder, "symbols.txt"))
+	(task = "recognition", architecture = "CRNN", vgsl = "", height = Int(config["img_height"]), channels = 1,
+		layers = vgsl_layer.(SubString{String}[]), alphabet = codec[2:end], normalisation = nothing,
+		classes = Dict{String, Vector{String}}(), class_mapping = Dict{String, Dict{String, Int}}(), topline = nothing,
+		bounding_regions = String[], widths = Int[])
+end
+
+"""
+The prefixes of the tensors of each convolution block of a CRNN of the pool sizes `pools`: its convolution's and its
+batch normalisation's, as his PyTorch `Sequential` numbers them (a convolution, a batch normalisation, a leaky ReLU
+and, where the pool size is not 0, a max pooling), and PyLaia's (`conv.0.` for the first).
+"""
+function crnn_blocks(pools::AbstractVector{<:Integer})
+	at = cumsum([0; [p > 0 ? 4 : 3 for p in pools[1:end - 1]]])
+	[("cnn.$(a).", "cnn.$(a + 1).", "conv.$(i - 1).") for (i, a) in enumerate(at)]
+end
+
+"""
+The shapes of the tensors of the CRNN in `folder`, as its `best_model.pt` gives them, by the names PyLaia gives them:
+each block's convolution weights and batch normalisation, its LSTM's as they are, its output layer's as `linear.`; the
+bias of each convolution, which Seshat takes into the running mean of the normalisation after it, left out, as are the
+batches each normalisation counted.
+"""
+function crnn_shapes(folder::AbstractString)
+	config = JSON.parsefile(joinpath(folder, "model_config.json"))
+	checkpoint = read_pytorch_object(joinpath(folder, "best_model.pt"))
+	state = Dict{String, Vector{Int}}(String(k) => collect(Int, v.shape) for (k, v) in checkpoint["model_state_dict"] if v isa Tensor)
+	shapes = Dict{String, Vector{Int}}()
+	for (conv, norm, to) in crnn_blocks(Int.(config["cnn_poolsize"]))
+		haskey(state, conv * "weight") && (shapes[to * "conv.weight"] = pop!(state, conv * "weight"))
+		pop!(state, conv * "bias", nothing)
+		for key in ("running_mean", "running_var", "weight", "bias")
+			haskey(state, norm * key) && (shapes[to * "batchnorm." * key] = pop!(state, norm * key))
+		end
+	end
+	for (key, shape) in state
+		shapes[startswith(key, "fc.") ? "linear." * key[4:end] : key] = shape
+	end
+	shapes
 end

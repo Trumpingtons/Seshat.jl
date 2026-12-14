@@ -129,10 +129,16 @@ with their accents; and the entries of its settings.
 function check_model(model::PyLaiaRecogniser; text::Union{AbstractString, Nothing} = nothing, source::Union{AbstractString, Nothing} = nothing)
 	rows = Any[]
 	if source !== nothing
-		checkpoint = read_pytorch_object(joinpath(isdir(source) ? source : dirname(source), "weights.ckpt"))
-		state = checkpoint isa AbstractDict && haskey(checkpoint, "state_dict") ? checkpoint["state_dict"] : checkpoint
-		found = Dict{String, Vector{Int}}(replace(String(k), r"^model\." => "") => collect(Int, v.shape) for (k, v) in state
-			if v isa Tensor && !endswith(String(k), "num_batches_tracked"))
+		folder = isdir(source) ? source : dirname(source)
+		found = if is_crnn_folder(folder)
+			# one of Achim Rabus's CRNNs, its tensors by PyLaia's names
+			crnn_shapes(folder)
+		else
+			checkpoint = read_pytorch_object(joinpath(folder, "weights.ckpt"))
+			state = checkpoint isa AbstractDict && haskey(checkpoint, "state_dict") ? checkpoint["state_dict"] : checkpoint
+			Dict{String, Vector{Int}}(replace(String(k), r"^model\." => "") => collect(Int, v.shape) for (k, v) in state
+				if v isa Tensor && !endswith(String(k), "num_batches_tracked"))
+		end
 		expected = Dict(t.name => t.shape for t in weight_tensors(model))
 		for (index, name) in enumerate(sort!(collect(union(keys(found), keys(expected)))))
 			e, f = get(expected, name, nothing), get(found, name, nothing)

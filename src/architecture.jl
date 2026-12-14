@@ -82,13 +82,15 @@ of the architecture `"PP-DocLayoutV4"`, whose `height` is the `side` of the squa
 with its 25 kinds of region in the group `"regions"`. A folder of a TrOCR model, as TRIDIS v2's, or NDLkotenOCR's folder
 `model-ver2`, has the architecture `"TrOCR"`, its `height` the side of the square it scales a line to, and as its `alphabet` the text of each of its tokens. A folder
 of PaddleOCR-VL has the architecture `"PaddleOCR-VL"`, its input of any `height` (0), and as its `alphabet` the text of each of
-its tokens. A folder of a PyLaia model, or an ONNX file Seshat saved one to, has the architecture `"LaiaCRNN"`, its input
+its tokens. A folder of a PyLaia model, or an ONNX file Seshat saved one to, has the architecture `"LaiaCRNN"`, and one of Achim
+Rabus's CRNNs `"CRNN"`, its input
 grey, as high as its convolutions take it (0 for a folder whose sequencer pools the height), and as its `alphabet` the
 text of each of its labels after the blank.
 """
 function model_specification(path::AbstractString)
 	endswith(lowercase(path), ".traineddata") && return tesseract_file_specification(path)
 	(is_pylaia_folder(path) || is_pylaia_onnx(path)) && return pylaia_specification(path)
+	is_crnn_folder(path) && return crnn_specification(path)
 	(is_trocr_folder(path) || is_ndlkotenocr_folder(path)) && return trocr_specification(path)
 	is_paddleocrvl_folder(path) && return paddleocrvl_specification(path)
 	is_paddleocrvl_adapter_folder(path) && return paddleocrvl_specification(model_path(:paddleocr_vl))

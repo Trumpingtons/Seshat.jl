@@ -287,6 +287,8 @@ function folder_sha256(folder::AbstractString)
 	is_trocr_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "pytorch_model.bin")))
 	# a PyLaia model's folder, by its checkpoint, which Himanis and HOME-Alcar share
 	is_pylaia_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "weights.ckpt")))
+	# one of Achim Rabus's CRNNs, by its checkpoint
+	is_crnn_folder(folder) && return bytes2hex(open(SHA.sha256, joinpath(folder, "best_model.pt")))
 	onnx, characters = parseq_files(folder)
 	bytes2hex(SHA.sha256(join(bytes2hex(open(SHA.sha256, file)) for file in sort!([onnx; characters]; by = basename))))
 end

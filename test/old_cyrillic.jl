@@ -51,6 +51,10 @@ end
 	@test all(isapprox(sum(Float64, x), l["tensor_sum"]; rtol = 1e-6) for (x, l) in zip(inputs, case["lines"]))
 	@test all(isapprox(vec(maximum(p; dims = 1)), Float64.(l["peaks"]); atol = 1e-4) for (p, l) in zip(probs, case["lines"]))
 	@test [p.text for p in recognise(model, page, lines)] == [l["text"] for l in case["lines"]]
+	# described and checked as the Transcription panel describes and checks it
+	path = model_path(:crnn_church_slavonic)
+	@test (model_specification(path).architecture, model_specification(path).height, check_model(model; source = path).architecture_matches) ==
+		("CRNN", 128, true)
 	# its label 131 is a tab, which PyLaia's syms.txt cannot hold: written here as "<tab>"
 	writable = Seshat.PyLaiaRecogniser(model.network, replace(model.codec, "\t" => "<tab>"), model.height, model.settings, model.name, model.kept)
 	mktempdir() do folder
