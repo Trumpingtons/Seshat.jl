@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       cases:
-        description: 'Cases, or kinds of case, of benchmark/sources.jl, separated by spaces'
+        description: 'Cases, or kinds of case, of benchmark/sources.jl, separated by spaces; or components, for components.jl'
         default: 'sweep'
         required: true
       blas:
@@ -50,12 +50,22 @@ jobs:
         run: julia --color=yes --project=benchmark -e 'using Pkg; Pkg.Registry.add("General"); Pkg.resolve(); Pkg.instantiate()'
       - name: The pages and models of the cases
         shell: bash
-        run: julia --color=yes --project=benchmark benchmark/prepare.jl $CASES
+        run: |
+          if [ "$CASES" = components ]; then
+            julia --color=yes --project=benchmark benchmark/prepare.jl train-ppocrv6
+          else
+            julia --color=yes --project=benchmark benchmark/prepare.jl $CASES
+          fi
       - name: The cases
         shell: bash
-        run: julia --color=yes --project=benchmark --threads=auto benchmark/run.jl $CASES
+        run: |
+          if [ "$CASES" = components ]; then
+            julia --color=yes --project=benchmark --threads=auto benchmark/components.jl | tee "$SESHAT_BENCHMARK_RESULTS/components.txt"
+          else
+            julia --color=yes --project=benchmark --threads=auto benchmark/run.jl $CASES
+          fi
       - name: The report
-        if: always()
+        if: always() && inputs.cases != 'components'
         run: julia --color=yes --project=benchmark benchmark/report.jl
       - uses: actions/upload-artifact@v4
         if: always()
@@ -65,3 +75,4 @@ jobs:
             ${{ github.workspace }}/benchmark-results/results.csv
             ${{ github.workspace }}/benchmark-results/results.md
             ${{ github.workspace }}/benchmark-results/lscpu.txt
+            ${{ github.workspace }}/benchmark-results/components.txt
