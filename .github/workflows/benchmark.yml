@@ -1,7 +1,8 @@
 # Seshat's benchmark (benchmark/) on an Intel or AMD processor, started by hand: the cases chosen (by default the sweep,
 # the training cases at 1, 2, 4 and 8 lines differentiated at the same time, those with more lines than the runner's
 # threads left out) run with Julia's threads on all the runner's cores, with oneMKL and with OpenBLAS. Each job keeps its
-# results.csv, results.md and the runner's processor as an artifact; times compare within a job, as runners differ.
+# results.csv, results.md and the runner's processor as an artifact; times compare within a job, as runners differ. The
+# matrix libraries, and the threads of OpenBLAS itself, can be chosen when it is started.
 name: Benchmark
 on:
   workflow_dispatch:
@@ -10,6 +11,14 @@ on:
         description: 'Cases, or kinds of case, of benchmark/sources.jl, separated by spaces'
         default: 'sweep'
         required: true
+      blas:
+        description: 'Matrix libraries, as a JSON list'
+        default: '["MKL", "OpenBLAS"]'
+        required: true
+      openblas_threads:
+        description: 'Threads of OpenBLAS itself (OPENBLAS_NUM_THREADS), empty for its default'
+        default: ''
+        required: false
 jobs:
   benchmark:
     name: ${{ matrix.os }}, ${{ matrix.blas }}
@@ -18,16 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            blas: MKL
-          - os: ubuntu-latest
-            blas: OpenBLAS
+        os: [ubuntu-latest]
+        blas: ${{ fromJSON(inputs.blas) }}
     env:
       SESHAT_BLAS: ${{ matrix.blas }}
       SESHAT_BENCHMARK_DATA: ${{ github.workspace }}/benchmark-data
       SESHAT_BENCHMARK_RESULTS: ${{ github.workspace }}/benchmark-results
       CASES: ${{ inputs.cases }}
+      OPENBLAS_NUM_THREADS: ${{ inputs.openblas_threads }}
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -53,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: benchmark-${{ matrix.os }}-${{ matrix.blas }}
+          name: benchmark-${{ matrix.os }}-${{ matrix.blas }}-${{ github.run_id }}
           path: |
             ${{ github.workspace }}/benchmark-results/results.csv
             ${{ github.workspace }}/benchmark-results/results.md
