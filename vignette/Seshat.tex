@@ -3746,6 +3746,33 @@ Layout, PP-DocLayoutV4 & 0.1.80 & 17.4 s & 0.62 s & 2,769 & 1,386 & 17.3\% \\
 the benchmark's cases: in a Julia session, the gradient of its decoder on one page allocated 802 MiB in 0.216 s,
 15.7\% of it in the garbage collector, before the change, and 255 MiB in 0.134 s, none of it in the collector, after.
 
+\textbf{Where an epoch of PP-OCRv6 [Medium] goes.} The epochs of PP-OCRv6 [Medium] stay as long while it allocates a
+third less, as its time is in its arithmetic, not in the memory it takes. An epoch on the 141 training lines is three
+batches, of 64, 64 and 13 lines, and the validation; after changes 1 to 3, on the M4, 10 threads and 4 lines at a time,
+its parts take:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{16mm} >{\raggedleft\arraybackslash}p{16mm} >{\raggedleft\arraybackslash}p{10mm}@{}}
+Part & Time & Allocated & GC \\ \midrule
+Gradient of a batch of 64 lines & 48.5 s & 27.8 GiB & 6\% \\
+Clipping the gradient & 0.1 s & -- & -- \\
+A step of KrakenMuon & 0.25 to 0.4 s & -- & -- \\
+Validation, 42 lines & 12 s & 11.6 GiB & 14 to 16\% \\
+\end{valuetable}
+\noindent The gradients of the batches take most of the epoch, and the garbage collector 6\% of them. Of the samples
+of a profile of a batch's gradient, on all ten threads (\texttt{benchmark/components.jl}):
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{16mm}@{}}
+Part of the gradient & Samples \\ \midrule
+Julia's threads waiting for work & 74\% \\
+Pointwise convolutions (85\% to 96\% of it in Accelerate) & 13.4\% \\
+Depthwise convolutions & 3.0\% \\
+GELU & 2.9\% \\
+Stem & 1.2\% \\
+SVTR neck & 0.3\% \\
+\end{valuetable}
+\noindent With 4 lines differentiated at a time, at least six of the ten threads wait, and the M4's processor has four
+performance cores and six efficiency cores; the pointwise convolutions, the products of matrices of Accelerate, take
+most of the rest. Less memory allocated in PP-OCRv6's passes shortens the epoch little: what would shorten it is
+more of the threads at work, or the products on a faster device.
+
 \nmpart{Printed books and fields of application}
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
