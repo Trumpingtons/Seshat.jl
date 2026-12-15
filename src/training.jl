@@ -569,7 +569,9 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
   Accelerate, the gradient is the same, bit for bit; with oneMKL, on an Intel Xeon, the results of the training differed
   with the number. With OpenBLAS, while more than one line is differentiated at a time, OpenBLAS runs on one thread
   and its threads are restored after: its pool of threads, shared by the lines, slowed PP-OCRv6 [Medium] down when
-  the lines and the pool's threads were more than the cores.
+  the lines and the pool's threads were more than the cores. OpenBLAS's products on one thread differ in their last
+  bits from those on its own threads, so that with OpenBLAS the results of the training at one line at a time differ
+  from those at more.
 - `backend = NoAutoDiff()`: the gradient by Seshat's own backward pass, written by hand for every layer; or by an
   automatic differentiation, through DifferentiationInterface: `AutoEnzyme()` or `AutoMooncake()` (with Mooncake
   loaded).

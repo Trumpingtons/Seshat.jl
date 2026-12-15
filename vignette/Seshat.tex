@@ -3510,7 +3510,8 @@ PP-OCRv6 [Medium] & Epoch, mean & 363.8 s & 368.9 s & 428.8 s \\
  & CER after & 3.30\% & 3.30\% & 3.30\% \\
 \end{valuetable}
 With oneMKL the results of the training differ with the number of lines at a time, where with Accelerate and with
-OpenBLAS they do not. With OpenBLAS, PP-OCRv6 [Medium] trains faster at one line at a time than at four.
+OpenBLAS they do not. With OpenBLAS keeping its own threads, PP-OCRv6 [Medium] trains faster at one line at a time
+than at four.
 
 The fine-tuning of the baseline, at up to ten lines at a time, and at 4, the default, on the M4, three epochs:
 \begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
@@ -3525,6 +3526,38 @@ PyLaia Himanis & up to 10 & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 
 \noindent The number of lines at a time changes neither the memory allocated nor transcription, whose table is the
 baseline's. The times are those of the lines of the Leipzig folios: lines of other widths, other models and other
 computers give others, and a user can measure them with the benchmark's sweep (\texttt{run.jl sweep}).
+
+\nmsub{Change: OpenBLAS on one thread while lines are differentiated together}
+OpenBLAS keeps one pool of threads for the whole session. Each line waiting for its part of a product keeps its core
+busy, so that with as many lines as cores the pool's threads wait for a core. Seshat 0.1.82 runs OpenBLAS on one
+thread while more than one line is differentiated at a time, and restores its threads after; Accelerate and oneMKL are
+left as they are. One batch of 8 lines of PP-OCRv6 [Medium] differentiated on the M4 with OpenBLAS, 8 Julia threads,
+the fastest of three runs:
+\begin{valuetable}{@{}L *{2}{>{\raggedleft\arraybackslash}p{22mm}}@{}}
+OpenBLAS threads, lines at once & Seshat 0.1.81 & Seshat 0.1.82 \\ \midrule
+8 threads, 1 line & 24.82 s & 21.80 s \\
+8 threads, 8 lines & 38.14 s & 18.69 s \\
+1 thread, 8 lines & 18.77 s & 21.13 s \\
+2 threads, 8 lines & 20.88 s & 19.05 s \\
+\end{valuetable}
+\noindent At 8 lines at once, Seshat 0.1.82 runs OpenBLAS on one thread whatever its threads before; the three
+rows differ by the times of one run to another.
+
+On an AMD EPYC 9V74 of a GitHub runner, with 4 threads and 15.6 GB, OpenBLAS the matrix library, keeping its own 4
+threads at one line at a time, the training of the sweep for three epochs, its epochs' mean holding the first's
+compilation:
+\begin{valuetable}{@{}L P{24mm} *{3}{>{\raggedleft\arraybackslash}p{15mm}}@{}}
+Model, AMD EPYC, OpenBLAS & Measure & 1 line & 2 lines & 4 lines \\ \midrule
+PyLaia Himanis & Epoch, mean & 65.1 s & 46.9 s & 45.2 s \\
+ & CER after & 12.48\% & 12.08\% & 12.08\% \\ \midrule
+CATMuS Medieval 1.6.2 & Epoch, mean & 227.9 s & 210.2 s & 194.0 s \\
+ & CER after & 3.25\% & 4.06\% & 4.06\% \\ \midrule
+PP-OCRv6 [Medium] & Epoch, mean & 448.4 s & 396.6 s & 340.5 s \\
+ & CER after & 3.21\% & 3.48\% & 3.48\% \\
+\end{valuetable}
+PP-OCRv6 [Medium] trains faster at four lines at a time than at one, as with Accelerate and with oneMKL. OpenBLAS's
+products on one thread differ in their last bits from those on four, so that the results of the training at one line
+at a time differ from those at two and at four, which are the same.
 
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
