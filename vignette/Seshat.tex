@@ -3365,7 +3365,7 @@ from.
   random generator, not PyTorch's, so a training does not follow Kraken's step for step.
 \end{itemize}
 
-\nmsection{Timing comparisons and profiling}
+\nmsection{Seshat and Kraken timed}
 The models ported to Seshat read what they read when Kraken runs them, so the two engines can also be compared on how long they take. On 6 December 2026, both found
 and read the lines of the seven pages of the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758,
 with BLLA and CATMuS Medieval 1.6.2, the same files in both.
@@ -3387,7 +3387,7 @@ Kraken's time finding the lines is the rest of its whole run, 4 min 43 s, after 
 holds the start of Python, the loading of both models and the writing of the ALTO files, so that Kraken alone finds the
 lines somewhat faster. Both read the six pages of the benchmark with the same mistakes: a character error rate of 3.8\%
 and a word error rate of 19.8\%. How Seshat came to these times, from 4~min~37~s and 3~min~34~s, is the subject of
-\emph{Profiling} below.
+\emph{The benchmark: each change measured} below.
 
 \nmsub{PP-OCRv6 [Medium], run by Seshat and by Kraken}
 PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
@@ -3523,7 +3523,7 @@ With each block's product in a small matrix used again (\emph{The convolutions},
 256 filters takes 0.46 s against 0.64 s and 267 MiB against 403, its output layer 2.4 MiB against 70, and CATMuS
 Medieval's second of 13 by 3 0.58 s against 0.62 s, the copying of its patches now as long as its products.
 
-\nmsection{Profiling}
+\nmsection{The benchmark: each change measured}
 Seshat's benchmark, in the folder \texttt{benchmark} of the package, measures each change to Seshat on the same pages:
 how well it reads, how long it takes, and how much memory it holds and allocates. Each set of pages is fixed to a
 commit, a revision of Wikisource or a checksum, and each case runs in a Julia process of its own, so that its first run
