@@ -86,6 +86,9 @@
 \noindent\emph{Seshat, the ancient Egyptian goddess of writing and record-keeping, was the Mistress of Scribes and
 the Lady of the House of Books.}
 
+\nmcontents
+
+\nmpart{Reading a page}
 \nmsection{The models}
 \textbf{What the package does.} Reading a manuscript by computer takes two steps. First, a \emph{line-finding model}
 (a segmentation model) looks at the photograph of a page and finds each line of text: the line its letters sit on (its
@@ -1401,6 +1404,7 @@ show_rates(system_rates([name => view_readings(pages, v) for (name, v) in views]
 \end{verbatim}
 }
 
+\nmpart{Transcriptions and their measures}
 \nmsection{Conventions of a transcription}
 Before a page is transcribed, by hand or by a model, three decisions fix what its text records. A model writes as the
 lines it was trained on were transcribed, and only with the characters of its model alphabet, so the same decisions
@@ -1611,6 +1615,7 @@ write_texts("p024.alto.xml", "p024.gt.xml", aligned)
 \end{verbatim}
 }
 
+\nmpart{Training further}
 \nmsection{Fine-tuning}
 A model trained on many manuscripts reads a new one fairly well; trained a little further on a few transcribed pages of
 that manuscript (\emph{fine-tuning}), it reads it much better. \fn{fine\_tune} trains a reading model further on the
@@ -2167,7 +2172,8 @@ Tesseract's models of tessdata\_best & No & Fine-tuned in Seshat and saved as a 
 PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Seshat \\
 PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
-TrOCR's models, TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s, cyrillic-htr-model and cyrillic-large-handwritten & No & Not fine-tuned in Seshat \\
+TrOCR's models of a Vision Transformer and TrOCR's decoder, TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model & No & Fine-tuned in Seshat and saved as transformers saves them \\
+cyrillic-large-handwritten, of DINOv2 and RoBERTa & No & Not fine-tuned in Seshat \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
 Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
 \end{valuetable}
@@ -2368,7 +2374,112 @@ Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
 10 & 10.76 & 0.565 & 0.878 & 9.01 \\
 \end{valuetable}
 
-\nmsection{Models of other kinds}
+\nmsection{Fine-tuning TrOCR models}
+\fn{fine\_tune} trains the TrOCR models of a Vision Transformer encoder and TrOCR's decoder: TRIDIS v2, TrOCR
+Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model. It does not train cyrillic-large-handwritten,
+of a DINOv2 encoder and a RoBERTa decoder, nor NDLkotenOCR. A TrOCR model does not read a line into a prediction for
+each column, as the models trained with CTC do: its encoder reads the image and its decoder writes the text a token
+at a time (\nmcite{li2023}{Li et al., 2023}), and it is trained as transformers' Trainer trains a
+\texttt{VisionEncoderDecoderModel}.
+{\small\begin{verbatim}
+model = load_model(:trocr_medieval_base)
+drawn = draw_lines(page_files("ground_truth"; extensions = (".xml",)); held_out = 0.2)
+tuned, report = fine_tune(model, drawn.training; validation = drawn.validation)
+save_model("trocr-medieval-base-tuned", tuned)
+\end{verbatim}}
+
+\nmsub{What is trained}
+The text of each line is written in the tokens of the model's tokenizer, RoBERTa's byte-level BPE, from its start
+to its end; Seshat's tokens are transformers' on 13 texts, with the tokenizers of both models checked below, among them Latin with its marks of abbreviation, polytonic
+Greek and Russian in the spelling of the 18th century. The decoder is given the model's starting token and the tokens
+of the line but the last, and is to write each token of the line from those before it; the loss is the cross-entropy
+of each token, averaged over the tokens of a batch, with TrOCR's dropout of 0.1 in the decoder and none in the
+encoder. Each line is cut as the box around its outline and read whole, however wide, as transformers reads a line.
+The options are those of transformers' Trainer: AdamW at 5e-5 with no weight decay, the learning rate falling linearly
+to 0 at the end of the last epoch, the gradient clipped to a norm of 1, batches of 8 lines. \texttt{encoder = false}
+trains the decoder alone, the encoder kept as it is. After each epoch the validation lines are read by the model's
+beam search, and the model of the lowest character error rate is returned. \fn{save\_model} writes it as a folder that
+transformers and Seshat read: the weights in the file's own names, the configuration with the token its texts start
+from and its beam search, and where it comes from.
+
+\nmsub{The gradient, checked against transformers}
+The backward pass is written by hand, in products and sums of arrays, as for Seshat's other models. Its loss and
+the gradients of all 478 weights were compared with those of transformers 5.27.1 and PyTorch 2.14.0, dropout off, on
+two lines each: for TrOCR Medieval Base, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r, and the same
+line mirrored, with two Latin texts; for ru-trocr-1700s, the first line of page 40 of Lomonosov's \emph{Russian
+Grammar} (1755) and the same line mirrored, with its authoritative transcription and a text of the 18th century's
+spelling. The difference of a gradient is the norm of its difference over the norm of the reference's:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{16mm} >{\raggedleft\arraybackslash}p{16mm} >{\raggedleft\arraybackslash}p{16mm} >{\raggedleft\arraybackslash}p{16mm}@{}}
+Against & Loss, reference & Loss, Seshat & Median difference & Largest \\ \midrule
+TrOCR Medieval Base, transformers in Float32 & 7.023940 & 7.023874 & 6.8e-4 & 1.2e-3 \\
+ru-trocr-1700s, transformers in Float32 & 3.041404 & 3.041323 & 1.4e-3 & 1.1e-2 \\
+ru-trocr-1700s, transformers in Float64 & 3.041388 & 3.041323 & 3.2e-4 & 2.9e-3 \\
+\end{valuetable}
+\noindent Against transformers in Float64, the exact reference, transformers' own Float32 differs by a median of
+1.7e-3 and at most 1.3e-2, more than Seshat. The biases of the keys of each attention are left out: adding to every
+key's score of a query the same amount, which the softmax takes away, their gradient is 0, and both give rounding
+of about 1e-7.
+
+\nmsub{The memory of a training step}
+Of each block of the encoder, the training keeps for the backward pass the normalised values of its two
+normalisations, its queries, keys and values, the output of its heads and the input of its GELU, about 18 MB for a
+line; the backward pass computes again, as the forward pass computed them, the attention's probabilities (16 MB of
+each block for a line, twelve heads of 577 by 577), GELU and its derivative, the outputs of the normalisations and the
+dropout, from its seed. Every array of the two passes is one of a workspace, used again from step to step. One step on
+the M4, 8 threads, TrOCR Medieval Base, the training as it was first written and as it is:
+\begin{valuetable}{@{}L *{6}{>{\raggedleft\arraybackslash}p{14mm}}@{}}
+Lines, trained & Time, first & Time & Allocated, first (MiB) & Allocated (MiB) & Peak, first (MiB) & Peak (MiB) \\ \midrule
+2, encoder and decoder & 1.95 s & 2.13 s & 6,276 & 2.5 & 5,882 & 5,427 \\
+4, encoder and decoder & 4.52 s & 3.40 s & 12,561 & 3.2 & 7,307 & 5,766 \\
+4, decoder alone & 1.85 s & 1.83 s & 2,407 & 2.1 & 6,132 & 4,672 \\
+\end{valuetable}
+\noindent The garbage collector took 1\% to 7\% of the first steps' time and none now. The peak is that of the
+process, with Julia, the model (1.3 GB) and its gradient (1.3 GB); each line at once adds about 0.2 GB. A step
+of TrOCR-base takes 0.85 s a line at 4 lines at once, and half that with the encoder kept.
+
+\nmsub{TrOCR models and accelerators}
+The training of a TrOCR model suits accelerators, the GPUs of NVIDIA, AMD and Apple and Google's TPUs, better than that
+of Seshat's models trained with CTC:
+\begin{itemize}
+\item every line is scaled to the same square, 384 by 384 pixels, so the encoder's shapes never change, as a compiler
+  such as XLA, through Reactant.jl, needs, and the decoder's tokens can be padded to one length, with a mask;
+\item almost all of the work is products of large matrices, in the attention and the feed-forward layers of the
+  encoder and decoder, which the tensor cores of GPUs and the matrix units of TPUs compute at 16 bits;
+\item the decoder reads the tokens of the authoritative transcription all at once in training, where it writes them
+  one after the other in reading.
+\end{itemize}
+
+\noindent The work of a training step, from each model's configuration, at 2 operations a multiply-add, for a line of
+32 tokens, a step counted as three forward passes (the backward pass about twice the forward):
+\begin{valuetable}{@{}L *{3}{>{\raggedleft\arraybackslash}p{24mm}}@{}}
+Model & Encoder & Forward & Training step \\ \midrule
+TrOCR-base: TrOCR Medieval Base, ru-trocr-1700s, Gujarati OCR & ViT, 768 wide, 12 blocks, 577 positions & 148 GFLOP & 445 GFLOP \\
+TrOCR-large: TRIDIS v2, cyrillic-htr-model & ViT, 1024 wide, 24 blocks, 577 positions & 427 GFLOP & 1,280 GFLOP \\
+\end{valuetable}
+\noindent The encoder takes most of it: 111 of TrOCR-base's 148 GFLOP, and of the decoder's 37, 22 go to the keys and
+values of its attention to the image, computed on the encoder's 577 positions.
+
+The time of a step for a line: on the M4's processor, measured, in Float32 with Accelerate; on the others, estimated
+from the peak rate at 16 bits of NVIDIA's datasheets of the T4 and the L4 (without sparsity) and of Google Cloud's
+documentation of TPU v5e and v6e, a step assumed to run at a quarter to a half of the peak, with no compilation and no
+loading of the lines:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{22mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{24mm}@{}}
+Device & Peak rate & TrOCR-base & TrOCR-large \\ \midrule
+Apple M4, processor & -- & 0.85 s, measured & 2.4 s at the same rate \\
+NVIDIA T4 & 65 TFLOPS & 14 to 27 ms & 39 to 79 ms \\
+NVIDIA L4 & 121 TFLOPS & 7.4 to 15 ms & 21 to 42 ms \\
+Google TPU v5e & 197 TFLOPS & 4.5 to 9.0 ms & 13 to 26 ms \\
+Google TPU v6e & 918 TFLOPS & 1.0 to 1.9 ms & 2.8 to 5.6 ms \\
+\end{valuetable}
+\noindent An epoch of a thousand lines of TrOCR-base takes about 14 minutes on the M4's processor, and would take
+seconds on a GPU or a TPU. With AdamW, the weights, their gradient and AdamW's two averages take four times the
+weights: 5.3 GB for TrOCR-base's 334 million weights and 8.9 GB for TrOCR-large's 558 million
+(\nmcite{li2023}{Li et al., 2023}), before the lines' arrays. Seshat's training of TrOCR runs on the processor; its
+products and sums of arrays are what Reactant.jl compiles through XLA for NVIDIA's and AMD's GPUs and for TPUs.
+
+
+\nmpart{Models of other kinds}
+\nmsection{The interface of a model}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
 of it (its \emph{interface}). The models Kraken runs, in either of its formats, are \fn{LineRecogniser} and
 \fn{BaselineSegmenter}; PP-OCRv6 is a \fn{PPOCRRecogniser}.
@@ -2394,6 +2505,7 @@ Function & What the model provides \\ \midrule
 backward pass, its backward pass; a model whose layers have no backward pass of their own is trained with Enzyme or
 Mooncake (\fn{backend}).
 
+\nmsection{Tesseract}
 Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, has its
 layout analysis run whole, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}.
 \fn{TesseractSegmenter()} is that layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
@@ -2444,6 +2556,7 @@ Tesseract counts them, 934,148 for Latin's model, as the header of its network s
 for a character, or for a mark that comes only after another in Tesseract's codes, as the breathings and accents of
 Greek capitals in the model of Ancient Greek; the blank is its last output, where Kraken's models keep it first.
 
+\nmsection{Japanese: NDLOCR-Lite and NDLkotenOCR-Lite}
 PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
 a Vision Transformer encodes the line image, scaled to a fixed size, and a decoder writes its characters one after the
 other, then reads them all again, each given the others before and after it. \fn{load\_model(:ndlocr\_lite)} gives a
@@ -2482,6 +2595,7 @@ On NDLkotenOCR-Lite's four example pages, Seshat keeps the same 200 boxes as ONN
 and finds the same 57 lines as NDLkotenOCR-Lite's own code, in the same order, with the same text, all 1,049 of their
 characters.
 
+\nmsection{TrOCR models}
 \textbf{Medieval manuscripts with TrOCR: TRIDIS v2.} TrOCR (\nmcite{li2023}{Li et al., 2023}) also reads a line as a
 whole: a Vision Transformer encodes the line image, scaled to a square, and a Transformer decoder writes its text a token
 at a time, each token a piece of a word. \fn{load\_model(:tridis\_v2)} gives the \fn{TrOCRRecogniser} of TRIDIS v2
@@ -2669,6 +2783,7 @@ to the left, then scaled to 384 pixels a side; four texts kept, no three tokens 
 the 17 lines that NDLkotenOCR-Lite's RTMDet finds on its example page of the \emph{Taketori monogatari}, Seshat writes
 the same texts as Transformers, its decoder's outputs within 0.01, in 12 s for the page on an Apple M4.
 
+\nmsection{Models read from ONNX}
 \textbf{What Seshat reads of ONNX.} An ONNX file holds a network as a graph: its nodes, each an operator of ONNX
 applied to tensors, as \texttt{MatMul}, a product of matrices; its weights; and its constants. ONNX Runtime runs such a
 graph node by node, and can run any graph whose operators it has. Seshat has no part of ONNX Runtime: it reads the
@@ -2709,6 +2824,7 @@ MMDetection that hold them, as \texttt{backbone.stem.0.weight}; \fn{model\_recor
 its neck and the blocks of its CSP layers. All 184 of NDLkotenOCR-Lite's fit. A graph with another operator, or of another network, stops as it is read. Running ONNX graphs in general
 would take an interpreter of all of ONNX's operators, and it would only run a model: it could not train one.
 
+\nmsection{The reading models of PaddleOCR}
 \textbf{PP-OCRv6 as PaddlePaddle publishes it.} PaddleOCR's PP-OCRv6 (\nmcite{zhang2026}{Zhang et al., 2026}) has two
 models of its own, saved as safetensors files with the names of their port to Transformers, which Seshat reads into
 networks it computes in Julia. \fn{load\_segmenter(:pp\_ocrv6\_medium\_det)} gives a \fn{PaddleDetSegmenter} of
@@ -2932,6 +3048,7 @@ characters, of which the model reads nothing; without it, page 0001 would have 1
 without them by the model. The closing bracket and quotation mark of lines 11 and 55 are read, but their boxes lie
 outside the outlines of the lines found, so that scoring by position counts them as missed and as added.
 
+\nmsection{The regions of a page: PP-DocLayoutV4 and PaddleOCR-VL}
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
@@ -3003,7 +3120,7 @@ by default, \texttt{"Table Recognition:"} for a table, written in the tokens of 
 for a formula, written in LaTeX, and \texttt{"Chart Recognition:"}, \texttt{"Seal Recognition:"} or
 \texttt{"Spotting:"}. Its 905.6 million weights stay in bfloat16, as the file holds them, each turned into a 32-bit
 number as it is used. \fn{recognise} reads a page with it line by line, each line cut as the box around its outline,
-as TrOCR's are; like TrOCR, it does not say where on a line it read a character, and it cannot be fine-tuned.
+as TrOCR's are; like TrOCR, it does not say where on a line it read a character; unlike TrOCR's, it is not fine-tuned in Seshat.
 \fn{read\_regions} reads instead the regions \fn{analyse\_layout} found with PP-DocLayoutV4, as PaddleOCR-VL-1.8's
 pipeline in PaddleX 3.8 reads them, a port of its code: each region cut out (\fn{region\_crops}); regions of text one
 under another, aligned on one side, joined into one image and read together; each read with the prompt of its kind, a
@@ -3017,11 +3134,11 @@ to a page and one for the whole, with the pictures of its images, as plain text 
 on to the next page joined into the last table of the page before, and each title of a paragraph given a level from
 its numbering, its words and the height of its lines, the heights gathered in up to four clusters by k-means, as
 scikit-learn's KMeans finds them from the same random start;
-\fn{example\_document(:seshat\_pages, folder)} downloads two pages to try them on, page 3 of this vignette and a page
-of formulas. Given the regions Seshat found and the answers its
-PaddleOCR-VL-1.8 wrote, PaddleX 3.8's pipeline writes the same Markdown as Seshat, to the byte, on four pages (page 3
-of this vignette, with its table of 15 rows; a page of 12 formulas and their numbers; a page of three paragraphs; and
-page 28, with its figure, written as PaddleX's \texttt{<img>} tag), and joins the same regions of text into the same
+\fn{example\_document(:seshat\_pages, folder)} downloads two pages to try them on, a page of an earlier version of this vignette and a
+page of formulas. Given the regions Seshat found and the answers its
+PaddleOCR-VL-1.8 wrote, PaddleX 3.8's pipeline writes the same Markdown as Seshat, to the byte, on four pages (a page
+of an earlier version of this vignette, with its table of 15 rows; a page of 12 formulas and their numbers; a page of three paragraphs; and
+another page of it, with its figure, written as PaddleX's \texttt{<img>} tag), and joins the same regions of text into the same
 images on made-up pages; on three made-up documents of three and four pages, Seshat joins the same
 tables, gives the same levels and writes the same Markdown as PaddleX's \texttt{merge\_tables\_across\_pages},
 \texttt{assign\_levels\_to\_parsing\_res} and \texttt{MarkdownConverter}, and on ten lists of heights, of 1 to 300
@@ -3076,6 +3193,7 @@ which has no Latin letters, writes digits and Bengali letters for it, 20.45\% of
 English beside Bengali (\texttt{ben+eng}), Tesseract reads that page better, 10.13\%, but reads some Bangla as English on
 the others.
 
+\nmpart{Checks, timing and profiling}
 \nmsection{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
 and reading them were run both in Julia and in Kraken on the test pages of the ICDAR 2026 Competition on Multilingual
@@ -3302,7 +3420,7 @@ CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twic
 abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as \emph{Sntut} for
 \emph{Sicut} and \emph{uerla} for \emph{uerba}.
 
-\nmsub{Profiling}
+\nmsub{Where the time goes: Seshat and Kraken on one page}
 \begin{figure}[h]
 \centering
 \includegraphics[width=\linewidth]{resources/transcription_flowchart_0119.png}
@@ -3559,6 +3677,76 @@ PP-OCRv6 [Medium] trains faster at four lines at a time than at one, as with Acc
 products on one thread differ in their last bits from those on four, so that the results of the training at one line
 at a time differ from those at two and at four, which are the same.
 
+\nmsub{Change: one gradient for each line at once, used again}
+In Seshat 0.1.82 each line of a batch of fine-tuning had a gradient of its own, of the size of the model's weights,
+made new and filled with zeros, and the batch's gradient was their sum. Now each of the lines differentiated at once
+has one gradient, set to zero and used again from line to line and from batch to batch, and the lines' gradients are
+still added in their order: the gradient is the same, bit for bit, and so are the error rates of the training. Three
+epochs on the M4, 4 lines at a time:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Fine-tuning & Seshat & CER after & WER after & First run & Epoch & Peak (MiB) & Allocated (GiB) & GC \\ \midrule
+CATMuS Medieval 1.6.2 & 0.1.82 & 3.16\% & 16.49\% & 128.4 s & 35.8 s & 3,954 & 268.2 & 15.6\% \\
+ & change & 3.16\% & 16.49\% & 131.8 s & 36.9 s & 3,990 & 262.1 & 15.7\% \\ \midrule
+PP-OCRv6 [Medium] & 0.1.82 & 4.46\% & 25.65\% & 421.9 s & 126.8 s & 9,053 & 748.0 & 12.0\% \\
+ & change & 4.46\% & 25.65\% & 460.7 s & 139.0 s & 8,730 & 720.0 & 12.9\% \\ \midrule
+PyLaia Himanis & 0.1.82 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 17.0\% \\
+ & change & 12.12\% & 53.93\% & 82.8 s & 21.8 s & 3,842 & 152.4 & 14.9\% \\
+\end{valuetable}
+\noindent The gradients made for each line were a small part of what the training allocates: 2\% to 6\% less is
+allocated. The epochs of PP-OCRv6 [Medium], 10\% longer, are within the spread of its epochs at 4 lines at a time
+noted above. Transcription is not changed, and its table is the baseline's.
+
+\nmsub{Change: convolutions by blocks of patches in training, and activations in place}
+The convolutions that keep a line's size, Kraken's and PyLaia's, are now computed in training as Seshat reads with
+them, by blocks of patches, where Seshat 0.1.82 used NNlib's convolutions: in the backward pass the patches of a
+block are gathered and multiplied by the gradient of the output for the weights' gradient, and the product of that
+gradient by the weights is added back onto the patches of the input's gradient. The gradients of the activations are
+computed in place; a dropout after a convolution whose activation keeps the sign of its values (all but tanh) is
+applied in place on its output, its mask drawn again from its seed in the backward pass; and the products of
+PP-OCRv6's pointwise convolutions are written into arrays of a workspace, used again from line to line. The gradient of
+PP-OCRv6 is the same, bit for bit; those of Kraken's and PyLaia's convolutions differ from NNlib's in their last bits,
+their sums taken in another order, so that their training ends with other error rates. Three epochs on the M4, 4
+lines at a time, changes 1 and 2:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Fine-tuning & Seshat & CER after & WER after & First run & Epoch & Peak (MiB) & Allocated (GiB) & GC \\ \midrule
+CATMuS Medieval 1.6.2 & 0.1.82 & 3.16\% & 16.49\% & 128.4 s & 35.8 s & 3,954 & 268.2 & 15.6\% \\
+ & changes & 3.07\% & 19.11\% & 96.0 s & 24.9 s & 4,166 & 209.5 & 16.3\% \\ \midrule
+PP-OCRv6 [Medium] & 0.1.82 & 4.46\% & 25.65\% & 421.9 s & 126.8 s & 9,053 & 748.0 & 12.0\% \\
+ & changes & 4.46\% & 25.65\% & 443.8 s & 133.9 s & 8,996 & 570.2 & 11.4\% \\ \midrule
+PyLaia Himanis & 0.1.82 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 17.0\% \\
+ & changes & 12.21\% & 54.71\% & 67.2 s & 16.6 s & 3,865 & 118.2 & 13.8\% \\
+\end{valuetable}
+\noindent The epochs of CATMuS Medieval 1.6.2 are 30\% shorter and those of PyLaia Himanis 26\%; the three models
+allocate 22\% to 27\% less. The epochs of PP-OCRv6 [Medium] are as long as before. The peak of CATMuS Medieval 1.6.2 was 4,166 MiB in one run and 4,970 MiB in another. Transcription is
+not changed, and its table is the baseline's.
+
+\nmsub{Change: PP-OCRv6's GELU and depthwise convolutions in the workspace, and PP-DocLayoutV4's decoder}
+The derivative of GELU and the outputs and gradients of the depthwise convolutions of PP-OCRv6's blocks now take
+arrays of the workspace too. In fine-tuning PP-DocLayoutV4, the decoder's proposals, attention scores, values and
+the inputs of its feed-forward layers are arrays of a workspace, used again from batch to batch, as is the
+decoder's gradient; and its linear layers add their biases in place, in reading too. The gradients are the same, bit
+for bit. Three epochs on the M4, 4 lines at a time, changes 1 to 3:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{10mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Fine-tuning & Seshat & CER after & WER after & First run & Epoch & Peak (MiB) & Allocated (GiB) & GC \\ \midrule
+CATMuS Medieval 1.6.2 & 0.1.82 & 3.16\% & 16.49\% & 128.4 s & 35.8 s & 3,954 & 268.2 & 15.6\% \\
+ & changes & 3.07\% & 19.11\% & 94.6 s & 24.8 s & 4,911 & 210.4 & 16.4\% \\ \midrule
+PP-OCRv6 [Medium] & 0.1.82 & 4.46\% & 25.65\% & 421.9 s & 126.8 s & 9,053 & 748.0 & 12.0\% \\
+ & changes & 4.46\% & 25.65\% & 437.5 s & 132.0 s & 8,715 & 509.8 & 11.0\% \\ \midrule
+PyLaia Himanis & 0.1.82 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 17.0\% \\
+ & changes & 12.21\% & 54.71\% & 69.0 s & 17.3 s & 3,866 & 118.2 & 13.8\% \\
+\end{valuetable}
+\noindent PP-OCRv6 [Medium] allocates 11\% less than after change 2, 32\% less than Seshat 0.1.82, its epochs as
+long. Of transcription, the layout analysis changes:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{11mm} >{\raggedleft\arraybackslash}p{12mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{9mm}@{}}
+Transcription & Seshat & First run & Warm run & Peak (MiB) & Allocated (MiB) & GC \\ \midrule
+Layout, PP-DocLayoutV4 & 0.1.80 & 17.4 s & 0.62 s & 2,769 & 1,386 & 17.3\% \\
+ & changes & 17.5 s & 0.61 s & 2,489 & 1,221 & 17.5\% \\
+\end{valuetable}
+\noindent The other sets read with the error rates of the baseline. The fine-tuning of PP-DocLayoutV4 is not one of
+the benchmark's cases: in a Julia session, the gradient of its decoder on one page allocated 802 MiB in 0.216 s,
+15.7\% of it in the garbage collector, before the change, and 255 MiB in 0.134 s, none of it in the collector, after.
+
+\nmpart{Printed books and fields of application}
 \nmsection{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
 \emph{Principia} (\nmcite{newton1687}{Newton, 1687}) is in Latin, in roman and italic type. It uses the long s, æ and
@@ -3751,6 +3939,7 @@ Clarke Plato (Bodleian Library, MS. E. D. Clarke 39), copied in 895, and the Ven
 Nazionale Marciana, Gr.\ Z.\ 454, 10th century), whose text stands in the middle of the page with the scholia, the notes
 of ancient commentators, in smaller writing around it, are in Greek minuscule.
 
+\nmappendix
 \nmsection{Glossary}
 {\small
 \begin{description}[leftmargin=0pt, itemsep=2pt, parsep=0pt, font=\bfseries]
@@ -3824,7 +4013,8 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 }
 
 
-\nmsection{References}
+\nmbackmatter
+\nmbacksection{References}
 {\footnotesize\raggedright\setlength{\parskip}{1pt}
 \nmref{bautista2022}{Bautista, D. and Atienza, R. (2022). Scene text recognition with permuted autoregressive sequence models. \emph{Computer Vision -- ECCV 2022}, Lecture Notes in Computer Science, 178--196. \href{https://doi.org/10.1007/978-3-031-19815-1_11}{\color{pblue}doi:10.1007/978-3-031-19815-1\_11}}
 \nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}

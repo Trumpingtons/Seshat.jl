@@ -758,6 +758,9 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	gtc && (layers = with_decoder(layers, length(labels(tuned)), rng))
 	decoder_count = gtc ? length(decoder_weights(first(layers).decoder)) : 0
 	parameters = weights(layers)
+	# the gradients of the lines differentiated at a time, and the arrays of their passes, used again from batch to batch
+	buffers = typeof(layers)[]
+	workspaces = TrainingWorkspace[]
 	state = Optimiser(optimiser, parameters, weight_groups(layers))
 	# the weights of the output layer, the last, which alone are trained while the backbone is frozen, with the decoder's
 	output = length(weights(Base.front(layers))) + 1:length(parameters)
@@ -795,7 +798,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			characters = gtc ? sum(length(targets[i]) + 1 for i in batch) : 0
 			guide_scales = fill(gtc ? 1.0f0 / Float32(characters) : 0.0f0, length(batch))
 			batch_loss, gradient = batch_gradient(layers, padded_lines(lines), [input_width(x) for x in lines], targets[batch], seeds;
-				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales, lines_at_once)
+				backend, first_trained = frozen ? length(layers) : 1, scales, guide_scales, lines_at_once, buffers, workspaces)
 			total += batch_loss
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1

@@ -22,7 +22,7 @@ const EXAMPLES = Dict(
 	:seshat_pages => ExampleDocument(
 		"https://raw.githubusercontent.com/Trumpingtons/Seshat.jl/4b374c14b9d6d4f363e7bde58bf92c66d3ebe64a/test/data/",
 		["doclayout_page", "formula_bent"],
-		"Page 3 of Seshat's vignette, with a table, and a page of formulas typeset with LaTeX for its tests, bent as the page of an open book, from Seshat.jl (MIT)",
+		"A page of an earlier version of Seshat's vignette, with a table, and a page of formulas typeset with LaTeX for its tests, bent as the page of an open book, from Seshat.jl (MIT)",
 		false),
 )
 
@@ -33,8 +33,8 @@ Downloads the example document `name` into `folder`: its page images, and in `fo
 ALTO file for each page, when it has one, each file only when it is missing. Returns `folder`. The examples are
 `:leipzig_ms758`, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, a 14th-century Latin manuscript, from
 CREMMA Medieval LAT (CC BY 4.0); and `:seshat_pages`, two pages to read region by region ([`read_pages_regions`](@ref)),
-page 3 of Seshat's vignette, with a table of 15 rows, and a page of 12 formulas and their numbers, bent as the page of
-an open book, without a transcription.
+a page of an earlier version of Seshat's vignette, with a table of 15 rows, and a page of 12 formulas and their
+numbers, bent as the page of an open book, without a transcription.
 
 ```julia
 folder = example_document(:leipzig_ms758, "leipzig_ms758")

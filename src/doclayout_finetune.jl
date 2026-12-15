@@ -345,6 +345,8 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 		verbose && println("Training on ", plural(length(training), "page"), ", validating on ", plural(length(validating), "page"),
 			isempty(added) ? "" : ", with $(plural(length(added), "new kind")) ($(join(added, ", ")))", ".")
 		steps, score_to_beat, waiting = 0, -Inf, 0
+		# the gradient of a batch and the arrays of its pass, used again from batch to batch
+		kept_gradient, workspace = Enzyme.make_zero(dec), TrainingWorkspace()
 		for epoch in 1:epochs
 			started = time()
 			total = 0.0
@@ -353,7 +355,7 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 			for batch in Iterators.partition(order, batch_size)
 				rate = steps < warmup ? learning_rate * (warmup_factor + (1 - warmup_factor) * steps / warmup) : Float64(learning_rate)
 				losses, gradient = layout_gradient(dec, model, training[batch], [layout_memory(memories, k) for k in batch];
-					seed = rand(rng, UInt64), order_layers)
+					seed = rand(rng, UInt64), order_layers, gradient = kept_gradient, workspace)
 				total += losses.total * length(batch)
 				gradients = decoder_weights(gradient)
 				clip!(gradients, weighted, Float64(clip))

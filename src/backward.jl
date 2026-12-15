@@ -8,16 +8,73 @@
 `layer`, the `k`-th of the network, on `x` in training, as [`training_layer`](@ref) computes it: its output, the length
 of the line after it (`len` before it), and what its backward pass needs.
 """
+# a convolution of stride 1 whose output is the size of its input by Seshat's convolution a block of places at a time,
+# as in recognition, others by NNlib's, with the bias and the activation in place
 function layer_forward(layer::Convolution, x::Array{Float32, 4}, len::Int, seed, k::Int)
 	dims = NNlib.DenseConvDims(x, layer.weight; stride = layer.stride, padding = layer.pad, flipkernel = true)
-	y = activate(NNlib.conv(x, layer.weight, dims) .+ reshape(layer.bias, 1, 1, :, 1), layer.activation)
+	if same_size(layer)
+		y = blocked_convolution(layer, x)
+	else
+		y = NNlib.conv(x, layer.weight, dims)
+		y .+= reshape(layer.bias, 1, 1, :, 1)
+		activate!(y, layer.activation)
+	end
 	y, sequence_length(layer, x, y, len), (x, y, dims)
 end
 
+"""`y` through the activation `name`, in place, as [`activate`](@ref) computes it."""
+function activate!(y::Array{Float32}, name::Symbol)
+	if name === :relu
+		y .= NNlib.relu.(y)
+	elseif haskey(LEAKY_SLOPES, name)
+		y .= NNlib.leakyrelu.(y, LEAKY_SLOPES[name])
+	elseif name === :tanh
+		y .= tanh.(y)
+	elseif !(name in (:linear, :sigmoid))
+		error("The activation $(name) is not one Seshat computes.")
+	end
+	y
+end
+
+# the dropout's mask is not kept: the backward pass computes it again from the seed
 function layer_forward(layer::Dropout, x::Array{Float32, 4}, len::Int, seed, k::Int)
 	seed === nothing && return x, len, nothing
-	mask = dropout_mask(layer, x, seed, k)
-	x .* mask, len, mask
+	dropout!(similar(x), layer, x, seed, k), len, (seed, k)
+end
+
+"""
+`x` times the mask of the dropout `layer`, the `k`-th of the network, with `seed`, into `y` (which can be `x`), value by
+value as `x .* dropout_mask(layer, x, seed, k)`, without the mask.
+"""
+function dropout!(y::Array{Float32, 4}, layer::Dropout, x::Array{Float32, 4}, seed::UInt64, k::Int)
+	p = Float32(layer.p)
+	keep = 1f0 / Float32(1 - layer.p)
+	if layer.dim == 2
+		w, h, c, b = size(x)
+		X, Y = reshape(x, w * h, c * b), reshape(y, w * h, c * b)
+		for j in 1:c * b
+			m = uniform(seed, k, j) < p ? 0f0 : keep
+			@views Y[:, j] .= X[:, j] .* m
+		end
+	else
+		@inbounds for j in eachindex(x, y)
+			y[j] = x[j] * (uniform(seed, k, j) < p ? 0f0 : keep)
+		end
+	end
+	y
+end
+
+"""
+Whether the dropout after `layer` can write its output over `layer`'s: the backward pass of `layer` reads no more of
+its output than its sign, which the dropout keeps, as for a convolution with ReLU or leaky ReLU, or none at all.
+"""
+sign_kept(layer::Convolution) = layer.activation !== :tanh
+sign_kept(layer) = false
+
+"""The dropout `layer`, the `k`-th of the network, on `x` in training, written over `x` ([`sign_kept`](@ref))."""
+function dropout_in_place!(layer::Dropout, x::Array{Float32, 4}, len::Int, seed, k::Int)
+	seed === nothing && return x, len, nothing
+	dropout!(x, layer, x, seed, k), len, (seed, k)
 end
 
 function layer_forward(layer::MaxPool, x::Array{Float32, 4}, len::Int, seed, k::Int)
@@ -66,6 +123,10 @@ prepare_layer(layer) = nothing
 
 layer_forward(layer, x, len, seed, k, ::Nothing) = layer_forward(layer, x, len, seed, k)
 
+# a layer that does not use the arrays of a TrainingWorkspace allocates its own
+layer_forward(layer, x, len, seed, k, prepared, workspace) = layer_forward(layer, x, len, seed, k, prepared)
+layer_backward!(grad, layer, saved, dy, first_layer::Bool, workspace) = layer_backward!(grad, layer, saved, dy, first_layer)
+
 """
 The gradient `grad` of `layer`, summed over the lines of a batch, made whole once for the batch: a layer whose backward
 pass leaves part of the gradient of each line in another form, which is linear in it, turns the sum into the gradient
@@ -80,22 +141,102 @@ gradients of its weights added to `grad` (of the same type), and the gradient wi
 """
 function layer_backward!(grad::Convolution, layer::Convolution, saved, dy::Array{Float32, 4}, first_layer::Bool)
 	x, y, dims = saved
-	dz = activation_gradient(layer.activation, y, dy)
-	grad.weight .+= NNlib.∇conv_filter(x, dz, dims)
+	dz = activation_gradient!(layer.activation, y, dy)
 	grad.bias .+= vec(sum(dz; dims = (1, 2, 4)))
+	same_size(layer) && return blocked_convolution_backward!(grad.weight, layer.weight, layer.pad, x, dz, first_layer)
+	grad.weight .+= NNlib.∇conv_filter(x, dz, dims)
 	first_layer ? nothing : NNlib.∇conv_data(dz, layer.weight, dims)
 end
 
 """
 The gradient with respect to the input of the activation `activation`, from its output `y` and `dy`, the gradient with
-respect to that output: of ReLU, tanh and LeakyReLU (whose output is above 0 where its input is); `dy` itself for
-`:linear`, and `:sigmoid`, which `activate` leaves as it is.
+respect to that output, written over `dy`: of ReLU, tanh and LeakyReLU (whose output is above 0 where its input is);
+`dy` as it is for `:linear`, and `:sigmoid`, which `activate` leaves as it is.
 """
-function activation_gradient(activation::Symbol, y::Array{Float32, 4}, dy::Array{Float32, 4})
-	activation === :relu && return dy .* (y .> 0f0)
-	activation === :tanh && return dy .* (1f0 .- y .^ 2)
-	haskey(LEAKY_SLOPES, activation) && return dy .* ifelse.(y .> 0f0, 1f0, LEAKY_SLOPES[activation])
+function activation_gradient!(activation::Symbol, y::Array{Float32, 4}, dy::Array{Float32, 4})
+	if activation === :relu
+		dy .*= y .> 0f0
+	elseif activation === :tanh
+		dy .*= 1f0 .- y .^ 2
+	elseif haskey(LEAKY_SLOPES, activation)
+		dy .*= ifelse.(y .> 0f0, 1f0, LEAKY_SLOPES[activation])
+	end
 	dy
+end
+
+"""
+The backward pass of [`blocked_convolution`](@ref), of a layer of weights `weight` and padding `pad` on `x`, from `dz`,
+the gradient of its output before its activation: the gradient of the weights added to `gweight`, and the gradient of
+`x` returned, or `nothing` for the network's first layer (`first_layer`). The places of `dz` are laid out on the padded
+width, as the forward pass lays out its output, the columns of the padding at zero; the patches of a block of places,
+copied as the forward pass copies them, times the block's gradients, give the weights' gradient, and the block's
+gradients times the weights, added back where each patch's values came from, the gradient of the padded image, whose
+image without its padding is `x`'s. NNlib copies the patches of the whole image (im2col) for each of the two
+gradients, so that this keeps the memory of a block, not of as many images as the kernel has places.
+"""
+function blocked_convolution_backward!(gweight::Array{Float32, 4}, weight::Array{Float32, 4}, pad::NTuple{2, Int},
+		x::Array{Float32, 4}, dz::Array{Float32, 4}, first_layer::Bool; block::Int = patch_block(size(weight)))
+	width, height, channels, batch = size(x)
+	kw, kh, _, outputs = size(weight)
+	pw, ph = pad
+	weights = reshape(weight, kw * kh * channels, outputs)
+	gweights = reshape(gweight, kw * kh * channels, outputs)
+	dx = first_layer ? nothing : Array{Float32, 4}(undef, size(x))
+	if kw == 1 && kh == 1 && pw == 0 && ph == 0
+		# a kernel of 1 by 1: the image's rows are the patches
+		pixels, dpixels = reshape(x, width * height, channels, batch), reshape(dz, width * height, outputs, batch)
+		for b in 1:batch
+			LinearAlgebra.mul!(gweights, transpose(view(pixels, :, :, b)), view(dpixels, :, :, b), 1f0, 1f0)
+			first_layer || LinearAlgebra.mul!(view(reshape(dx, width * height, channels, batch), :, :, b), view(dpixels, :, :, b), transpose(weights))
+		end
+		return dx
+	end
+	padded = width + 2pw
+	places = padded * height
+	image = zeros(Float32, padded, height + 2ph + 1, channels)
+	rows = reshape(image, :, channels)
+	dimage = first_layer ? image : zeros(Float32, size(image))
+	drows = reshape(dimage, :, channels)
+	dplaces = zeros(Float32, places, outputs)
+	patch = Matrix{Float32}(undef, block, kw * kh * channels)
+	dpatch = first_layer ? patch : Matrix{Float32}(undef, block, kw * kh * channels)
+	for b in 1:batch
+		image[pw + 1:pw + width, ph + 1:ph + height, :] = view(x, :, :, :, b)
+		@inbounds for o in 1:outputs, h in 1:height
+			@simd for w in 1:width
+				dplaces[(h - 1) * padded + w, o] = dz[w, h, o, b]
+			end
+		end
+		first_layer || fill!(dimage, 0f0)
+		for start in 1:block:places
+			m = min(block, places - start + 1)
+			fill_patch!(patch, rows, m, start - 1, kw, kh, channels, padded)
+			gradients = view(dplaces, start:start + m - 1, :)
+			LinearAlgebra.mul!(gweights, transpose(view(patch, 1:m, :)), gradients, 1f0, 1f0)
+			if !first_layer
+				LinearAlgebra.mul!(view(dpatch, 1:m, :), gradients, transpose(weights))
+				add_patch!(drows, dpatch, m, start - 1, kw, kh, channels, padded)
+			end
+		end
+		first_layer || (dx[:, :, :, b] = view(dimage, pw + 1:pw + width, ph + 1:ph + height, :))
+	end
+	dx
+end
+
+"""
+The first `m` rows of `dpatch`, the gradients of the patches of `m` places from place `before` + 1, added to the padded
+image's gradient `drows` where [`fill_patch!`](@ref) copies each value of a patch from.
+"""
+function add_patch!(drows::AbstractMatrix{Float32}, dpatch::Matrix{Float32}, m::Int, before::Int, kw::Int, kh::Int,
+		channels::Int, padded::Int)
+	@inbounds for c in 1:channels, j in 1:kh, i in 1:kw
+		column = i + (j - 1) * kw + (c - 1) * kw * kh
+		shift = (i - 1) + (j - 1) * padded + before
+		@simd for r in 1:m
+			drows[shift + r, c] += dpatch[r, column]
+		end
+	end
+	nothing
 end
 
 # PyTorch's backward pass of group normalisation (GroupNormBackwardKernelImpl): for each channel, the sums of dy x and dy
@@ -136,8 +277,8 @@ function layer_backward!(grad::GroupNorm, layer::GroupNorm, saved, dy::Array{Flo
 	dx
 end
 
-layer_backward!(grad::Dropout, layer::Dropout, mask, dy::Array{Float32, 4}, first_layer::Bool) =
-	mask === nothing ? dy : dy .* mask
+layer_backward!(grad::Dropout, layer::Dropout, saved, dy::Array{Float32, 4}, first_layer::Bool) =
+	saved === nothing ? dy : dropout!(dy, layer, dy, saved...)
 
 function layer_backward!(grad::MaxPool, layer::MaxPool, saved, dy::Array{Float32, 4}, first_layer::Bool)
 	x, y, dims = saved
@@ -182,24 +323,28 @@ by hand: one pass forward and one back, with no automatic differentiation. The p
 `first_trained`-th layer, the gradients of the layers before it left at zero. `prepared` is what
 [`prepare_layer`](@ref) gives for each layer, computed once for a batch; with `finish = false`, the gradient is left
 for [`finish_gradient!`](@ref) to make whole once the gradients of the lines of a batch are added up. A first layer with
-a decoder of guided training ([`guide!`](@ref)) adds the gradient of the decoder's loss times `guide_scale`.
+a decoder of guided training ([`guide!`](@ref)) adds the gradient of the decoder's loss times `guide_scale`. The
+gradient is added to `grads`, of zeros by default, which a caller can keep from line to line ([`zero_gradient!`](@ref)),
+and a layer that can uses the arrays of `workspace` ([`TrainingWorkspace`](@ref)), from line to line too.
 """
 function backpropagation(layers::Tuple, x::Array{Float32, 4}, len::Int, seed, target::AbstractVector{Int},
 		first_trained::Int = 1, scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), finish::Bool = true,
-		guide_scale::Float32 = 0.0f0)
+		guide_scale::Float32 = 0.0f0, grads = Enzyme.make_zero(layers), workspace = nothing)
+	workspace === nothing || (workspace.next = 1)
 	saved = Vector{Any}(undef, length(layers))
 	y = x
 	for (k, layer) in enumerate(layers)
-		y, len, saved[k] = layer_forward(layer, y, len, seed, k, prepared[k])
+		# a dropout after a layer that keeps no more of its output than its sign writes over that output
+		y, len, saved[k] = layer isa Dropout && k > 1 && sign_kept(layers[k - 1]) ? dropout_in_place!(layer, y, len, seed, k) :
+			layer_forward(layer, y, len, seed, k, prepared[k], workspace)
 	end
 	loss, weights = ctc_loss_and_gradient(permutedims(y[1:len, 1, :, 1]), target)
 	weights .*= scale
 	dy = zeros(Float32, size(y))
 	dy[1:len, 1, :, 1] = permutedims(weights)
-	grads = Enzyme.make_zero(layers)
 	saved[1] = guide!(grads[1], layers[1], saved[1], target, seed, guide_scale, first_trained == 1)
 	for k in length(saved):-1:first_trained
-		dy = layer_backward!(grads[k], layers[k], saved[k], dy, k == first_trained)
+		dy = layer_backward!(grads[k], layers[k], saved[k], dy, k == first_trained, workspace)
 	end
 	finish && foreach(finish_gradient!, grads, layers)
 	loss, grads

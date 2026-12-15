@@ -116,8 +116,17 @@ struct Affine
 	bias::Vector{Float32}
 end
 
-(layer::Affine)(x::AbstractMatrix{Float32}) = layer.weight * x .+ layer.bias
-(layer::Affine)(x::AbstractVector{Float32}) = layer.weight * x .+ layer.bias
+# the bias added in place, to the product's own array
+function (layer::Affine)(x::AbstractVecOrMat{Float32})
+	y = layer.weight * x
+	y .+= layer.bias
+end
+
+"""`layer` on `x` into `y`, of its size: one product of matrices, the bias added in place."""
+function affine!(y::AbstractMatrix{Float32}, layer::Affine, x::AbstractMatrix{Float32})
+	LinearAlgebra.mul!(y, layer.weight, x)
+	y .+= layer.bias
+end
 
 """The layers `layers` in turn, a ReLU after each but the last: Transformers' `MLPPredictionHead`."""
 function mlp(layers::Vector{Affine}, x::AbstractMatrix{Float32})

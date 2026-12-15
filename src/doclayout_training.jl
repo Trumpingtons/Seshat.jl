@@ -87,6 +87,19 @@ end
 
 # --- The forward pass in training --------------------------------------------------------------------------------------
 
+"""
+[`mlp`](@ref) of `layers` on `x`, the output of each layer but the last in the arrays `slots` of `workspace` in turn
+([`passed_array`](@ref)), its ReLU in place: the same operations.
+"""
+function mlp_in!(workspace, slots::NTuple{2, Int}, layers::Vector{Affine}, x::AbstractMatrix{Float32})
+	for (i, layer) in enumerate(layers)
+		i == length(layers) && return layer(x)
+		y = affine!(passed_array(workspace, slots[mod1(i, 2)], (size(layer.weight, 1), size(x, 2))), layer, x)
+		x = (y .= NNlib.relu.(y))
+	end
+	x
+end
+
 """The layers `layers` on `x`, a ReLU after each but the last (`mlp`), with the input of each layer, for its backward pass."""
 function mlp_forward(layers::Vector{Affine}, x::AbstractMatrix{Float32})
 	inputs = Matrix{Float32}[]
@@ -130,20 +143,22 @@ A decoder layer on the queries `hidden` with their position embedding `position`
 layer's projection of the memory) around the rectangles `rects`: its output and what its backward pass needs.
 """
 function decoder_layer_forward(layer::DecoderLayer, hidden::Matrix{Float32}, position::Matrix{Float32}, memory::Matrix{Float32},
-		shapes::Vector{NTuple{2, Int}}, starts::Vector{Int}, rects::Matrix{Float32}, heads::Int, points::Int)
+		shapes::Vector{NTuple{2, Int}}, starts::Vector{Int}, rects::Matrix{Float32}, heads::Int, points::Int, workspace = nothing)
 	channels, queries = size(hidden)
 	# self-attention of the queries
 	qk = hidden .+ position
 	q, k, v = layer.attention.q(qk), layer.attention.k(qk), layer.attention.v(hidden)
 	d = channels ÷ heads
 	scale = Float32(d^-0.5)
-	probabilities = Vector{Matrix{Float32}}(undef, heads)
+	# the scores of each head kept in `workspace`, its arrays asked for here, before the heads' threads
+	probabilities = [kept_array(workspace, (queries, queries)) for _ in 1:heads]
 	mixed = similar(q)
 	Threads.@threads for h in 1:heads
 		rows = (h - 1) * d + 1:h * d
-		scores = (transpose(k[rows, :]) * q[rows, :]) .* scale
+		scores = probabilities[h]
+		LinearAlgebra.mul!(scores, transpose(k[rows, :]), q[rows, :])
+		scores .*= scale
 		NNlib.softmax!(scores; dims = 1)
-		probabilities[h] = scores
 		mixed[rows, :] = v[rows, :] * scores
 	end
 	h1, normed1, inverse1 = layer_norm_forward(layer.norm1, hidden .+ layer.attention.o(mixed))
@@ -151,7 +166,8 @@ function decoder_layer_forward(layer::DecoderLayer, hidden::Matrix{Float32}, pos
 	q2 = h1 .+ position
 	offsets = layer.offsets(q2)
 	logits = layer.weights(q2)
-	value = layer.value(memory)
+	# the memory's values, in an array of `workspace` kept for the backward pass
+	value = affine!(kept_array(workspace, (size(layer.value.weight, 1), size(memory, 2))), layer.value, memory)
 	levels = length(shapes)
 	samples = levels * points
 	weights = Matrix{Float32}(undef, heads * samples, queries)
@@ -190,14 +206,21 @@ quadrilaterals (`enc_boxes`) of the encoder's proposals chosen as queries, and, 
 kinds (`logits`), quadrilaterals (`boxes`), successor logits (`successor`) and fused relative order logits
 (`relative`); and what the backward pass needs.
 """
-function layout_decoder_forward(dec::DocLayoutDecoder, net::DocLayoutNetwork, m::LayoutMemory, seed = nothing)
+function layout_decoder_forward(dec::DocLayoutDecoder, net::DocLayoutNetwork, m::LayoutMemory, seed = nothing, workspace = nothing)
 	# the encoder's proposals
-	masked = m.memory .* transpose(Float32.(m.valid))
-	proposals, enc_normed, enc_inverse = layer_norm_forward(dec.enc_norm, dec.enc_output(masked))
+	# over all the positions of the memory: the masked memory, which the backward pass reads, kept in `workspace`, and what
+	# only this pass reads in its four arrays of gradients, which the backward pass has not begun to use
+	masked = kept_array(workspace, size(m.memory))
+	masked .= m.memory .* transpose(Float32.(m.valid))
+	encoded = affine!(passed_array(workspace, 1, (size(dec.enc_output.weight, 1), size(masked, 2))), dec.enc_output, masked)
+	proposals, enc_normed, enc_inverse = layer_norm_forward(dec.enc_norm, encoded; out = passed_array(workspace, 2, size(encoded)),
+		normed = passed_array(workspace, 3, size(encoded)))
 	scores = dec.enc_score(proposals)
-	coords = mlp(dec.enc_box, proposals) .+ m.anchors
+	coords = mlp_in!(workspace, (1, 4), dec.enc_box, proposals) .+ m.anchors
 	best = vec(maximum(scores; dims = 1))
 	chosen = partialsortperm(best, 1:net.queries; rev = true)
+	# the chosen columns of the arrays of the workspace copied before the next page uses them
+	chosen_normed, chosen_inverse = enc_normed[:, chosen], enc_inverse[:, chosen]
 	enc_logits = scores[:, chosen]
 	enc_box_out, enc_box_inputs = mlp_forward(dec.enc_box, proposals[:, chosen])
 	enc_boxes = NNlib.sigmoid.(coords[:, chosen])
@@ -211,7 +234,7 @@ function layout_decoder_forward(dec::DocLayoutDecoder, net::DocLayoutNetwork, m:
 	for i in 1:layers
 		position, position_inputs = mlp_forward(dec.query_pos, reference)
 		h3, layer_saved = decoder_layer_forward(dec.layers[i], hidden, position, m.memory, m.shapes, m.starts, quad_rects(reference),
-			net.heads, net.points)
+			net.heads, net.points, workspace)
 		head_out, head_inputs = mlp_forward(dec.box_heads[i], h3)
 		inter = NNlib.sigmoid.(head_out .+ inverse_sigmoid.(reference))
 		push!(boxes, inter)
@@ -239,7 +262,7 @@ function layout_decoder_forward(dec::DocLayoutDecoder, net::DocLayoutNetwork, m:
 	end
 	outputs = (enc_logits = enc_logits, enc_boxes = enc_boxes, logits = logits, boxes = boxes, successor = successors,
 		relative = relatives)
-	outputs, (masked = masked, chosen = chosen, enc_normed = enc_normed[:, chosen], enc_inverse = enc_inverse[:, chosen],
+	outputs, (masked = masked, chosen = chosen, enc_normed = chosen_normed, enc_inverse = chosen_inverse,
 		proposals = proposals[:, chosen], enc_box_inputs = enc_box_inputs, closures = closures, layers = saved, scale = scale)
 end
 
@@ -257,13 +280,13 @@ its sampling offsets and of the logits of its attention weights. Each head is do
 read and write rows of their own.
 """
 function deformable_backward(saved, dsampled::Matrix{Float32}, shapes::Vector{NTuple{2, Int}}, starts::Vector{Int}, heads::Int,
-		points::Int)
+		points::Int; into::Union{Nothing, Matrix{Float32}} = nothing)
 	value, offsets, weights, rects = saved.value, saved.offsets, saved.weights, saved.rects
 	channels, queries = size(dsampled)
 	d = channels ÷ heads
 	levels = length(shapes)
 	samples = levels * points
-	dvalue = zeros(Float32, size(value))
+	dvalue = into === nothing ? zeros(Float32, size(value)) : fill!(into, 0.0f0)
 	doffsets = zeros(Float32, size(offsets))
 	dlogits = zeros(Float32, size(weights))
 	Threads.@threads for head in 1:heads
@@ -326,7 +349,7 @@ The backward pass of a decoder layer (`decoder_layer_forward`) from `dh3`, its o
 weights added to `g`, those of its input queries and of their position embedding returned.
 """
 function decoder_layer_backward!(g::DecoderLayer, layer::DecoderLayer, s, dh3::Matrix{Float32}, memory::Matrix{Float32},
-		shapes::Vector{NTuple{2, Int}}, starts::Vector{Int}, heads::Int, points::Int)
+		shapes::Vector{NTuple{2, Int}}, starts::Vector{Int}, heads::Int, points::Int, workspace = nothing)
 	# the feed-forward
 	dx3 = layer_norm_backward!(g.norm3, layer.norm3, s.normed3, s.inverse3, dh3)
 	affine_backward_weights!(g.fc2, dx3, s.activated)
@@ -337,7 +360,8 @@ function decoder_layer_backward!(g::DecoderLayer, layer::DecoderLayer, s, dh3::M
 	dx2 = layer_norm_backward!(g.norm2, layer.norm2, s.normed2, s.inverse2, dh2)
 	affine_backward_weights!(g.output, dx2, s.sampled)
 	dsampled = transpose(layer.output.weight) * dx2
-	dvalue, doffsets, dlogits = deformable_backward(s, dsampled, shapes, starts, heads, points)
+	# the gradient of the memory's values in an array of `workspace`, of no use once its weights' gradient is added
+	dvalue, doffsets, dlogits = deformable_backward(s, dsampled, shapes, starts, heads, points; into = passed_array(workspace, 1, size(s.value)))
 	affine_backward_weights!(g.value, dvalue, memory)
 	affine_backward_weights!(g.offsets, doffsets, s.q2)
 	affine_backward_weights!(g.weights, dlogits, s.q2)
@@ -352,13 +376,19 @@ function decoder_layer_backward!(g::DecoderLayer, layer::DecoderLayer, s, dh3::M
 	d = channels ÷ heads
 	scale = Float32(d^-0.5)
 	dq, dk, dv = similar(s.q), similar(s.k), similar(s.v)
+	# two arrays of `workspace` for each head, asked for here, before the heads' threads
+	queries = size(dx1, 2)
+	scratch = [(kept_array(workspace, (queries, queries)), kept_array(workspace, (queries, queries))) for _ in 1:heads]
 	Threads.@threads for h in 1:heads
 		rows = (h - 1) * d + 1:h * d
 		P = s.probabilities[h]
 		dO = dmixed[rows, :]
 		dv[rows, :] = dO * transpose(P)
-		dP = transpose(s.v[rows, :]) * dO
-		dS = P .* (dP .- sum(P .* dP; dims = 1)) .* scale
+		dP, dS = scratch[h]
+		LinearAlgebra.mul!(dP, transpose(s.v[rows, :]), dO)
+		dS .= P .* dP
+		totals = sum(dS; dims = 1)
+		dS .= P .* (dP .- totals) .* scale
 		# scores (keys, queries) = k' q
 		dk[rows, :] = s.q[rows, :] * transpose(dS)
 		dq[rows, :] = s.k[rows, :] * dS
@@ -392,7 +422,8 @@ end
 The backward pass of [`layout_decoder_forward`](@ref) from `douts`, the gradients of its outputs (as [`layout_loss`](@ref)
 gives them): the gradients of the trained parts added to `g`, a [`DocLayoutDecoder`](@ref) of zeros at first.
 """
-function layout_decoder_backward!(g::DocLayoutDecoder, dec::DocLayoutDecoder, net::DocLayoutNetwork, m::LayoutMemory, outputs, saved, douts)
+function layout_decoder_backward!(g::DocLayoutDecoder, dec::DocLayoutDecoder, net::DocLayoutNetwork, m::LayoutMemory, outputs, saved, douts,
+		workspace = nothing)
 	layers = length(dec.layers)
 	scale = saved.scale
 	# the gradient of each layer's quadrilaterals before their sigmoid, as the layer's own output, and as the quadrilaterals
@@ -421,7 +452,7 @@ function layout_decoder_backward!(g::DocLayoutDecoder, dec::DocLayoutDecoder, ne
 		dh3 .+= pointer_backward!(g.successor_proj[i], g.successor_q, g.successor_k, dec.successor_proj[i], dec.successor_q, dec.successor_k,
 			s.h3, s.hs, s.qs, s.ks, s.masks[1], s.masks[2], douts.successor[i], scale)
 		dh === nothing || (dh3 .+= dh)
-		dh, dposition = decoder_layer_backward!(g.layers[i], dec.layers[i], s.layer, dh3, m.memory, m.shapes, m.starts, net.heads, net.points)
+		dh, dposition = decoder_layer_backward!(g.layers[i], dec.layers[i], s.layer, dh3, m.memory, m.shapes, m.starts, net.heads, net.points, workspace)
 		mlp_backward!(g.query_pos, dec.query_pos, s.position_inputs, dposition)
 	end
 	# the first layer's queries are the proposals, taken as fixed; the proposals' own kinds and quadrilaterals
@@ -440,16 +471,21 @@ end
 The loss of the decoder and heads `dec` ([`layout_decoder`](@ref)) of `model` on the batch `pages` ([`LayoutPage`](@ref)s,
 with what the decoder reads of each, `memories`, [`layout_memory`](@ref)), with the dropout of `seed`, and its gradient,
 a [`DocLayoutDecoder`](@ref): each page through the decoder in training, the loss of the batch ([`layout_loss`](@ref),
-the reading order scored on the layers `order_layers`), then each page back.
+the reading order scored on the layers `order_layers`), then each page back. The gradient is `gradient`, set to zero
+([`zero_gradient!`](@ref)), when one is given, which a caller can keep from batch to batch; the values of the memory
+that each layer keeps for the backward pass, and their gradient, are arrays of `workspace` ([`TrainingWorkspace`](@ref)),
+new ones without one.
 """
 function layout_gradient(dec::DocLayoutDecoder, model::DocLayoutSegmenter, pages::AbstractVector{LayoutPage},
-		memories::AbstractVector{LayoutMemory}; seed = nothing, order_layers::Symbol = :last)
+		memories::AbstractVector{LayoutMemory}; seed = nothing, order_layers::Symbol = :last,
+		gradient::Union{Nothing, DocLayoutDecoder} = nothing, workspace::Union{Nothing, TrainingWorkspace} = nothing)
 	net = model.network
-	runs = [layout_decoder_forward(dec, net, m, seed === nothing ? nothing : seed + UInt64(b)) for (b, m) in enumerate(memories)]
+	workspace === nothing || (workspace.next = 1)
+	runs = [layout_decoder_forward(dec, net, m, seed === nothing ? nothing : seed + UInt64(b), workspace) for (b, m) in enumerate(memories)]
 	losses, douts, _ = layout_loss([r[1] for r in runs], pages; order_layers = order_layers)
-	g = Enzyme.make_zero(dec)
+	g = gradient === nothing ? Enzyme.make_zero(dec) : zero_gradient!(gradient)
 	for (b, (outputs, saved)) in enumerate(runs)
-		layout_decoder_backward!(g, dec, net, memories[b], outputs, saved, douts[b])
+		layout_decoder_backward!(g, dec, net, memories[b], outputs, saved, douts[b], workspace)
 	end
 	losses, g
 end

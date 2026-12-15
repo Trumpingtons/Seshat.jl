@@ -157,17 +157,22 @@ linear_part(layer::Depthwise) = Depthwise(layer.weight, layer.bias, layer.stride
 The gradient of the folded weight and bias of `layer` from `dz`, the gradient of its output (before its activation) on
 `x` (channels, width, height), added to `g`, the gradient of the convolution it was folded from, in the form
 [`keep_folded!`](@ref) keeps: the weight's multiplied straight into the layout of `g.weight` (1, 1, inputs, outputs).
-Returned, when `input` is asked for, the gradient of `x`.
+Returned, when `input` is asked for, the gradient of `x`, in `into` when it is given (of the size of `x`).
 """
-function pointwise_backward!(g::ConvNorm, layer::Pointwise, x::Array{Float32, 3}, dz::Array{Float32, 3}, input::Bool)
+function pointwise_backward!(g::ConvNorm, layer::Pointwise, x::Array{Float32, 3}, dz::Array{Float32, 3}, input::Bool;
+		into::Union{Nothing, Array{Float32, 3}} = nothing)
 	X = reshape(x, size(x, 1), :)
 	Z = reshape(dz, size(dz, 1), :)
 	LinearAlgebra.mul!(reshape(g.weight, size(X, 1), size(Z, 1)), X, transpose(Z), 1.0f0, 1.0f0)
 	g.norm.bias .+= vec(sum(Z; dims = 2))
-	input ? reshape(transpose(layer.weight) * Z, size(x)) : nothing
+	input || return nothing
+	dx = into === nothing ? Array{Float32}(undef, size(x)) : into
+	LinearAlgebra.mul!(reshape(dx, size(x, 1), :), transpose(layer.weight), Z)
+	dx
 end
 
-function depthwise_backward(layer::Depthwise, x::Array{Float32, 3}, dz::Array{Float32, 3}, input::Bool)
+function depthwise_backward(layer::Depthwise, x::Array{Float32, 3}, dz::Array{Float32, 3}, input::Bool;
+		into::Union{Nothing, Array{Float32, 3}} = nothing)
 	channels, width, height = size(x)
 	_, kw, kh = size(layer.weight)
 	sh, sw = layer.stride
@@ -175,7 +180,7 @@ function depthwise_backward(layer::Depthwise, x::Array{Float32, 3}, dz::Array{Fl
 	w = layer.weight
 	dW = zeros(Float32, size(w))
 	db = vec(sum(reshape(dz, channels, :); dims = 2))
-	dx = input ? zeros(Float32, size(x)) : nothing
+	dx = !input ? nothing : into === nothing ? zeros(Float32, size(x)) : fill!(into, 0.0f0)
 	@inbounds for ho in 1:size(dz, 3), wo in 1:size(dz, 2)
 		hs0 = (ho - 1) * sh - pt
 		ws0 = (wo - 1) * sw - pl
@@ -407,14 +412,20 @@ end
 
 dropped(x, mask) = mask === nothing ? x : x .* mask
 
-"""Kraken's `LayerNorm` of the columns of `x` (channels, columns), as [`LayerNorm`](@ref) computes it, with the normalised values and the inverse of their deviation."""
-function layer_norm_forward(norm::LayerNorm, x::AbstractMatrix{Float32})
+"""
+Kraken's `LayerNorm` of the columns of `x` (channels, columns), as [`LayerNorm`](@ref) computes it, with the normalised
+values and the inverse of their deviation; the output in `out` and the normalised values in `normed` when they are given
+(of the size of `x`), with the same operations.
+"""
+function layer_norm_forward(norm::LayerNorm, x::AbstractMatrix{Float32}; out::Union{Nothing, Matrix{Float32}} = nothing,
+		normed::Union{Nothing, Matrix{Float32}} = nothing)
 	means = sum(x; dims = 1) ./ Float32(size(x, 1))
-	centred = x .- means
+	centred = normed === nothing ? x .- means : (normed .= x .- means)
 	variances = sum(abs2, centred; dims = 1) ./ Float32(size(x, 1))
 	root = sqrt.(variances .+ norm.eps)
-	normed = centred ./ root
-	normed .* norm.weight .+ norm.bias, normed, 1.0f0 ./ root
+	normed = normed === nothing ? centred ./ root : (centred ./= root)
+	y = out === nothing ? normed .* norm.weight .+ norm.bias : (out .= normed .* norm.weight .+ norm.bias)
+	y, normed, 1.0f0 ./ root
 end
 
 """The gradient of the input of `norm`, from `dy`, its output's, and its forward pass's normalised values and inverse deviations; its weights' added to `g`."""
@@ -507,9 +518,11 @@ end
 
 """
 `body` on the line `x` (3, width, height) in training, by its network laid out for speed `net`, with the dropout of
-`seed` (none without one): the output of the neck (channels, columns) and what the backward pass needs.
+`seed` (none without one): the output of the neck (channels, columns) and what the backward pass needs. The outputs of
+the depthwise and pointwise convolutions of its blocks and stem, and the derivatives of GELU, are arrays of `workspace`
+([`kept_array`](@ref)), new ones without one.
 """
-function body_forward(body::PPOCRBody, net::FastNetwork, x::Array{Float32, 3}, seed)
+function body_forward(body::PPOCRBody, net::FastNetwork, x::Array{Float32, 3}, seed, workspace = nothing)
 	stem1, stem2a, stem2b, stem3 = net.stem
 	a = stem1(x)
 	b = stem2a(a)
@@ -518,12 +531,12 @@ function body_forward(body::PPOCRBody, net::FastNetwork, x::Array{Float32, 3}, s
 	same_maxpool!(joined, a)
 	joined[size(a, 1) + 1:end, :, :] = c
 	d = stem3(joined)
-	y = net.stem4(d)
+	y = pointwise!(kept_array(workspace, output_size(net.stem4, d)), net.stem4, d)
 	stem = (x, a, b, c, joined, d, y)
 	blocks = Vector{Any}(undef, length(net.blocks))
 	for (k, block) in enumerate(net.blocks)
 		input = y
-		token = block.token(input)
+		token = depthwise!(kept_array(workspace, output_size(block.token, input)), block.token, input)
 		se = nothing
 		mixed = token
 		if block.se !== nothing
@@ -537,10 +550,11 @@ function body_forward(body::PPOCRBody, net::FastNetwork, x::Array{Float32, 3}, s
 			se = (means, pre1, hidden, pre2, gate)
 		end
 		# GELU in place of the expanded values, its derivative kept for the backward pass
-		activated = linear_part(block.expand)(mixed)
-		derivative = similar(activated)
+		expand = linear_part(block.expand)
+		activated = pointwise!(kept_array(workspace, output_size(expand, mixed)), expand, mixed)
+		derivative = kept_array(workspace, size(activated))
 		gelu_with_derivative!(activated, derivative)
-		y = block.compress(activated)
+		y = pointwise!(kept_array(workspace, output_size(block.compress, activated)), block.compress, activated)
 		block.residual && (y .+= mixed)
 		blocks[k] = (input, token, se, mixed, activated, derivative)
 	end
@@ -594,9 +608,10 @@ activation_back(dy, pre, ::Val{:silu}) = dy .* silu_derivative.(pre)
 
 """
 The backward pass of [`body_forward`](@ref) from `dseq`, the gradient of its output (channels, columns): the gradients
-of the weights of `body` added to those of `g`.
+of the weights of `body` added to those of `g`. The gradients of the inputs of the depthwise and pointwise convolutions of
+its blocks and stem are arrays of `workspace` ([`passed_array`](@ref)), new ones without one.
 """
-function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float32})
+function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float32}, workspace = nothing)
 	net = saved.net
 	neck, gneck = body.neck, g.neck
 	features = saved.features
@@ -628,10 +643,12 @@ function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float
 	for k in length(net.blocks):-1:1
 		fast, block, gblock = net.blocks[k], body.blocks[k], g.blocks[k]
 		input, token, se, mixed, activated, derivative = saved.blocks[k]
-		dactivated = pointwise_backward!(gblock.compress, fast.compress, activated, dy, true)
+		dactivated = pointwise_backward!(gblock.compress, fast.compress, activated, dy, true;
+			into = passed_array(workspace, 1, size(activated)))
 		# through GELU, in place
 		dactivated .*= derivative
-		dinput = pointwise_backward!(gblock.expand, fast.expand, mixed, dactivated, true)
+		# the block's next gradient, in the other array, which no gradient still needed is in
+		dinput = pointwise_backward!(gblock.expand, fast.expand, mixed, dactivated, true; into = passed_array(workspace, 2, size(mixed)))
 		# with the residual, the block's output gradient, no longer needed, takes the sum
 		dmixed = fast.residual ? (dy .+= dinput) : dinput
 		dtoken = dmixed
@@ -648,7 +665,8 @@ function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float
 			gs.bias1 .+= dpre1
 			dtoken .+= (transpose(s.weight1) * dpre1) ./ Float32(size(token, 2) * size(token, 3))
 		end
-		dW, db, dy = depthwise_backward(fast.token, input, dtoken, true)
+		# the gradient of the block's input in whichever of arrays 3 and 4 dtoken, read here, is not in
+		dW, db, dy = depthwise_backward(fast.token, input, dtoken, true; into = passed_array(workspace, 3 + k % 2, size(input)))
 		keep_folded!(gblock.token, depthwise_layout(block.token isa RepDepthwise ? block.token.conv : block.token, dW), db)
 	end
 	# the stem
@@ -657,7 +675,7 @@ function body_backward!(g::PPOCRBody, body::PPOCRBody, saved, dseq::Matrix{Float
 	stem1, stem2a, stem2b, stem3 = net.stem
 	# through each ReLU, in place
 	relu_back!(dy, y)
-	dd = pointwise_backward!(gstem.stem4, net.stem4, d, dy, true)
+	dd = pointwise_backward!(gstem.stem4, net.stem4, d, dy, true; into = passed_array(workspace, 1, size(d)))
 	dW, db, djoined = dense_backward(stem3, joined, relu_back!(dd, d), true)
 	keep_folded!(gstem.stem3, dense_layout(stem.stem3, dW), db)
 	da = zeros(Float32, size(a))
@@ -699,13 +717,13 @@ prepare_layer(layer::PPOCRBody) = fast_network(layer)
 
 layer_forward(layer::PPOCRBody, x::Array{Float32, 4}, len::Int, seed, k::Int) = layer_forward(layer, x, len, seed, k, fast_network(layer))
 
-function layer_forward(layer::PPOCRBody, x::Array{Float32, 4}, len::Int, seed, k::Int, net::FastNetwork)
-	seq, saved = body_forward(layer, net, body_input(x, len), seed)
+function layer_forward(layer::PPOCRBody, x::Array{Float32, 4}, len::Int, seed, k::Int, net::FastNetwork, workspace = nothing)
+	seq, saved = body_forward(layer, net, body_input(x, len), seed, workspace)
 	head_input(seq), size(seq, 2), saved
 end
 
-function layer_backward!(grad::PPOCRBody, layer::PPOCRBody, saved, dy::Array{Float32, 4}, first_layer::Bool)
-	body_backward!(grad, layer, saved, permutedims(dy[:, 1, :, 1]))
+function layer_backward!(grad::PPOCRBody, layer::PPOCRBody, saved, dy::Array{Float32, 4}, first_layer::Bool, workspace = nothing)
+	body_backward!(grad, layer, saved, permutedims(dy[:, 1, :, 1]), workspace)
 	nothing
 end
 

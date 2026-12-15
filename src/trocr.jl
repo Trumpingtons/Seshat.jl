@@ -100,7 +100,7 @@ const TROCR_GENERATION = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_le
 
 A recognition model of a TrOCR network, which reads a line as a whole ([`TrOCRNetwork`](@ref)): its `network`, the bytes
 of each of its tokens (`tokens`, from token 0), which of them are special, as the start and end of a text (`special`),
-its beam search (`generation`, as [`TROCR_GENERATION`](@ref)), how a line is cut (`reading`) and its `metadata`. Made by
+its beam search (`generation`, as [`TROCR_GENERATION`](@ref)), how a line is cut (`reading`), its `metadata` and the folder it was read from (`folder`). Made by
 [`load_trocr`](@ref) or [`load_ndlkotenocr`](@ref); run by `recognise`.
 
 With `reading = :trocr`, a line is cut as the box around its outline and scaled to the network's square by Pillow's
@@ -119,6 +119,7 @@ struct TrOCRRecogniser <: AbstractRecogniser
 	generation::NamedTuple
 	reading::Symbol
 	metadata::Dict{String, Any}
+	folder::String
 end
 
 function Base.show(io::IO, model::TrOCRRecogniser)
@@ -416,7 +417,7 @@ function load_trocr(folder::AbstractString; start::Int = 2, generation::NamedTup
 		append!(tokens, [UInt8[] for _ in length(tokens) + 1:outputs])
 		append!(special, trues(outputs - length(special)))
 	end
-	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, config_generation(folder), generation), :trocr, Dict{String, Any}(metadata))
+	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, config_generation(folder), generation), :trocr, Dict{String, Any}(metadata), abspath(folder))
 end
 
 # The beam search of the `config.json` of `folder`, those of its entries it has
@@ -457,7 +458,7 @@ function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{
 	published = MODELS[:ndlkotenocr_archive]
 	origin = Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
 		"training_data" => published.training_data, "references" => copy(published.references)))
-	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)))
+	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)), abspath(model_folder))
 end
 
 # A TrOCR model reads single words when its metadata says so, as load_trocr marks Gujarati OCR
@@ -470,12 +471,17 @@ word ([`reads_words`](@ref)); ru-trocr-1700s from the token 0, by the beam searc
 which its model card's `generate` follows (4 beams, early stopping, 256 tokens at most, a length penalty of 1 and no
 n-gram kept from repeating); cyrillic-htr-model from the token 0, by the beam search of its generation configuration (4 beams,
 a length penalty of 2, no 3 tokens written twice, early stopping, 128 tokens at most); cyrillic-large-handwritten from
-the token 1, by the greedy search of its generation configuration, 128 tokens at most; none for another
-model.
+the token 1, by the greedy search of its generation configuration, 128 tokens at most; of a model saved by Seshat
+([`save_model`](@ref)), the token and the origin its configuration keeps (`seshat`), its beam search read from the
+configuration as for any model; none for another model.
 """
 function published_trocr(folder::AbstractString)
 	config = joinpath(folder, "config.json")
 	isfile(config) || return NamedTuple()
+	# a model saved by Seshat: the token its texts start from and where it comes from, in its configuration
+	own = get(JSON.parsefile(config), "seshat", nothing)
+	own isa AbstractDict && return (start = Int(own["decoder_start_token_id"]),
+		metadata = Dict{String, Any}(key => own[k] for (k, key) in (("origin", "seshat"), ("reads", "reads")) if haskey(own, k)))
 	sha = bytes2hex(open(SHA.sha256, config))
 	sha == MODELS[:gujarati_ocr_config].sha256 &&
 		return (generation = (beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 65, early_stopping = false),

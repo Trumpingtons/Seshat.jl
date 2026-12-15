@@ -47,12 +47,16 @@ training_layer(layer::PyLaiaConvolution, x::Array{Float32, 4}, len::Int, seed, k
 # batch normalisation) for `finish_gradient!` to carry back to the weights once for the batch, or in `grad.bias`
 function layer_backward!(grad::PyLaiaConvolution, layer::PyLaiaConvolution, saved, dy::Array{Float32, 4}, first_layer::Bool)
 	x, y, dims, conv = saved
-	dz = activation_gradient(layer.activation, y, dy)
-	grad.weight .+= NNlib.∇conv_filter(x, dz, dims)
+	dz = activation_gradient!(layer.activation, y, dy)
 	db = vec(sum(dz; dims = (1, 2, 4)))
 	layer.norm === nothing ? (grad.bias .+= db) : (grad.norm.bias .+= db)
+	same_size(conv) && return blocked_convolution_backward!(grad.weight, conv.weight, conv.pad, x, dz, first_layer)
+	grad.weight .+= NNlib.∇conv_filter(x, dz, dims)
 	first_layer ? nothing : NNlib.∇conv_data(dz, conv.weight, dims)
 end
+
+# a dropout after a convolution block can write over its output, of which its backward pass reads only the sign
+sign_kept(layer::PyLaiaConvolution) = layer.activation !== :tanh
 
 function finish_gradient!(g::PyLaiaConvolution, layer::PyLaiaConvolution)
 	layer.norm === nothing || unfold!(g.weight, g.norm, layer.weight, layer.norm)

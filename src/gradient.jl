@@ -413,6 +413,72 @@ function add!(a, b)
 	a
 end
 
+"""
+The gradient `a` (in layers, or tuples of layers) set to zero, weight by weight, to be used again: a line differentiated by
+the backward pass written by hand adds its gradient to it ([`backpropagation`](@ref)), as to one of
+`Enzyme.make_zero`.
+"""
+function zero_gradient!(a)
+	if a isa AbstractArray{<:AbstractFloat}
+		fill!(a, zero(eltype(a)))
+	elseif a isa Union{Tuple, AbstractArray}
+		foreach(zero_gradient!, a)
+	elseif !(a isa Number || a isa Symbol)
+		foreach(f -> zero_gradient!(getfield(a, f)), fieldnames(typeof(a)))
+	end
+	a
+end
+
+"""
+The arrays of a line's backward pass written by hand, used again from line to line: `kept`, one for each array the
+forward pass keeps for the backward pass, in the order it asks for them ([`kept_array`](@ref)), and `passed`, four for
+the gradients the backward pass passes from layer to layer ([`passed_array`](@ref)), each as large as the largest asked
+for. A layer that does not use them allocates its arrays as before.
+"""
+mutable struct TrainingWorkspace
+	kept::Vector{Vector{Float32}}
+	next::Int
+	passed::Vector{Vector{Float32}}
+end
+
+TrainingWorkspace() = TrainingWorkspace(Vector{Float32}[], 1, [Float32[] for _ in 1:4])
+
+"""
+An array of size `dims` in `memory`, grown when it is too small, its values those `memory` had: the array lives as long as
+`memory` does and does not grow.
+"""
+function array_in!(memory::Vector{Float32}, dims::Dims)
+	n = prod(dims)
+	length(memory) < n && resize!(memory, n)
+	unsafe_wrap(Array, pointer(memory), dims)
+end
+
+"""
+The next array of size `dims` the forward pass keeps for the backward pass, in `workspace`, which the line's next pass
+uses again; a new array without one (`nothing`). Its values are those it had.
+"""
+function kept_array(workspace::TrainingWorkspace, dims::Dims)
+	k = workspace.next
+	workspace.next += 1
+	k > length(workspace.kept) && push!(workspace.kept, Float32[])
+	array_in!(workspace.kept[k], dims)
+end
+
+kept_array(::Nothing, dims::Dims) = Array{Float32}(undef, dims)
+
+"""
+The `i`-th array of size `dims` for a gradient passed from layer to layer, in `workspace`: each asked for again
+when the gradient it held is no longer needed. A new array without one (`nothing`). Its values are those it had.
+"""
+function passed_array(workspace::TrainingWorkspace, i::Int, dims::Dims)
+	while length(workspace.passed) < i
+		push!(workspace.passed, Float32[])
+	end
+	array_in!(workspace.passed[i], dims)
+end
+
+passed_array(::Nothing, i::Int, dims::Dims) = Array{Float32}(undef, dims)
+
 function check_batch(model::AbstractRecogniser, lines, texts)
 	length(lines) == length(texts) || throw(ArgumentError("$(length(lines)) lines for $(length(texts)) texts"))
 	isempty(lines) && throw(ArgumentError("No lines to compute the loss on."))
@@ -508,8 +574,9 @@ end
 
 # by the backward pass written by hand: each layer prepared once for the batch, the gradient made whole once for it
 line_gradient(::ADTypes.NoAutoDiff, preparing::ReentrantLock, layers::Tuple, x, len, seed, target, first_trained::Int,
-	scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), guide_scale::Float32 = 0.0f0) =
-	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false, guide_scale)
+	scale::Float32 = 1.0f0; prepared = map(prepare_layer, layers), guide_scale::Float32 = 0.0f0, grads = Enzyme.make_zero(layers),
+	workspace = nothing) =
+	backpropagation(layers, x, len, seed, target, first_trained, scale; prepared, finish = false, guide_scale, grads, workspace)
 
 """
 The number of lines of `width` columns (padded) to differentiate at a time: one for each of Julia's threads, but no more than
@@ -556,11 +623,15 @@ always keep the arrays it passes from layer to layer alive for the collector, wh
 1.12 and 1.13), so a collection during its pass can crash Julia. A group's memory is that of its lines, whatever the
 size of the batch. By the backward pass written by hand, what a layer can compute once for the batch is computed once
 ([`prepare_layer`](@ref)), and the sum of the lines' gradients made whole once ([`finish_gradient!`](@ref)); and the
-loss of a decoder of guided training, when the first layer has one, is added with each line's number in `guide_scales`.
+loss of a decoder of guided training, when the first layer has one, is added with each line's number in `guide_scales`;
+each line's gradient goes to a gradient of `buffers`, one for each line of a group, set to zero
+([`zero_gradient!`](@ref)), and its pass uses the arrays of a [`TrainingWorkspace`](@ref) of `workspaces`, one for each line
+of a group too, both kept from group to group, and from batch to batch when the caller keeps them.
 """
 function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(),
 		first_trained::Int = 1, scales::AbstractVector{Float32} = ones(Float32, length(xs)),
-		guide_scales::AbstractVector{Float32} = zeros(Float32, length(xs)), lines_at_once::Integer = Threads.nthreads())
+		guide_scales::AbstractVector{Float32} = zeros(Float32, length(xs)), lines_at_once::Integer = Threads.nthreads(),
+		buffers::AbstractVector = typeof(layers)[], workspaces::AbstractVector{TrainingWorkspace} = TrainingWorkspace[])
 	total = Enzyme.make_zero(layers)
 	losses = zeros(Float32, length(xs))
 	isempty(xs) && return 0f0, total
@@ -569,6 +640,8 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 	by_hand = backend isa ADTypes.NoAutoDiff
 	prepared = by_hand ? map(prepare_layer, layers) : nothing
 	lines = group_size(size(first(xs), 1), lines_at_once)
+	by_hand && foreach(_ -> push!(buffers, Enzyme.make_zero(layers)), length(buffers) + 1:lines)
+	by_hand && foreach(_ -> push!(workspaces, TrainingWorkspace()), length(workspaces) + 1:lines)
 	one_openblas_thread(lines) do
 		for group in Iterators.partition(eachindex(xs), lines)
 			shadows = Vector{typeof(total)}(undef, length(group))
@@ -576,9 +649,10 @@ function batch_gradient(layers::Tuple, xs, lens, targets, seeds; backend::ADType
 			try
 				Threads.@threads :dynamic for j in eachindex(group)
 					i = group[j]
+					by_hand && zero_gradient!(buffers[j])
 					losses[i], shadows[j] = by_hand ?
 						line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i];
-							prepared, guide_scale = guide_scales[i]) :
+							prepared, guide_scale = guide_scales[i], grads = buffers[j], workspace = workspaces[j]) :
 						line_gradient(backend, preparing, layers, xs[i], lens[i], seeds[i], targets[i], first_trained, scales[i])
 				end
 			finally

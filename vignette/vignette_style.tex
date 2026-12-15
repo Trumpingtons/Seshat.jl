@@ -19,6 +19,28 @@
 \usepackage{fancyhdr}
 \usepackage[hidelinks]{hyperref}
 
+% Code keeps Latin Modern Mono, all but its caret, which is flat: the caret of Inconsolata, in Latin Modern Mono's width,
+% wherever a ^ is typeset in the typewriter font (code blocks, \texttt, \verb); math and other fonts keep theirs.
+% XeTeX (Tectonic) only; the same as Pollis's docs/code_caret.tex.
+\ifdefined\XeTeXinterchartoks
+\usepackage{fontspec}
+\newfontfamily\codecaretfont{Inconsolatazi4-Regular.otf}
+\makeatletter
+\newXeTeXintercharclass\codecaretclass
+\XeTeXcharclass`\^=\codecaretclass
+\newcommand{\codecaret@begin}{\ifx\f@family\ttdefault
+  \begingroup\def\codecaret@open{}\dimen@=\fontcharwd\font`0\codecaretfont
+  \advance\dimen@-\fontcharwd\font`\^\kern.5\dimen@\fi}
+\newcommand{\codecaret@end}{\ifdefined\codecaret@open\kern.5\dimen@\endgroup\fi}
+\XeTeXinterchartoks 0 \codecaretclass = {\codecaret@begin}
+\XeTeXinterchartoks 4095 \codecaretclass = {\codecaret@begin}
+\XeTeXinterchartoks \codecaretclass 0 = {\codecaret@end}
+\XeTeXinterchartoks \codecaretclass 4095 = {\codecaret@end}
+\XeTeXinterchartoks \codecaretclass \codecaretclass = {\codecaret@end\codecaret@begin}
+\makeatother
+\XeTeXinterchartokenstate=1
+\fi
+
 % ---------------------------------------------------------------- colours (as in the brochure)
 \definecolor{navy}{HTML}{1C3A5E}
 \definecolor{pblue}{HTML}{3B78B5}
@@ -71,8 +93,49 @@
   {\color{navy}\fontsize{22}{26}\selectfont\bfseries #2}\par\vspace{4pt}
   {\color{soft}\large #3}\par\vspace{5mm}}
 
-\newcommand{\nmsection}[1]{\par\vspace{5pt}{\color{navy}\large\bfseries #1}\par\vspace{1pt}}
-\newcommand{\nmsub}[1]{\par\vspace{2pt}{\color{deepamber}\bfseries #1}\par}
+% Headings, numbered as in the drill-downs, in three levels: \nmpart (Part I, II..., each from a new page), \nmsection
+% (1, 2...) and \nmsub (1.1, 1.2...); a paragraph may start with a heading of its own, \textbf{Its name.}. \nmappendix starts the
+% Appendix (a Glossary, say, as \nmsection); the References are \nmbacksection: unnumbered, in the Contents.
+\usepackage{titlesec}
+\usepackage{titletoc}
+\setcounter{secnumdepth}{2}
+\setcounter{tocdepth}{2}
+\titleformat{\section}{\color{navy}\large\bfseries}{\color{deepamber}\thesection}{0.6em}{}
+\titleformat{\subsection}{\color{navy}\normalsize\bfseries}{\color{deepamber}\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{12pt}{4pt}
+\titlespacing*{\subsection}{0pt}{8pt}{2pt}
+\newcounter{nmpart}
+\renewcommand{\thenmpart}{\Roman{nmpart}}
+\newcommand{\nmparttoc}[2]{{\color{deepamber}\MakeUppercase{\partname}~#1}\quad #2}
+\newcommand{\nmpart}[1]{%
+  \clearpage\refstepcounter{nmpart}\phantomsection
+  \addcontentsline{toc}{part}{\texorpdfstring{\protect\nmparttoc{\thenmpart}{#1}}{\partname\space\thenmpart: #1}}%
+  {\color{deepamber}\normalsize\bfseries\MakeUppercase{\partname}\enspace\thenmpart}\par\vspace{3pt}
+  {\color{navy}\fontsize{20}{24}\selectfont\bfseries #1}\par\vspace{4pt}
+  {\color{amber}\rule{\linewidth}{1.2pt}}\par\vspace{10pt}}
+\newcommand{\nmsection}[1]{\section{#1}}
+\newcommand{\nmsub}[1]{\subsection{#1}}
+\newcommand{\nmbacksection}[1]{\section*{#1}\addcontentsline{toc}{section}{#1}}
+% The Appendix, after the Parts: a heading of its own, from a new page, and sections lettered A, B...
+\newcommand{\nmappendix}{%
+  \clearpage\appendix\phantomsection
+  \addcontentsline{toc}{part}{\texorpdfstring{{\protect\color{deepamber}\protect\MakeUppercase{\appendixname}}}{\appendixname}}%
+  {\color{navy}\fontsize{20}{24}\selectfont\bfseries\appendixname}\par\vspace{4pt}
+  {\color{amber}\rule{\linewidth}{1.2pt}}\par\vspace{10pt}}
+% The back matter, the References, from a new page, set apart in the Contents
+\newcommand{\nmbackmatter}{\clearpage\addtocontents{toc}{\protect\addvspace{12pt}}}
+% The Contents: parts in the colours of their headings; sections and subsections as in the drill-downs
+\titlecontents{part}[0pt]{\addvspace{12pt}\color{navy}\bfseries}{}{}{\hfill\contentspage}[\addvspace{2pt}]
+% Room for subsection numbers such as 17.10 before their titles
+\makeatletter
+\renewcommand*{\l@subsection}{\@dottedtocline{2}{1.5em}{2.8em}}
+\makeatother
+% The front page ends with the Contents, below the key facts; the text starts on an odd page, a blank page before it
+% when the Contents end on an odd one
+\newcommand{\nmcontents}{%
+  \tableofcontents
+  \clearpage
+  \ifodd\value{page}\else\thispagestyle{empty}\null\clearpage\fi}
 \newcommand{\gt}{\,{\color{deepamber}\bfseries ›}\,}
 \newcommand{\menupath}[1]{{\bfseries\color{navy}#1}}
 \newcommand{\fn}[1]{\texttt{\small #1}}
