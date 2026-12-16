@@ -1,44 +1,21 @@
 % Pollis Domain Packages: Seshat.jl
 % Compile from this folder with: julia -e 'using PollisTeX; display(compile("Seshat.tex"))'
 % The values of How it was checked come from the comparisons with Kraken and PyTorch run on the days the text names.
-\input{vignette_style}
+\documentclass{pollis}
+\title{Seshat: reading historical manuscripts and printed books in Julia}
+\subtitle{Finding the lines of a page, reading them, and training the reading model further, with the models Kraken runs, without Python}
+\kicker{Automated Text Recognition}
+\series{Domain Packages}
+\author{2026 Antonio Saragga Seabra}
+\date{3 December 2026}
+\license{MIT}
+\contact{contact@pollis.org}
+\credit{Package written and checked with Claude Code (Anthropic) in Pollis.}
 \usetikzlibrary{calc}
 \usepackage{listings}
 \usepackage{graphicx}
 \usepackage{longtable}
 
-% A package Pollis needs for a page of its own, not one that reproduces a paper: its own header, key facts and credit
-\renewcommand{\vignetteauthor}{Antonio Saragga Seabra}
-\renewcommand{\vignettedate}{3 December 2026}
-\renewcommand{\vignettelicense}{MIT}
-\fancyfoot[L]{\footnotesize\color{soft}\textbf{Pollis}\enspace Domain Packages\enspace·\enspace\nmtheme}
-\renewcommand{\nmhead}[3]{%
-  \renewcommand{\nmtheme}{#1}%
-  \thispagestyle{fancy}%
-  \begin{minipage}[c]{13mm}\pollislogo{11mm}\end{minipage}%
-  \begin{minipage}[c]{\dimexpr\linewidth-13mm\relax}
-    {\color{navy}\Large\bfseries Pollis}\enspace{\color{soft}Domain Packages}\hfill
-    {\color{deepamber}\small\bfseries\MakeUppercase{#1}}
-  \end{minipage}\par\vspace{7mm}
-  {\raggedright\color{navy}\fontsize{22}{26}\selectfont\bfseries #2\par}\vspace{4pt}
-  {\color{soft}\large #3}\par\vspace{5mm}}
-\renewcommand{\factsheet}[4]{%
-  \begin{tcolorbox}[enhanced, colback=pale, colframe=pale, boxrule=0pt, sharp corners,
-    left=7pt, right=7pt, top=5pt, bottom=5pt, fontupper=\small]
-  \begin{tabularx}{\linewidth}{@{}>{\leavevmode\bfseries\color{navy}}p{27mm}>{\leavevmode}X@{}}
-  Purpose & #1\\
-  Models & #2\\
-  Package & #3\\
-  Checked & #4
-  \end{tabularx}
-  \end{tcolorbox}}
-\renewcommand{\nmcredit}{%
-  \par\vfill
-  \begin{minipage}[b]{0.78\linewidth}\footnotesize\color{soft}
-  Package written and checked with Claude Code (Anthropic) in Pollis.\par
-  \textcopyright\ 2026 \vignetteauthor\enspace·\enspace Licensed under \vignettelicense\enspace·\enspace\vignettedate
-  \end{minipage}\hfill
-  \begin{minipage}[b]{0.18\linewidth}\raggedleft\pollislogo{9mm}\par\vspace{2pt}{\footnotesize contact@pollis.org}\end{minipage}}
 \newcolumntype{R}{>{\raggedleft\arraybackslash}X}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
@@ -62,34 +39,34 @@
 \begin{document}
 \emergencystretch=3em
 
-\nmhead{Automated Text Recognition}
-  {Seshat: reading historical manuscripts and printed books in Julia}
-  {Finding the lines of a page, reading them, and training the reading model further, with the models Kraken runs, without Python}
+\maketitle
 
-\factsheet
-  {To find the lines of text on a photographed page of a manuscript or an early printed book, read them with a trained
-   model, and train that model further on a few transcribed pages of your own, giving the same lines and the same
-   text as Kraken.}
-  {BLLA, the line-finding (segmentation) model Kraken runs by default, which finds the lines and the blocks of text. Three reading
-   (recognition) models: CATMuS Medieval 1.6.2, for Old and Middle French, Latin, Spanish, Italian and other languages;
-   CATMuS-Print, for printed books from the 16th to the 21st century; or any reading model Kraken runs, saved as a Core ML
-   file (\texttt{.mlmodel}) or as safetensors (\texttt{.safetensors}), Kraken 7.2's default.}
-  {\package{Seshat}{https://github.com/Trumpingtons/Seshat.jl}, MIT. It runs the networks with NNlib.jl, works out
-   how to change their weights with a backward pass written by hand (or with Enzyme.jl), changes them with
-   Optimisers.jl, reads page files with EzXML.jl and images with FileIO.jl, and draws outlines with LibGEOS.jl.}
-  {Reading, against Kraken 7.2, the 7,059 lines of the ICDAR 2026 test pages: the same text on every line. Finding the
-   lines of its 91 pages: the same 6,924 lines, with the same baselines, outlines, blocks and reading order, to the
-   pixel. Training, against PyTorch: the gradient of every weight within a few millionths of its largest value, and two
-   steps of AdamW within 0.00015 of the largest change. Kraken loads a model trained further and saved by Seshat, its
-   probabilities within 0.0000016 of Seshat's.}
+\begin{factsheet}
+\fact{Purpose}{To find the lines of text on a photographed page of a manuscript or an early printed book, read them with a trained
+  model, and train that model further on a few transcribed pages of your own, giving the same lines and the same
+  text as Kraken.}
+\fact{Models}{BLLA, the line-finding (segmentation) model Kraken runs by default, which finds the lines and the blocks of text. Three reading
+  (recognition) models: CATMuS Medieval 1.6.2, for Old and Middle French, Latin, Spanish, Italian and other languages;
+  CATMuS-Print, for printed books from the 16th to the 21st century; or any reading model Kraken runs, saved as a Core ML
+  file (\texttt{.mlmodel}) or as safetensors (\texttt{.safetensors}), Kraken 7.2's default.}
+\fact{Package}{\package{Seshat}{https://github.com/Trumpingtons/Seshat.jl}, MIT. It runs the networks with NNlib.jl, works out
+  how to change their weights with a backward pass written by hand (or with Enzyme.jl), changes them with
+  Optimisers.jl, reads page files with EzXML.jl and images with FileIO.jl, and draws outlines with LibGEOS.jl.}
+\fact{Checked}{Reading, against Kraken 7.2, the 7,059 lines of the ICDAR 2026 test pages: the same text on every line. Finding the
+  lines of its 91 pages: the same 6,924 lines, with the same baselines, outlines, blocks and reading order, to the
+  pixel. Training, against PyTorch: the gradient of every weight within a few millionths of its largest value, and two
+  steps of AdamW within 0.00015 of the largest change. Kraken loads a model trained further and saved by Seshat, its
+  probabilities within 0.0000016 of Seshat's.}
+\end{factsheet}
 
 \noindent\emph{Seshat, the ancient Egyptian goddess of writing and record-keeping, was the Mistress of Scribes and
 the Lady of the House of Books.}
 
-\nmcontents
+\tableofcontents
+\mainmatter
 
-\nmpart{Reading a page}
-\nmsection{The models}
+\part{Reading a page}
+\section{The models}
 \textbf{What the package does.} Reading a manuscript by computer takes two steps. First, a \emph{line-finding model}
 (a segmentation model) looks at the photograph of a page and finds each line of text: the line its letters sit on (its
 \emph{baseline}) and the shape around it (its \emph{outline}). Then a \emph{reading model} (a recognition model) looks
@@ -161,7 +138,7 @@ Systems sets the readings of other systems beside Seshat's.
 {\scriptsize\color{soft} A line over steps goes around them.}
 \end{center}
 
-\nmsub{Where the models are kept}
+\subsection{Where the models are kept}
 Each model Seshat runs by name is a Julia \emph{artifact}: a folder of files that a package names in its
 \texttt{Artifacts.toml}, by a fingerprint of the folder's content (its git tree hash), and that Julia's package manager
 installs once in the Julia depot, in \texttt{\textasciitilde/.julia/artifacts}, under that fingerprint. The folder holds
@@ -230,7 +207,7 @@ folder it was saved to, which \fn{save\_model} takes, and \fn{load\_model} and \
 path. Pollis keeps them in the folder \texttt{models/atr} of its Cabinet.
 
 \newpage
-\nmsection{From a page image to its text}
+\section{From a page image to its text}
 \begin{valuetable}{@{}P{25mm} P{40mm} L@{}}
 Step & Function & What it does \\ \midrule
 Example & \fn{example\_document} & An example document downloaded by name, its page images and, in \texttt{ground\_truth}, an ALTO file of each page's transcription: \texttt{:leipzig\_ms758}, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, from CREMMA Medieval LAT (CC BY 4.0) \\
@@ -249,7 +226,7 @@ Training & \fn{fine\_tune}, \fn{save\_model} & The model trained further on tran
 Description & \fn{write\_model\_summary}, \fn{model\_record} & A JSON description of a reading or line-finding model, for programs that do not run Julia: its layers, each with what it does, its number of weights and the size of what it passes on, its alphabet or the kinds of object it finds, and the information stored with its weights; and the model as one row of a table of models, every entry of its metadata a column \\
 \end{valuetable}
 
-\nmsub{Use}
+\subsection{Use}
 Seshat is installed from its repository, with \texttt{Pkg.add(url =
 "https://github.com/Trumpingtons/Seshat.jl")}. Started with \texttt{julia -t auto}, Julia uses every processor core to
 read the lines and to train. A page that already has an ALTO or PAGE file with its lines is read from it,
@@ -288,7 +265,7 @@ the folder given, each page in ALTO and PAGE XML, named after its image (\texttt
 document in hOCR, plain text and LaTeX, named as asked (\texttt{ms758.hocr.html}, \texttt{ms758.txt},
 \texttt{ms758.tex}); \texttt{formats} chooses among them. Each file is printed as it is written.
 
-\nmsection{Finding the lines}
+\section{Finding the lines}
 BLLA looks at the page in colour, scaled to 1,800 pixels high. Its network has three
 groups of layers:
 \begin{itemize}
@@ -348,7 +325,7 @@ draws:
   1}).
 \end{itemize}
 
-\nmsub{What is Kraken's and what is Julia's}
+\subsection{What is Kraken's and what is Julia's}
 BLLA comes from Kraken's repository; everything that runs it in Seshat is written in Julia, apart from one
 geometry library and the general libraries that read images and files.
 \begin{itemize}
@@ -402,7 +379,7 @@ Sobel, in \fn{image\_features} & scikit-image \fn{filters.sobel} & The edges of 
 \fn{rotate\_patch} & SciPy \fn{affine\_transform} & A patch turned level, for the cut along the line \\
 \end{valuetable}
 
-\nmsub{Pages in black and white: Kraken's binarisation}
+\subsection{Pages in black and white: Kraken's binarisation}
 Some line-finding models were trained on pages in black and white, each pixel ink or paper, and take such pages
 only: their files say so (their colour mode, \texttt{one\_channel\_mode}, is \texttt{"1"}), as do those of the models
 of Sofer Mahir, BiblIAlong02 among them. Kraken does not binarise a page when it finds its lines: its users binarise
@@ -444,7 +421,7 @@ them, the filters reflect the page there. On a page drawn for Seshat's tests, ei
 background with a stain, every step gives the values SciPy gives, within $10^{-15}$, and the page in black and white is
 Kraken's, all 1,300,000 pixels.
 
-\nmsub{Toplines}
+\subsection{Toplines}
 A line-finding model draws a line along the baseline, the line its letters stand on, or, if it was trained so, along
 the \emph{topline}, the line its letters hang from, as Hebrew letters hang from the line ruled for them; its file says
 which (\texttt{topline} is true). The network finds a topline as it finds a baseline, and \fn{segment} draws it in the
@@ -457,7 +434,7 @@ as for a baseline. The lines go into ALTO and PAGE files as Kraken writes them, 
 \fn{load\_segmenter(:biblialong02)} reads such a model (see Medieval Hebrew: BiblIAlong02). On the drawn page above, it
 finds the same 10 toplines and 2 blocks of text as Kraken 7.2, with the same points and outlines, to the pixel.
 
-\nmsection{Reading the lines}
+\section{Reading the lines}
 \begin{itemize}
 \item \textbf{Line images.} Each line is cut out of the page along its outline, with everything outside the outline
   left white. A straight baseline is rotated level, and a bent one is straightened piece by piece, as Kraken does with
@@ -471,7 +448,7 @@ finds the same 10 toplines and 2 blocks of text as Kraken 7.2, with the same poi
   confident the model was.
 \end{itemize}
 
-\nmsub{The network of CATMuS Medieval, layer by layer}
+\subsection{The network of CATMuS Medieval, layer by layer}
 CATMuS Medieval, like BLLA, is data, not a program. Its file,
 \texttt{catmus-medieval-1.6.0.mlmodel} (16 MB), holds three things: the network's \textbf{weights}, the numbers it
 learnt in training; its \textbf{alphabet} (Kraken's \emph{codec}), which character each of the network's outputs
@@ -619,7 +596,7 @@ for every layer. Two other choices calculate it automatically (\emph{automatic d
 (\texttt{AutoEnzyme()}) and Mooncake (\texttt{AutoMooncake()}), through DifferentiationInterface (\emph{The gradient},
 below).
 
-\nmsub{The network of PP-OCRv6 [Medium]}
+\subsection{The network of PP-OCRv6 [Medium]}
 PP-OCRv6 [Medium] is saved in one safetensors file, \texttt{medium.safetensors} (64 MB): its 15.9 million weights,
 the 1,622 characters it writes, and its size, medium, of the three Kraken builds. Seshat builds its network from that
 file, as Kraken's \texttt{kraken/lib/ppocr} builds it, and reads it with the same functions as the other reading models:
@@ -655,7 +632,7 @@ that a line allocates little more than its probabilities, and are let go once a 
 (\fn{free\_buffers!}). \fn{fine\_tune} trains PP-OCRv6 further, as Kraken does (\emph{Fine-tuning PP-OCRv6
 [Medium]}, below).
 
-\nmsection{The scripts of the world}
+\section{The scripts of the world}
 The table groups the scripts of the world by the kind of their writing system, from alphabets to pictographic
 scripts, and gives for each the direction its lines are read in and what there is to read it with, on 10 December 2026:
 \begin{itemize}
@@ -785,7 +762,7 @@ Olmec & -- & -- & -- & -- & -- & -- \\
 \bottomrule
 \end{longtable}}
 
-\nmsection{The direction of writing}
+\section{The direction of writing}
 Scripts run in different directions: the Latin, Greek and Cyrillic alphabets in lines from left to right; Hebrew,
 Syriac and Arabic in lines from right to left; Chinese and Japanese, laid out in the traditional way, in columns from
 top to bottom, the first column on the right; Mongolian and Manchu in columns from top to bottom, the first on the
@@ -815,7 +792,7 @@ Mirror Writing & \texttt{"horizontal-lr"}, on the page turned over & \texttt{:L}
 \end{tabularx}
 \end{center}
 
-\nmsub{What \texttt{text\_direction} changes}
+\subsection{What \texttt{text\_direction} changes}
 The line-finding network draws the same four maps whatever the direction; \texttt{text\_direction} changes only two
 things in what \fn{segment} draws from them, as in Kraken. First, which end a line starts at. The maps of starts
 and ends settle it when the map of starts is higher than that of ends by more than 0.2 at one end, and lower by more
@@ -829,7 +806,7 @@ block are ordered among themselves, and the block as a whole among the lines out
 straightens each line along its baseline, so that the baseline runs from left to right, its start first: a column is
 laid on its side, its top on the left, and the reading network reads it as it reads a line across the page.
 
-\nmsub{Strong characters}
+\subsection{Strong characters}
 Unicode gives every character a direction class. The letters of a left-to-right script, the Latin, Greek and Cyrillic
 alphabets, and also Chinese characters, Japanese kana and the Mongolian script, are \emph{strong} left to right (class
 L); Hebrew letters are strong right to left (class R), and Arabic, Syriac and Thaana letters are too (class AL).
@@ -837,7 +814,7 @@ Digits, punctuation, spaces and the marks written over or under a letter have no
 \emph{weak} or \emph{neutral}, and take the direction of the characters around them. The base direction of a line
 decides where a stretch of text in the other direction goes, and where the weak and neutral characters at its ends go.
 
-\nmsub{Automatic (by the First Strong Character)}
+\subsection{Automatic (by the First Strong Character)}
 With \texttt{base\_direction = nothing}, the default of \fn{recognise}, each line gets its own base direction: the
 direction of its first strong character, digits, punctuation and spaces passed over (rules P2 and P3 of the Unicode
 Bidirectional Algorithm), or left to right when it has none. The algorithm is applied to the characters in the order
@@ -849,7 +826,7 @@ wrong on a line that mixes the two directions when its leftmost strong character
 Hebrew line that ends, on the left, with a word in Latin letters is taken as left to right, and a Latin line that
 starts with a Hebrew word as right to left, and their stretches of text come out in the wrong order.
 
-\nmsub{Left to Right}
+\subsection{Left to Right}
 With \texttt{base\_direction = :L}, every line is left to right, whatever its characters, and the lines are found with
 \texttt{"horizontal-lr"}. A line wholly in a left-to-right script comes out as with the automatic choice. The two
 differ on a line in Latin letters that starts with a word in Hebrew, Syriac or Arabic, as when a Christian Hebraist
@@ -858,7 +835,7 @@ reading order, where the automatic choice would take the whole line as right to 
 manuscripts and printed books in the Latin, Greek and Cyrillic alphabets, and of the medieval manuscripts CATMuS
 Medieval was trained on.
 
-\nmsub{Right to Left: Hebrew, Syriac and Arabic}
+\subsection{Right to Left: Hebrew, Syriac and Arabic}
 The network reads a line image from left to right, so it gives the characters of a line in the order they appear on
 the page, the leftmost first (\emph{display order}). Unicode, however, stores a text in the order it is read
 (\emph{logical order}), which for Hebrew starts at the right. Kraken 7.2 converts between the two with its own version
@@ -895,7 +872,7 @@ Latin alphabet is then taken as written from left to right, and its text comes o
 \texttt{base\_direction = :R} gives every line of a Hebrew, Syriac or Arabic manuscript the direction right to left,
 whatever its characters, as Kraken's documentation advises: the direction of the training data.
 
-\nmsub{Medieval Hebrew: BiblIA\_01}
+\subsection{Medieval Hebrew: BiblIA\_01}
 \fn{load\_model(:biblia)} reads BiblIA\_01 (\href{https://doi.org/10.5281/zenodo.5468286}{\color{pblue}Zenodo
 10.5281/zenodo.5468286}, CC BY-SA 4.0), Daniel Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square
 script, a reading model Kraken runs, installed the first time it is used. It was trained on the BiblIA dataset
@@ -921,7 +898,7 @@ the other two. The article gives BiblIA\_01 an accuracy of 97.24\% on its test p
 19 of the catalogue it does not say. Its word error rate, 8.5\% on all, counts 5,852 words where \fn{error\_rates}
 counts 6,311.
 
-\nmsub{Medieval Hebrew: BiblIAlong02}
+\subsection{Medieval Hebrew: BiblIAlong02}
 \fn{load\_segmenter(:biblialong02)} reads BiblIAlong02, Daniel Stökl Ben Ezra's line-finding model of medieval Hebrew
 manuscripts, from the repository of Sofer Mahir on GitHub (\texttt{dstoekl/\allowbreak sofer\_mahir}, under CC
 BY-NC-SA 4.0, which covers the BiblIA dataset and the model's weights: for non-commercial use only), downloaded the
@@ -951,7 +928,7 @@ the ends of the lines of the facing page, titles and notes added later, the libr
 outlines of the dataset were probably drawn with BiblIAlong02 and then corrected, and it may have been trained on these
 pages, so the comparison favours it.
 
-\nmsub{Old Cyrillic: Generic Old Cyrillic}
+\subsection{Old Cyrillic: Generic Old Cyrillic}
 \fn{load\_model(:generic\_old\_cyrillic)} reads Generic Old Cyrillic (\href{https://doi.org/10.5281/zenodo.7755483}{\color{pblue}Zenodo
 10.5281/zenodo.7755483}, CC BY 2.0), Achim Rabus, Walker Riggs Thompson and Daniel Stökl Ben Ezra's model of Old
 Cyrillic in uncial and semi-uncial hands of the 11th to the 16th century, a reading model Kraken runs, installed the
@@ -965,7 +942,7 @@ default segmentation model, Seshat cuts, prepares and reads each line as Kraken 
 each step the same, with the same probability to four decimals, and the same text. The codex is among the manuscripts the model was trained on, so these lines
 check the port, not the model.
 
-\nmsub{Church Slavonic: crnn-ctc-church-slavonic}
+\subsection{Church Slavonic: crnn-ctc-church-slavonic}
 \fn{load\_model(:crnn\_church\_slavonic)} reads crnn-ctc-church-slavonic (\texttt{achimrabus/\allowbreak
 crnn-ctc-church-slavonic} on Hugging Face, Apache 2.0), Achim Rabus's model of Church Slavonic manuscripts, installed
 the first time it is used. It is the network of PyLaia (\nmcite{puigcerver2017}{Puigcerver, 2017}) written in his own
@@ -982,7 +959,7 @@ PyTorch from his code with his weights loaded: the likeliest character at each s
 to four decimals, and the same text. Seshat writes the model as a PyLaia folder or an ONNX file, its slope and its
 centred lines with it, except for its label 131, a tab, which PyLaia's \texttt{syms.txt} cannot hold.
 
-\nmsub{Greek: CLLG Polytonic Greek Model, a model of Greek minuscule and PP-OCRv5 Greek}
+\subsection{Greek: CLLG Polytonic Greek Model, a model of Greek minuscule and PP-OCRv5 Greek}
 \fn{load\_model(:cllg\_polytonic\_greek)} reads CLLG Polytonic Greek Model (\href{https://doi.org/10.5281/zenodo.23999544}{\color{pblue}Zenodo
 10.5281/zenodo.23999544}, CC BY 4.0), Antonia Karamolegkou, Thibault Clérice and their co-authors' model of printed
 polytonic Greek, with the Latin of translations and apparatus, installed the first time it is used. It is a network of
@@ -1037,7 +1014,7 @@ Greek minuscule, letters alone & 3,345 & 12.96\% & 56.32\% \\
 el\_PP-OCRv5\_mobile\_rec, Government Gazette (NFC) & 2,532 & 0.56\% & 3.15\% \\
 \end{valuetable}
 
-\nmsub{Printed Arabic: OpenITI Printed Arabic}
+\subsection{Printed Arabic: OpenITI Printed Arabic}
 \fn{load\_model(:openiti\_arabic)} reads OpenITI Printed Arabic (\nmcite{kiessling2022}{Kiessling, 2022}, CC0 1.0),
 Benjamin Kiessling's base model of printed Arabic, a reading model Kraken runs, installed with Seshat. It
 was trained on the Arabic lines of the Open Islamicate Texts Initiative's printed data (\texttt{OpenITI/\allowbreak
@@ -1089,7 +1066,7 @@ Fine-tuned on Ibn Qutayba & 1.68\% (7.73\%) & 1.68\% (7.73\%) \\
 \end{valuetable}
 Leaving out the vowel signs changes none of the fine-tuned model's rates.
 
-\nmsub{Top to Bottom: Columns from the Right}
+\subsection{Top to Bottom: Columns from the Right}
 With \texttt{text\_direction = "vertical-rl"}, the lines are columns: where the maps do not settle it, a column starts
 at its top; of two columns side by side, the right one comes first; of two one above the other, as on a page written
 in two bands, the upper one. Each column is laid on its side and read like a line, and its characters are put in order
@@ -1101,13 +1078,13 @@ finds whole columns on such a page, and not rows of characters, is best seen on 
 a line-finding model trained on pages written in columns can be loaded instead. Small characters set beside a column,
 such as Japanese \emph{furigana}, may be found as columns of their own.
 
-\nmsub{Top to Bottom: Columns from the Left}
+\subsection{Top to Bottom: Columns from the Left}
 With \texttt{text\_direction = "vertical-lr"}, the same, the columns taken from the left: the layout of the
 traditional Mongolian script, and of Manchu, written in an alphabet taken from it. The Mongolian script is strong left
 to right, so the text of a column, read from top to bottom, keeps its order with \texttt{base\_direction = nothing}.
 Here too, a reading model trained on the script is needed.
 
-\nmsub{Mirror Writing: Leonardo da Vinci's notebooks}
+\subsection{Mirror Writing: Leonardo da Vinci's notebooks}
 Leonardo da Vinci wrote most of his notebooks in mirror writing: each line runs from right to left, and each letter is
 drawn backwards, so the page reads normally only in a mirror. \texttt{base\_direction = :R} is not enough for such a
 page, because it changes only the order of the letters, not their shape, and a reading model trained on ordinary hands
@@ -1132,7 +1109,7 @@ poorly, and training it further on a few transcribed pages of the same notebooks
 the margins, frequent in notebooks, can be taken for lines of text, and their order may not follow the writer's. A line written
 the ordinary way on the same page, as Leonardo did when he wrote for others, is backwards on the turned page.
 
-\nmsection{Beyond Kraken: words in red ink, and crossed out in red}
+\section{Beyond Kraken: words in red ink, and crossed out in red}
 Medieval scribes often wrote some words in red ink (\emph{rubrication}): a running title, the start of a section, or
 the name of an authority quoted and the place quoted. A model Kraken runs reads a line in grey and gives back only its letters, and
 CATMuS Medieval sees only shades of grey, so a red word comes out like any other. Seshat therefore measures the colour
@@ -1180,7 +1157,7 @@ The text is set in a font of your choice, Junicode by default, with the characte
 just as Pollis Medieval Supplement has the four characters of CATMuS Medieval's alphabet that Junicode~2 lacks. With
 \texttt{right\_to\_left}, each line is set from the right.
 
-\nmsection{The context of a line: lexicons and language models}
+\section{The context of a line: lexicons and language models}
 A model of reading has a set of output characters, its model alphabet: Kraken's codec, Tesseract's unicharset,
 PaddleOCR's \texttt{character\_list}, PyLaia's \texttt{syms.txt}. A model trained with CTC gives, at each step along
 the line, the probability of each of them, or of none. Its network sees the line around each step, so it learns some
@@ -1246,8 +1223,8 @@ A language model, as a lexicon, must be written as the model writes: in the same
 same Unicode form (see the next section). One estimated from texts whose abbreviations are expanded penalises the
 abbreviations a model of graphematic transcription reads; its weight decides how far it may overrule the network.
 
-\nmsection{Language models of characters: the theory}
-\nmsub{n-grams of characters}
+\section{Language models of characters: the theory}
+\subsection{n-grams of characters}
 A language model of characters gives the probability of a line of text as the product of the probability of each of
 its characters given those before it. An n-gram model shortens that history to the $n-1$ characters before: a six-gram
 model, as Teklia's, treats the text as a Markov chain of order five,
@@ -1263,7 +1240,7 @@ that ends it, then from the four-gram, down to the characters alone. Katz's \emp
 only for the n-grams not seen (\nmcite{katz1987}{Katz, 1987}); \emph{interpolation} mixes the shorter history's
 probability into every n-gram's.
 
-\nmsub{Modified Kneser--Ney smoothing}
+\subsection{Modified Kneser--Ney smoothing}
 Kneser and Ney (\nmcite{kneser1995}{1995}) subtract a fixed discount $D$ from each count, and give the probability so
 freed to the shorter history, whose distribution they estimate differently: not from how often a character occurs, but
 from the number of different characters it follows (its \emph{continuation count}). A character frequent only after a
@@ -1285,7 +1262,7 @@ the others, $N_k(h\,\cdot)$ the number of characters seen $k$ times after $h$ ($
 characters alone are interpolated with the same probability for every character and for an unknown one. $\gamma(h)$ is
 the share of probability the discounts free after $h$, so the probabilities after each history still add up to one.
 
-\nmsub{The ARPA format, SRILM and KenLM}
+\subsection{The ARPA format, SRILM and KenLM}
 An ARPA file lists, for each n-gram, the base-10 logarithm of its probability and, for one that is the history of longer
 ones, its back-off weight. It is read by back-off whatever the smoothing that wrote it: the probability of $c$ after $h$
 is that of the n-gram $hc$ when the file holds it, else the back-off weight of $h$ times the probability of $c$ after
@@ -1302,7 +1279,7 @@ KenLM (\nmcite{heafield2011}{Heafield, 2011}), in C++ too, estimates interpolate
 from the ARPA file. \fn{CharacterLanguageModel}\texttt{(texts)} estimates as \texttt{lmplz} does, in memory, with its
 fallback and without pruning, and \fn{CharacterLanguageModel}\texttt{(path)} reads the ARPA file of either toolkit.
 
-\nmsub{Merging the network and the language model: CTC beam search}
+\subsection{Merging the network and the language model: CTC beam search}
 The network of a model trained with CTC reads the whole line before any character is chosen: its bidirectional LSTM
 layers make the outputs at each step depend on the line on both sides of it (\nmcite{graves2006}{Graves et al., 2006}).
 The language model comes in afterwards, but not after the text is decided: it takes part in deciding it. The beam search
@@ -1329,7 +1306,7 @@ argument of its decoding, and torchaudio's score of a word, the bonus, stays at 
 it. They are chosen on lines whose text is known, as the weight of 0.5 and bonus of 1 of NewsEye Austrian above, and a
 language model estimated from texts of another kind than the lines may need a lower weight.
 
-\nmsub{When a language model makes the reading worse}
+\subsection{When a language model makes the reading worse}
 A language model of characters does not always lower the error rate. johnlockejrr's PyLaia model of CATMuS Medieval
 (\href{https://huggingface.co/johnlockejrr/pylaia_catmus_medieval}{\color{pblue}johnlockejrr/pylaia\_catmus\_medieval},
 MIT), trained on the lines of CATMuS Medieval (\nmcite{clerice2024}{Clérice et al., 2024}), writes in CATMuS's
@@ -1369,7 +1346,7 @@ leave characters out, for three reasons that add up:
 A weight and a bonus chosen on CATMuS's validation lines, never on the test lines, are what would show whether the
 language model can help this model at all.
 
-\nmsub{Making a language model of characters}
+\subsection{Making a language model of characters}
 \fn{estimate\_language\_model}\texttt{(texts; order = 6)} makes a new model from lines of text, with interpolated
 modified Kneser-Ney smoothing as above, and measures it on lines it was not estimated from: \fn{split\_lines} sets a
 share of the lines aside at random (\texttt{validation\_share}, 0.1, and \texttt{seed}), a model of the others is
@@ -1404,8 +1381,8 @@ show_rates(system_rates([name => view_readings(pages, v) for (name, v) in views]
 \end{verbatim}
 }
 
-\nmpart{Transcriptions and their measures}
-\nmsection{Conventions of a transcription}
+\part{Transcriptions and their measures}
+\section{Conventions of a transcription}
 Before a page is transcribed, by hand or by a model, three decisions fix what its text records. A model writes as the
 lines it was trained on were transcribed, and only with the characters of its model alphabet, so the same decisions
 are made, once, for every model:
@@ -1433,7 +1410,7 @@ fine-tuned on the lines of Nero E VI, which CATMuS Medieval transcribes with the
 \emph{Fine-tuning PyLaia models}). A lexicon or a language model of characters, too, is written in the conventions of
 its texts, and favours them.
 
-\nmsub{Corpus conventions}
+\subsection{Corpus conventions}
 A model learns its conventions from the corpus it was trained on, and its model alphabet shows them. Four corpora of
 medieval manuscripts, and Teklia's copies of others, show how far they differ:
 \begin{itemize}
@@ -1464,8 +1441,8 @@ own too: Esposalles's are written as characters separated by spaces, with \textt
 reads them; IAM's with a space before each mark of punctuation (\emph{reference .}). Such a text is brought back to
 plain text before it is used to fine-tune a model or to measure one.
 
-\nmsection{The characters of a transcription}
-\nmsub{The document alphabet and the model alphabet}
+\section{The characters of a transcription}
+\subsection{The document alphabet and the model alphabet}
 Two alphabets meet when a reading model reads a document. The \textbf{document alphabet} is the set of characters the
 document itself uses, with how often each appears: it belongs to the document, and can be known only from an
 authoritative transcription of it, or of documents like it, so that most documents have none. The
@@ -1477,7 +1454,7 @@ the Unicode form of the model's, and \fn{fine\_tune} with \texttt{resize = :unio
 A character of the model alphabet missing from the document alphabet is never needed, though the model may still
 write it by mistake.
 
-\nmsub{Counting the characters}
+\subsection{Counting the characters}
 Before a model reads a document, the characters you expect can be checked against the model alphabet: a character
 missing from it can never be read. \fn{transcription\_text} gives the text of a transcription: the lines of an ALTO or
 PAGE file, a \texttt{.txt} file, or a folder of them in the order of their names. \fn{count\_characters} counts its
@@ -1513,7 +1490,7 @@ write_alphabet("alphabet.json", :NFD => decomposed, :NFC => composed)
 \end{verbatim}
 }
 
-\nmsection{Measuring the text read}
+\section{Measuring the text read}
 \fn{error\_rates} gives the character error rate (CER) and the word error rate (WER) of a text read, measured against
 its authoritative transcription, made by hand and checked. Each may be a text or a list of lines. The CER is the number of
 characters to add, remove or change to turn the text read into the authoritative transcription (their \emph{Levenshtein distance}),
@@ -1533,7 +1510,7 @@ write_comparison("comparison.json", [("folio_12r.jpg", text_read, truth)])
 \end{verbatim}
 }
 
-\nmsection{What the text read holds}
+\section{What the text read holds}
 Three functions look into a text once read, with or without an authoritative transcription. \fn{word\_frequencies} counts
 each word of all the pages, the most frequent first; a word is a run of letters, marks and digits, after Unicode's form NFC,
 so that a letter and its accent written apart or together count as one, and in lower case unless \texttt{fold\_case = false}.
@@ -1548,7 +1525,7 @@ show_uncertain_lines(uncertain_lines(pages, predictions; top = 20))
 \end{verbatim}
 }
 
-\nmsection{Measures of ATR benchmarks}
+\section{Measures of ATR benchmarks}
 Four more measures score a transcription as the benchmarks of the field score it, each computed as the benchmark's own
 code computes it. \fn{baseline\_scores} gives the baseline precision, recall and F-value of cBAD, by the evaluation
 scheme of READ-BAD (\nmcite{gruning2018}{Grüning et al., 2018}), as Transkribus's TranskribusBaseLineEvaluationScheme
@@ -1567,7 +1544,7 @@ error_rate_mean(text_read, truth)
 \end{verbatim}
 }
 
-\nmsection{Several readings side by side}
+\section{Several readings side by side}
 A reading is a name with the lines read on each page, under the name of the page's image without its extension
 (\fn{page\_stem}): \fn{page\_readings} gives one from pages or their ALTO or PAGE files, written by any system, and
 \fn{model\_readings} from a recognition model reading the lines of the pages given, those of an authoritative
@@ -1582,7 +1559,7 @@ show_rates(system_rates(readings, transcribed_pages("truth")))
 \end{verbatim}
 }
 
-\nmsection{Authoritative transcription from a text without line breaks}
+\section{Authoritative transcription from a text without line breaks}
 To train a model further, you need the text of each line of a page. Often a page has already been transcribed, in a
 printed edition or a typed text, but without its line breaks. \fn{align\_text} cuts such a transcription into the
 page's lines, ready for \fn{fine\_tune}:
@@ -1615,8 +1592,8 @@ write_texts("p024.alto.xml", "p024.gt.xml", aligned)
 \end{verbatim}
 }
 
-\nmpart{Training further}
-\nmsection{Fine-tuning}
+\part{Training further}
+\section{Fine-tuning}
 A model trained on many manuscripts reads a new one fairly well; trained a little further on a few transcribed pages of
 that manuscript (\emph{fine-tuning}), it reads it much better. \fn{fine\_tune} trains a reading model further on the
 lines of transcribed ALTO or PAGE files, as Kraken 7.2's \texttt{ketos train -i} trains the model it loads, with
@@ -1670,7 +1647,7 @@ Kraken's settings except for the number of lines in a batch.
   transcriptions.
 \end{itemize}
 
-\nmsub{AdamW}
+\subsection{AdamW}
 The optimiser is the rule that decides how far to move each weight at each step. AdamW
 (\nmcite{loshchilov2019}{Loshchilov and Hutter, 2019}) is Kraken's default. It is Adam (\nmcite{kingma2015}{Kingma
 and Ba, 2015}), which adapts the size of the step to each weight, together with a slight pull of every weight towards
@@ -1680,7 +1657,7 @@ which are always added together, and Seshat keeps only their sum. AdamW is given
 twice, which comes to what PyTorch's two steps add up to, decay included; the sum is also counted twice in the length
 of the gradient that is cut down to 1.
 
-\nmsub{Other optimisers}
+\subsection{Other optimisers}
 \texttt{optimiser} takes any rule of Optimisers.jl in place of AdamW, for example \texttt{Optimisers.Adam(1e-4)}, the
 optimiser and learning rate CATMuS Medieval was trained with. The rule is the whole choice, its learning rate and
 weight decay included, so that no setting of \fn{fine\_tune} stands for something another rule does not have. The
@@ -1689,7 +1666,7 @@ the gradient and the rule's memory, plus a decay in proportion to the weight, as
 do. Kraken's other optimisers, Adam, SGD and RMSprop, are in Optimisers.jl too (\texttt{Adam}, \texttt{Momentum},
 \texttt{RMSProp}), but only AdamW has been checked against PyTorch (see below).
 
-\nmsub{Learning rate, warm-up, schedules and a frozen network}
+\subsection{Learning rate, warm-up, schedules and a frozen network}
 As in Kraken, all off by default.
 \begin{itemize}
 \item \textbf{Learning rate.} \texttt{learning\_rate} sets the size of the steps (Kraken's \texttt{-{}-lrate}).
@@ -1726,7 +1703,7 @@ As in Kraken, all off by default.
   start, so releasing the backbone adds none.
 \end{itemize}
 
-\nmsub{Distortion}
+\subsection{Distortion}
 Distortion (in machine learning, \emph{augmentation}) makes a few transcribed pages go further: the network sees each
 line a little differently each time, as another scribe, scan or page might show it. With \texttt{augment = true}, each
 training line is distorted at random each time it is trained on, by Kraken 7.2's 13 distortions of a manuscript line,
@@ -1779,7 +1756,7 @@ image at the centres of the corner pixels, where torchvision places them at thei
 of the same kinds as Kraken's, but not the very same values. The random numbers of the distortions come from the same
 \texttt{rng} as the shuffling and the dropout, so a run with distortion does not repeat the dropout of a run without it.
 
-\nmsub{Batches and threads}
+\subsection{Batches and threads}
 The lines of a batch are worked on at the same time, one on each of Julia's threads, so a batch keeps the processor busy
 only when it has a line for each core. \texttt{batch\_size = :auto}, the default, is therefore the number of the
 computer's cores (\texttt{Sys.CPU\_THREADS}), with Julia started with a thread for each (\texttt{julia -t auto}). A
@@ -1794,7 +1771,7 @@ computer's memory can hold, at about 0.75~GB for a line of 2,000 columns. A batc
 group, not of 64 lines. The gradients of the lines are added up in their order, so that the threads, and the order in
 which they finish, do not change the sum.
 
-\nmsub{The gradient}
+\subsection{The gradient}
 \texttt{backend = NoAutoDiff()}, the default, calculates the gradient by a backward pass written in Seshat for each
 layer. The forward pass of a line keeps what each layer's backward pass will need, and the backward pass then works from
 the gradient of the CTC loss at the output back to the first convolution, layer by layer:
@@ -1836,7 +1813,7 @@ can crash Julia. With Enzyme, the garbage collector is therefore switched off wh
 frees memory after it. Mooncake gives the same gradient without that problem, but on CATMuS Medieval's lines it takes
 about ten times longer than Enzyme.
 
-\nmsub{Fine-tuning PP-OCRv6 [Medium]}
+\subsection{Fine-tuning PP-OCRv6 [Medium]}
 PP-OCRv6 is trained further with Kraken 7.2's settings for it, not those of a VGSL model:
 \begin{itemize}
 \item \textbf{Optimiser.} \texttt{KrakenMuon(5e-4)}, Kraken's AdamW+Muon (\texttt{MuonWithAuxAdam}). The weight
@@ -1883,7 +1860,7 @@ included, gets a wrong gradient: 204 of its 235 tensors in training. \texttt{ket
 therefore trains it with wrong gradients; on MPS it does not. To check Seshat against PyTorch on the processor, the
 gradient of each batch normalisation's output is laid out as its input before its backward pass.
 
-\nmsub{PyLaia Engine Models}
+\subsection{PyLaia Engine Models}
 Teklia publishes 14 PyLaia models on Hugging Face (\href{https://huggingface.co/Teklia}{\color{pblue}huggingface.co/Teklia}),
 each a folder of the three files PyLaia publishes a model in (see \emph{Fine-tuning PyLaia models}, below), under the MIT
 licence, which \fn{load\_model} reads. All have one network: four convolutions of 12, 24, 48 and 48 channels, a max
@@ -1948,7 +1925,7 @@ give them. A dash: not given. \texttt{norhand-v2}'s test set has 1,830 lines, an
 as \texttt{norhand-v3}'s test set has. \texttt{esposalles}'s language model raises its error, the character's from
 0.76\% to 1.04\% and the word's from 2.62\% to 3.38\%, in every version of its model card since January 2024.
 
-\nmsub{Fine-tuning PyLaia models}
+\subsection{Fine-tuning PyLaia models}
 PyLaia (\nmcite{tarride2024}{Tarride et al., 2024}) is Teklia's library for reading lines, built on PyTorch, whose
 models are published as a folder of three files: \texttt{model}, the description of the network; \texttt{weights.ckpt},
 a checkpoint of PyTorch Lightning with its weights; and \texttt{syms.txt}, its characters. \fn{load\_model} reads such a
@@ -2029,7 +2006,7 @@ reads a PyLaia folder, or an ONNX file Seshat saved a model to, without its weig
 which reads each line at its own height), and its characters. \fn{fine\_tune}\texttt{(source; model = folder)} thus fine-tunes a PyLaia model in one call, and
 \fn{save\_best\_model} saves the best model of its training as a folder.
 
-\nmsub{What is not carried over from Kraken}
+\subsection{What is not carried over from Kraken}
 Gradient accumulation (adding up the gradients of several batches before a step), which a larger batch also gives, is
 not in \fn{fine\_tune}. Texts written from right to left are put in order as Kraken does (see above). \texttt{ketos train -i}
 loads the model, trains it with PyTorch Lightning, on a graphics card when there is one, saves a copy after each epoch
@@ -2037,7 +2014,7 @@ loads the model, trains it with PyTorch Lightning, on a graphics card when there
 \texttt{-{}-weights-format coreml}). \fn{fine\_tune} does the same in one function, on the processor's threads, and
 returns the best model with a report of its epochs, which \fn{save\_model} saves in either format.
 
-\nmsub{The options of \fn{fine\_tune}}
+\subsection{The options of \fn{fine\_tune}}
 Every keyword of \fn{fine\_tune}\texttt{(model, pages)} for a reading model trained with the CTC loss. Where the
 defaults differ, they are given for a model Kraken runs in VGSL (as CATMuS Medieval), for PP-OCRv6 and for PyLaia, in
 that order.
@@ -2094,7 +2071,7 @@ files; and \texttt{top} (10), the lines read better and worse listed in the test
 \texttt{adam\_beta}, \texttt{normalisation} (\texttt{:NFC}), \texttt{resize} (\texttt{:fail} or \texttt{:union}),
 \texttt{exact}, \texttt{rng}, \texttt{verbose} and \texttt{on\_epoch}.
 
-\nmsection{Saving a fine-tuned model}
+\section{Saving a fine-tuned model}
 \fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
 \fn{load\_model} read, or a PyLaia model as a folder, which PyLaia and \fn{load\_model} read; and either as an ONNX
 file, which ONNX Runtime runs and \fn{load\_model} reads.
@@ -2223,7 +2200,7 @@ result = fine_tune(:leipzig_ms758; sets = (validation = ["UBL_Ms758_230r"],
 \end{verbatim}
 }
 
-\nmsection{Fine-tuning a layout model}
+\section{Fine-tuning a layout model}
 \fn{fine\_tune}\texttt{(segmenter, pages; validation)} trains a layout model, such as Kraken's default segmentation
 model (BLLA, \nmcite{kiessling2020}{Kiessling, 2020}), further on pages whose lines and regions are marked, as Kraken 7.2's
 \texttt{ketos segtrain -i} trains it. Each page is read with \fn{read\_layout}: the baseline of each line and the outline
@@ -2282,7 +2259,7 @@ result = fine_tune_layout("ms758/ground_truth"; epochs = 20, lag = 8, held_out =
 \end{verbatim}
 }
 
-\nmsection{Fine-tuning PP-DocLayoutV4}
+\section{Fine-tuning PP-DocLayoutV4}
 \fn{fine\_tune}\texttt{(layout\_model, pages; validation)} trains PP-DocLayoutV4 further on pages whose regions are
 marked, with their kinds and their reading order, as the technical report of PaddleOCR-VL-1.8 trains it
 (\nmcite{cui2026}{Cui et al., 2026}, section 2.2.4) and as PaddleDetection trains PP-DocLayoutV3, whose code for it is
@@ -2374,7 +2351,7 @@ Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
 10 & 10.76 & 0.565 & 0.878 & 9.01 \\
 \end{valuetable}
 
-\nmsection{Fine-tuning TrOCR models}
+\section{Fine-tuning TrOCR models}
 \fn{fine\_tune} trains the TrOCR models of a Vision Transformer encoder and TrOCR's decoder: TRIDIS v2, TrOCR
 Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model. It does not train cyrillic-large-handwritten,
 of a DINOv2 encoder and a RoBERTa decoder, nor NDLkotenOCR. A TrOCR model does not read a line into a prediction for
@@ -2388,7 +2365,7 @@ tuned, report = fine_tune(model, drawn.training; validation = drawn.validation)
 save_model("trocr-medieval-base-tuned", tuned)
 \end{verbatim}}
 
-\nmsub{What is trained}
+\subsection{What is trained}
 The text of each line is written in the tokens of the model's tokenizer, RoBERTa's byte-level BPE, from its start
 to its end; Seshat's tokens are transformers' on 13 texts, with the tokenizers of both models checked below, among them Latin with its marks of abbreviation, polytonic
 Greek and Russian in the spelling of the 18th century. The decoder is given the model's starting token and the tokens
@@ -2402,7 +2379,7 @@ beam search, and the model of the lowest character error rate is returned. \fn{s
 transformers and Seshat read: the weights in the file's own names, the configuration with the token its texts start
 from and its beam search, and where it comes from.
 
-\nmsub{The gradient, checked against transformers}
+\subsection{The gradient, checked against transformers}
 The backward pass is written by hand, in products and sums of arrays, as for Seshat's other models. Its loss and
 the gradients of all 478 weights were compared with those of transformers 5.27.1 and PyTorch 2.14.0, dropout off, on
 two lines each: for TrOCR Medieval Base, a line of Leipzig, Universitätsbibliothek, Ms 758, folio 228r, and the same
@@ -2420,7 +2397,7 @@ ru-trocr-1700s, transformers in Float64 & 3.041388 & 3.041323 & 3.2e-4 & 2.9e-3 
 key's score of a query the same amount, which the softmax takes away, their gradient is 0, and both give rounding
 of about 1e-7.
 
-\nmsub{The memory of a training step}
+\subsection{The memory of a training step}
 Of each block of the encoder, the training keeps for the backward pass the normalised values of its two
 normalisations, its queries, keys and values, the output of its heads and the input of its GELU, about 18 MB for a
 line; the backward pass computes again, as the forward pass computed them, the attention's probabilities (16 MB of
@@ -2437,7 +2414,7 @@ Lines, trained & Time, first & Time & Allocated, first (MiB) & Allocated (MiB) &
 process, with Julia, the model (1.3 GB) and its gradient (1.3 GB); each line at once adds about 0.2 GB. A step
 of TrOCR-base takes 0.85 s a line at 4 lines at once, and half that with the encoder kept.
 
-\nmsub{TrOCR models and accelerators}
+\subsection{TrOCR models and accelerators}
 The training of a TrOCR model suits accelerators, the GPUs of NVIDIA, AMD and Apple and Google's TPUs, better than that
 of Seshat's models trained with CTC:
 \begin{itemize}
@@ -2478,8 +2455,8 @@ weights: 5.3 GB for TrOCR-base's 334 million weights and 8.9 GB for TrOCR-large'
 products and sums of arrays are what Reactant.jl compiles through XLA for NVIDIA's and AMD's GPUs and for TPUs.
 
 
-\nmpart{Models of other kinds}
-\nmsection{The interface of a model}
+\part{Models of other kinds}
+\section{The interface of a model}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
 of it (its \emph{interface}). The models Kraken runs, in either of its formats, are \fn{LineRecogniser} and
 \fn{BaselineSegmenter}; PP-OCRv6 is a \fn{PPOCRRecogniser}.
@@ -2505,7 +2482,7 @@ Function & What the model provides \\ \midrule
 backward pass, its backward pass; a model whose layers have no backward pass of their own is trained with Enzyme or
 Mooncake (\fn{backend}).
 
-\nmsection{Tesseract}
+\section{Tesseract}
 Tesseract (\nmcite{smith2007}{Smith, 2007}), an engine of optical character recognition made for printed pages, has its
 layout analysis run whole, by its own library, in an extension Seshat loads with \fn{using Tesseract\_jll}.
 \fn{TesseractSegmenter()} is that layout analysis, which finds the blocks and lines of a page by rules, from the tab-stops the page was set with,
@@ -2556,7 +2533,7 @@ Tesseract counts them, 934,148 for Latin's model, as the header of its network s
 for a character, or for a mark that comes only after another in Tesseract's codes, as the breathings and accents of
 Greek capitals in the model of Ancient Greek; the blank is its last output, where Kraken's models keep it first.
 
-\nmsection{Japanese: NDLOCR-Lite and NDLkotenOCR-Lite}
+\section{Japanese: NDLOCR-Lite and NDLkotenOCR-Lite}
 PARSeq (\nmcite{bautista2022}{Bautista and Atienza, 2022}) reads a line as a whole rather than step by step along it:
 a Vision Transformer encodes the line image, scaled to a fixed size, and a decoder writes its characters one after the
 other, then reads them all again, each given the others before and after it. \fn{load\_model(:ndlocr\_lite)} gives a
@@ -2595,7 +2572,7 @@ On NDLkotenOCR-Lite's four example pages, Seshat keeps the same 200 boxes as ONN
 and finds the same 57 lines as NDLkotenOCR-Lite's own code, in the same order, with the same text, all 1,049 of their
 characters.
 
-\nmsection{TrOCR models}
+\section{TrOCR models}
 \textbf{Medieval manuscripts with TrOCR: TRIDIS v2.} TrOCR (\nmcite{li2023}{Li et al., 2023}) also reads a line as a
 whole: a Vision Transformer encodes the line image, scaled to a square, and a Transformer decoder writes its text a token
 at a time, each token a piece of a word. \fn{load\_model(:tridis\_v2)} gives the \fn{TrOCRRecogniser} of TRIDIS v2
@@ -2783,7 +2760,7 @@ to the left, then scaled to 384 pixels a side; four texts kept, no three tokens 
 the 17 lines that NDLkotenOCR-Lite's RTMDet finds on its example page of the \emph{Taketori monogatari}, Seshat writes
 the same texts as Transformers, its decoder's outputs within 0.01, in 12 s for the page on an Apple M4.
 
-\nmsection{Models read from ONNX}
+\section{Models read from ONNX}
 \textbf{What Seshat reads of ONNX.} An ONNX file holds a network as a graph: its nodes, each an operator of ONNX
 applied to tensors, as \texttt{MatMul}, a product of matrices; its weights; and its constants. ONNX Runtime runs such a
 graph node by node, and can run any graph whose operators it has. Seshat has no part of ONNX Runtime: it reads the
@@ -2824,7 +2801,7 @@ MMDetection that hold them, as \texttt{backbone.stem.0.weight}; \fn{model\_recor
 its neck and the blocks of its CSP layers. All 184 of NDLkotenOCR-Lite's fit. A graph with another operator, or of another network, stops as it is read. Running ONNX graphs in general
 would take an interpreter of all of ONNX's operators, and it would only run a model: it could not train one.
 
-\nmsection{The reading models of PaddleOCR}
+\section{The reading models of PaddleOCR}
 \textbf{PP-OCRv6 as PaddlePaddle publishes it.} PaddleOCR's PP-OCRv6 (\nmcite{zhang2026}{Zhang et al., 2026}) has two
 models of its own, saved as safetensors files with the names of their port to Transformers, which Seshat reads into
 networks it computes in Julia. \fn{load\_segmenter(:pp\_ocrv6\_medium\_det)} gives a \fn{PaddleDetSegmenter} of
@@ -3048,7 +3025,7 @@ characters, of which the model reads nothing; without it, page 0001 would have 1
 without them by the model. The closing bracket and quotation mark of lines 11 and 55 are read, but their boxes lie
 outside the outlines of the lines found, so that scoring by position counts them as missed and as added.
 
-\nmsection{The regions of a page: PP-DocLayoutV4 and PaddleOCR-VL}
+\section{The regions of a page: PP-DocLayoutV4 and PaddleOCR-VL}
 \textbf{The regions of a page: PP-DocLayoutV4.} PP-DocLayoutV4, the layout model of PaddleOCR-VL-1.8
 (\nmcite{cui2026}{Cui et al., 2026}), finds the regions of a page rather than its lines: 25 kinds of region (text,
 vertical text, titles, tables, images, formulas, headers, footnotes, page numbers\ldots), each a quadrilateral, the
@@ -3193,8 +3170,8 @@ which has no Latin letters, writes digits and Bengali letters for it, 20.45\% of
 English beside Bengali (\texttt{ben+eng}), Tesseract reads that page better, 10.13\%, but reads some Bangla as English on
 the others.
 
-\nmpart{Checks, timing and profiling}
-\nmsection{How it was checked}
+\part{Checks, timing and profiling}
+\section{How it was checked}
 A rewrite is faithful when it gives what the original gives on the same input. On 27 November 2026, finding the lines
 and reading them were run both in Julia and in Kraken on the test pages of the ICDAR 2026 Competition on Multilingual
 Medieval Handwriting Recognition (\nmcite{clerice2026}{Clérice and Kiessling, 2026}). On 28 November 2026, the measure
@@ -3231,7 +3208,7 @@ BiblIAlong02 finds the toplines and outlines of that page as Kraken does. They a
 it back. With \texttt{SESHAT\_TEST\_BACKENDS=true}, the gradients by Enzyme and Mooncake are tested against
 PyTorch's too.
 
-\nmsub{The character error rate of CATMuS Medieval on the test pages}
+\subsection{The character error rate of CATMuS Medieval on the test pages}
 Since \fn{recognise} reads the same text as Kraken, it scores as Kraken does. Scored as the competition scores (the
 transcription of each line with its words joined by single spaces, in NFD, the lines of each language counted
 together):
@@ -3246,7 +3223,7 @@ Task 1, the average of French, Latin and Spanish & 9.29\% & 32.24\% \\
 Task 1, as the competition publishes Kraken's & 9.30\% & 32.24\% \\
 \end{valuetable}
 
-\nmsub{PP-OCRv6 [Medium]}
+\subsection{PP-OCRv6 [Medium]}
 On 7 December 2026, PP-OCRv6 [Medium] was run both in Julia and in Kraken on the seven pages of the example, folios
 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, and the output of each part of its network was compared on
 three lines of folio 228r.
@@ -3270,7 +3247,7 @@ Error rates & 5.2\% of characters and 28.3\% of words on the lines BLLA finds, a
 
 GitHub's runners check the text of the 257 lines again on each system, with each matrix library.
 
-\nmsub{Fine-tuning PP-OCRv6 [Medium]}
+\subsection{Fine-tuning PP-OCRv6 [Medium]}
 The gradient of PP-OCRv6 [Medium] on the two drawn lines and two steps of AdamW+Muon were compared with PyTorch's on
 the processor, each batch normalisation's gradient laid out as its input (\emph{A fault of PyTorch on the processor},
 above); the package's tests hold every sampled value of the gradient within 0.0005 of the largest of its tensor, the
@@ -3312,7 +3289,7 @@ and 10 (Kraken's), against 3. Seshat's model added more spaces (13, against 5); 
 such as \emph{m} for \emph{i}, \emph{l} for \emph{h} and \emph{g} for \emph{t}, reading 20 lines of folio 230r worse
 than the published model and 10 better. Seshat took 105 minutes, Kraken 38.5.
 
-\nmsub{Fine-tuning PyLaia models}
+\subsection{Fine-tuning PyLaia models}
 Himanis's loss and gradient on the line of the package's tests, with the text ``sicut ait ps quoniam apud te est fons
 vite ideo'', were compared with PyLaia 1.1.2's on PyTorch 1.13.1 (\texttt{LaiaCRNN} without its dropout, PyLaia's
 \texttt{CTCLoss}): the loss 15.4538765 against PyTorch's 15.4538784; the gradient of each of its 38 groups of weights,
@@ -3344,7 +3321,7 @@ rows, within $2 \times 10^{-7}$ of Seshat's probabilities, and as each line alon
 the same tensors and gives the same outputs, and saved as a folder it gives the same three files as the model it came
 from.
 
-\nmsub{What the check does not cover}
+\subsection{What the check does not cover}
 \begin{itemize}
 \item \textbf{Other processors.} The images and outlines follow the arithmetic of Pillow, NumPy and GEOS as built for
   Apple's processors. Kraken on a computer whose Pillow rounds multiplications and additions separately can differ from
@@ -3365,7 +3342,7 @@ from.
   random generator, not PyTorch's, so a training does not follow Kraken's step for step.
 \end{itemize}
 
-\nmsection{Seshat and Kraken timed}
+\section{Seshat and Kraken timed}
 The models ported to Seshat read what they read when Kraken runs them, so the two engines can also be compared on how long they take. On 6 December 2026, both found
 and read the lines of the seven pages of the example, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758,
 with BLLA and CATMuS Medieval 1.6.2, the same files in both.
@@ -3389,7 +3366,7 @@ lines somewhat faster. Both read the six pages of the benchmark with the same mi
 and a word error rate of 19.8\%. How Seshat came to these times, from 4~min~37~s and 3~min~34~s, is the subject of
 \emph{The benchmark: each change measured} below.
 
-\nmsub{PP-OCRv6 [Medium], run by Seshat and by Kraken}
+\subsection{PP-OCRv6 [Medium], run by Seshat and by Kraken}
 PP-OCRv6 [Medium] (\nmcite{kiessling2026}{Kiessling, 2026}), the recognition model Kraken runs by default from
 Kraken 7.3, is run by Kraken 7.2 with \texttt{-m} naming its file, and by Seshat with \texttt{recognition = :ppocr\_medium}. On the same seven pages, Julia and PyTorch each on one
 thread and Accelerate in its default mode, as above, Kraken on 6 December and Seshat on 7 December 2026, each read the lines BLLA finds and the lines of the
@@ -3420,7 +3397,7 @@ CATMuS Medieval run by Kraken and 9.5 times slower than run by Seshat, with twic
 abbreviation marks of the manuscript, as CATMuS Medieval does, but mistakes more letters, as \emph{Sntut} for
 \emph{Sicut} and \emph{uerla} for \emph{uerba}.
 
-\nmsub{Where the time goes: Seshat and Kraken on one page}
+\subsection{Where the time goes: Seshat and Kraken on one page}
 \begin{figure}[h]
 \centering
 \includegraphics[width=\linewidth]{resources/transcription_flowchart_0119.png}
@@ -3523,7 +3500,7 @@ With each block's product in a small matrix used again (\emph{The convolutions},
 256 filters takes 0.46 s against 0.64 s and 267 MiB against 403, its output layer 2.4 MiB against 70, and CATMuS
 Medieval's second of 13 by 3 0.58 s against 0.62 s, the copying of its patches now as long as its products.
 
-\nmsection{The benchmark: each change measured}
+\section{The benchmark: each change measured}
 Seshat's benchmark, in the folder \texttt{benchmark} of the package, measures each change to Seshat on the same pages:
 how well it reads, how long it takes, and how much memory it holds and allocates. Each set of pages is fixed to a
 commit, a revision of Wikisource or a checksum, and each case runs in a Julia process of its own, so that its first run
@@ -3558,7 +3535,7 @@ Allocated & The memory Julia allocated: in the median warm run, or in the whole 
 GC & The share of the run's time in Julia's garbage collector \\
 \end{valuetable}
 
-\nmsub{The baseline: Seshat 0.1.80}
+\subsection{The baseline: Seshat 0.1.80}
 Measured on 14 December 2026 with Julia 1.13.4 on an Apple M4 with 16 GB, Julia on 10 threads and Accelerate the
 matrix library. Fine-tuning ran with each model's own defaults of \fn{fine\_tune}, for three epochs on the 141 lines of
 the four training folios, the lines of each batch differentiated up to ten at a time, one a thread.
@@ -3585,7 +3562,7 @@ PyLaia Himanis & 20.94\% & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 &
 \noindent The error rates of fine-tuning are those of the two held-out folios, before and after the three epochs;
 beside the times and the memory, they show whether a change leaves the result of the training as it was.
 
-\nmsub{Change: lines differentiated at once}
+\subsection{Change: lines differentiated at once}
 In Seshat 0.1.80 the lines of a batch of fine-tuning were differentiated one a thread, up to ten at a time on the M4,
 as many as half the memory holds. \fn{fine\_tune}'s keyword \texttt{lines\_at\_once} now sets the most at a time,
 by default 4, for every kind of model, and the user can choose another number. The lines' gradients are added in their
@@ -3645,7 +3622,7 @@ PyLaia Himanis & up to 10 & 12.12\% & 53.93\% & 82.8 s & 18.3 s & 4,279 & 160.8 
 baseline's. The times are those of the lines of the Leipzig folios: lines of other widths, other models and other
 computers give others, and a user can measure them with the benchmark's sweep (\texttt{run.jl sweep}).
 
-\nmsub{Change: OpenBLAS on one thread while lines are differentiated together}
+\subsection{Change: OpenBLAS on one thread while lines are differentiated together}
 OpenBLAS keeps one pool of threads for the whole session. Each line waiting for its part of a product keeps its core
 busy, so that with as many lines as cores the pool's threads wait for a core. Seshat 0.1.82 runs OpenBLAS on one
 thread while more than one line is differentiated at a time, and restores its threads after; Accelerate and oneMKL are
@@ -3677,7 +3654,7 @@ PP-OCRv6 [Medium] trains faster at four lines at a time than at one, as with Acc
 products on one thread differ in their last bits from those on four, so that the results of the training at one line
 at a time differ from those at two and at four, which are the same.
 
-\nmsub{Change: one gradient for each line at once, used again}
+\subsection{Change: one gradient for each line at once, used again}
 In Seshat 0.1.82 each line of a batch of fine-tuning had a gradient of its own, of the size of the model's weights,
 made new and filled with zeros, and the batch's gradient was their sum. Now each of the lines differentiated at once
 has one gradient, set to zero and used again from line to line and from batch to batch, and the lines' gradients are
@@ -3696,7 +3673,7 @@ PyLaia Himanis & 0.1.82 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 
 allocated. The epochs of PP-OCRv6 [Medium], 10\% longer, are within the spread of its epochs at 4 lines at a time
 noted above. Transcription is not changed, and its table is the baseline's.
 
-\nmsub{Change: convolutions by blocks of patches in training, and activations in place}
+\subsection{Change: convolutions by blocks of patches in training, and activations in place}
 The convolutions that keep a line's size, Kraken's and PyLaia's, are now computed in training as Seshat reads with
 them, by blocks of patches, where Seshat 0.1.82 used NNlib's convolutions: in the backward pass the patches of a
 block are gathered and multiplied by the gradient of the output for the weights' gradient, and the product of that
@@ -3720,7 +3697,7 @@ PyLaia Himanis & 0.1.82 & 12.12\% & 53.93\% & 84.5 s & 22.3 s & 3,841 & 161.6 & 
 allocate 22\% to 27\% less. The epochs of PP-OCRv6 [Medium] are as long as before. The peak of CATMuS Medieval 1.6.2 was 4,166 MiB in one run and 4,970 MiB in another. Transcription is
 not changed, and its table is the baseline's.
 
-\nmsub{Change: PP-OCRv6's GELU and depthwise convolutions in the workspace, and PP-DocLayoutV4's decoder}
+\subsection{Change: PP-OCRv6's GELU and depthwise convolutions in the workspace, and PP-DocLayoutV4's decoder}
 The derivative of GELU and the outputs and gradients of the depthwise convolutions of PP-OCRv6's blocks now take
 arrays of the workspace too. In fine-tuning PP-DocLayoutV4, the decoder's proposals, attention scores, values and
 the inputs of its feed-forward layers are arrays of a workspace, used again from batch to batch, as is the
@@ -3773,8 +3750,8 @@ performance cores and six efficiency cores; the pointwise convolutions, the prod
 most of the rest. Less memory allocated in PP-OCRv6's passes shortens the epoch little: what would shorten it is
 more of the threads at work, or the products on a faster device.
 
-\nmpart{Printed books and fields of application}
-\nmsection{Printed books: Newton's Principia}
+\part{Printed books and fields of application}
+\section{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
 \emph{Principia} (\nmcite{newton1687}{Newton, 1687}) is in Latin, in roman and italic type. It uses the long s, æ and
 œ, and q; as a short form of \emph{-que}; it has woodcut diagrams set into the text, with points labelled by letters,
@@ -3785,7 +3762,7 @@ copy. The text is the typed edition of EEBO-TCP (A52251, CC0), typed from anothe
 oe for œ, keeps the hyphens at the ends of lines but not the line breaks, and leaves out the running heads, catchwords
 and printer's marks.
 
-\nmsub{Reading}
+\subsection{Reading}
 On six pages (6, 9, 37, 57, 141 and 176), Seshat reads all 229 lines that BLLA, run by Kraken 7.2, found exactly as the models Kraken runs
 read them, with the same text on every line, with CATMuS-Print and with two other
 models, McCATMuS (\nmcite{chague2024}{Chagué, 2024}) and CATMuS Medieval. They were compared with TCP's text, the lines
@@ -3799,7 +3776,7 @@ None writes the long s: CATMuS-Print writes its texts in a Unicode form (NFKD) t
 mathematics, the line-finding model cuts fractions and powers, which are stacked above one another, into pieces, and
 every model is near 30\%.
 
-\nmsub{Authoritative transcription and training further}
+\subsection{Authoritative transcription and training further}
 TCP's text of each page was cut into the page's lines by \fn{align\_text}, using CATMuS-Print's readings, the default
 list of characters written differently, and \texttt{restore = "æÆ"}, and written into the page's ALTO file by
 \fn{write\_texts}. With \texttt{exclude}, the lines were left out whose text has a raised number, which TCP puts within
@@ -3845,7 +3822,7 @@ an epoch took 385 to 474 s; after 5 epochs, both ways had a character error rate
 Saved by \fn{save\_model} as a \fn{.traineddata} file, the trained model is read by Tesseract 5.1, which reads the 95
 lines kept back with the words Seshat reads with it, with the model's lexicon, on every line.
 
-\nmsub{Reading with a lexicon}
+\subsection{Reading with a lexicon}
 A lexicon is a list of the words a reading prefers. Each model of tessdata\_best holds one, and \fn{Lexicon(model)}
 gives it: Latin's (\fn{"lat"}) has 217,370 words. \fn{recognise} reads with a lexicon given as \texttt{lexicon}: a model
 of tessdata\_best with its own by default (\texttt{lexicon = :model}), any other model only when one is given. For a
@@ -3877,7 +3854,7 @@ such as the words with q; for \emph{-que}, so that the penalty falls on right re
 with it. Tesseract's model of Latin, trained on text set in modern fonts, misreads more of this type, and more of its
 misreadings are near words of its lexicon, which brings back 2.7 of its 44.2 points of word error rate.
 
-\nmsection{Printed books in Chinese}
+\section{Printed books in Chinese}
 NDLOCR-Lite and NDLkotenOCR-Lite read Japanese, whose writing shares most of its characters with Chinese. On 9 December
 2026 they were tried on 56 pages of Chinese Wikisource, 14 of each of four books, every page proofread or validated
 there. Two are in Simplified characters, printed in rows: the State Council Gazette (国务院公报) of 1990 (issue 7) and the Ministry
@@ -3915,7 +3892,7 @@ PaddleOCR-VL-1.6 and 0.867 for NDLkotenOCR-Lite. PP-OCRv6 [Medium], the model of
 (\fn{:ppocr\_medium}), has 1,622 characters and no Chinese one, and reads nothing on these pages. Four books are a small
 sample of Chinese print.
 
-\nmsection{Fields of application}
+\section{Fields of application}
 Seshat reads whatever a model Kraken runs reads. From one field to the next, what changes is the script, the language, the
 layout of the page and the direction of writing, which decide the reading model, \texttt{text\_direction} and whether
 the model is trained further on pages of the document itself.
@@ -3928,7 +3905,7 @@ Leonardo da Vinci's codices & The Codex Atlanticus, Arundel and Leicester, the F
 Classical works in medieval copies & Lucretius in Leiden; the Venetus A of the \emph{Iliad}; the Clarke Plato & CATMuS Medieval for Latin; a model of Greek & Left to Right \\
 \end{valuetable}
 
-\nmsub{Medieval manuscripts}
+\subsection{Medieval manuscripts}
 CATMuS Medieval is the model of this field; its error rates on the ICDAR 2026 test pages are those of \emph{How it was
 checked}, from 3.98\% of characters in French to 25.92\% in Czech, which it never learnt. \fn{fine\_tune} trains it
 further on a few transcribed pages of a manuscript it reads poorly. The two books of hours of John, Duke of Berry, the
@@ -3938,7 +3915,7 @@ a Gothic book hand, but most of each page is painting: a few lines under a minia
 which the line-finding model may take for lines, and painted initials that a reading model may leave out. Their rubrics
 in red are what \fn{ink\_colours} tells apart; the gold of the calendar's great feasts is not one of its colours.
 
-\nmsub{Early printed books: Latin, English and Italian}
+\subsection{Early printed books: Latin, English and Italian}
 A model of handwriting reads print poorly, as the \emph{Principia} shows; CATMuS-Print, trained further on pages
 cut into lines by \fn{align\_text}, reads it with 0.29\% of characters wrong. Shakespeare's First Folio (London, 1623)
 is in Early Modern English, in roman type with the long s, u and v by their place in the word (\emph{vnto},
@@ -3947,7 +3924,7 @@ line-finding model has to keep the columns apart. Galileo's \emph{Sidereus Nunci
 engravings of the Moon among the lines; his \emph{Dialogo} (Florence, 1632) in Italian, with notes in italic in the
 margins; his \emph{Discorsi} (Leiden, 1638) in Italian with a treatise in Latin within it, two languages on one page.
 
-\nmsub{Leonardo da Vinci's codices}
+\subsection{Leonardo da Vinci's codices}
 Leonardo's notebooks, gathered after his death into codices, the Codex Atlanticus (Biblioteca Ambrosiana, 1,119
 leaves), the Codex Arundel (British Library, Arundel MS 263), the Codex Leicester, the Forster codices (Victoria and
 Albert Museum) and the twelve Paris manuscripts (Institut de France), are in mirror writing, read with
@@ -3956,7 +3933,7 @@ Florence in his own spelling, words joined or cut unlike modern Italian, in a ha
 reads only after training further on transcribed pages. Notes stand around and within drawings, at an angle or upside
 down, and a line written the ordinary way is backwards on the turned page.
 
-\nmsub{Classical works in medieval copies}
+\subsection{Classical works in medieval copies}
 Ancient works survive mostly in medieval copies. Lucretius is known above all from two Carolingian manuscripts of the
 9th century in Leiden, the \emph{Oblongus} (Voss.\ Lat.\ F.\ 30) and the \emph{Quadratus} (Voss.\ Lat.\ Q.\ 94):
 Latin, one verse to a line, with glosses between the lines and in the margins that the line-finding model finds as lines
@@ -3966,8 +3943,8 @@ Clarke Plato (Bodleian Library, MS. E. D. Clarke 39), copied in 895, and the Ven
 Nazionale Marciana, Gr.\ Z.\ 454, 10th century), whose text stands in the middle of the page with the scholia, the notes
 of ancient commentators, in smaller writing around it, are in Greek minuscule.
 
-\nmappendix
-\nmsection{Glossary}
+\appendix
+\section{Glossary}
 {\small
 \begin{description}[leftmargin=0pt, itemsep=2pt, parsep=0pt, font=\bfseries]
 \item[Activation] A simple function applied to every number a layer gives, such as ReLU, which keeps a positive number and turns a negative one into zero. Each convolution of CATMuS Medieval is followed by ReLU.
@@ -4040,8 +4017,8 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 }
 
 
-\nmbackmatter
-\nmbacksection{References}
+\backmatter
+\section{References}
 {\footnotesize\raggedright\setlength{\parskip}{1pt}
 \nmref{bautista2022}{Bautista, D. and Atienza, R. (2022). Scene text recognition with permuted autoregressive sequence models. \emph{Computer Vision -- ECCV 2022}, Lecture Notes in Computer Science, 178--196. \href{https://doi.org/10.1007/978-3-031-19815-1_11}{\color{pblue}doi:10.1007/978-3-031-19815-1\_11}}
 \nmref{chague2024}{Chagué, A. (2024). McCATMuS -- Transcription model for handwritten, printed and typewritten documents from the 16th century to the 21st century. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
@@ -4103,5 +4080,5 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{zhu2021}{Zhu, X., Su, W., Lu, L., Li, B., Wang, X. and Dai, J. (2021). Deformable DETR: deformable transformers for end-to-end object detection. \emph{International Conference on Learning Representations (ICLR 2021)}. arXiv:2010.04159. \href{https://doi.org/10.48550/arXiv.2010.04159}{\color{pblue}doi:10.48550/arXiv.2010.04159}}
 }
 
-\nmcredit
+\makecredit
 \end{document}
