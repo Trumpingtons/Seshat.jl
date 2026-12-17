@@ -46,6 +46,28 @@ end
 		Seshat.decode(PADDLEOCRVL.tokenizer, case["generated"])) == (case["size"], case["grid"][2:3], true, case["input_ids"], true, case["text"])
 end
 
+@testset "PaddleOCR-VL-1.8: the training forward pass of its decoder, the whole sequence at once, gives the logits of reading it token by token" begin
+	case = PADDLEOCRVL_REFERENCE["cases"]["line"]
+	n = PADDLEOCRVL.network
+	x = Seshat.paddleocrvl_input(paddleocrvl_case(case))
+	rows, columns = size(x, 2) ÷ n.patch, size(x, 1) ÷ n.patch
+	projected = Seshat.paddleocrvl_project(n, Seshat.paddleocrvl_encode(n, x), rows, columns)
+	prompt = Seshat.paddleocrvl_prompt(PADDLEOCRVL, size(projected, 2); task = case["task"])
+	text = case["generated"]
+	# token by token, as the model reads
+	embedded, positions = Seshat.paddleocrvl_embed(n, prompt, projected, rows ÷ n.merge, columns ÷ n.merge)
+	cache = Seshat.PaddleOCRVLCache(n, length(prompt) + 64)
+	stepped = [copy(Seshat.paddleocrvl_decode!(cache, n, embedded, positions))]
+	for token in text[1:end - 1]
+		push!(stepped, copy(Seshat.paddleocrvl_decode!(cache, n, Seshat.paddleocrvl_embedding(n, [token]), fill(cache.next, 3, 1))))
+	end
+	# all at once, as it is trained
+	sequence, places, outputs = Seshat.paddleocrvl_sequence(n, prompt, projected, rows ÷ n.merge, columns ÷ n.merge, text)
+	logits, saved = Seshat.paddleocrvl_decoder_forward(n, sequence, places, outputs)
+	@test (size(logits, 2), length(saved.layers), maximum(maximum(abs.(logits[:, i] .- stepped[i])) for i in eachindex(stepped)) <= 1.0e-3) ==
+		(length(text), length(n.layers), true)
+end
+
 @testset "PaddleOCR-VL-1.8: a line read as recognise reads it" begin
 	case = PADDLEOCRVL_REFERENCE["cases"]["line"]
 	image = paddleocrvl_case(case)
