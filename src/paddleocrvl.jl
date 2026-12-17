@@ -288,103 +288,11 @@ function paddleocrvl_gelu_tanh!(y::AbstractArray{Float32})
 	y
 end
 
-"""`transpose(weight) * x .+ bias` (weight as PyTorch stores it, (inputs, outputs)), written into `y`."""
-function paddleocrvl_project!(y::AbstractMatrix{Float32}, weight::Matrix{Float32}, bias::Union{Nothing, Vector{Float32}}, x::AbstractMatrix{Float32})
-	LinearAlgebra.mul!(y, transpose(weight), x)
-	bias === nothing || (y .+= bias)
-	y
-end
-
-"""The value of the bfloat16 `h` (its bits), as a Float32: exactly, as bfloat16 is Float32 cut to its first 16 bits."""
-bf16(h::UInt16) = reinterpret(Float32, UInt32(h) << 16)
-
-"""
-`transpose(weight) * x .+ bias` for a weight held as bfloat16 (its bits): for one column, each output a sum over the
-weight's column, the columns shared among the threads; for more, the weight turned into Float32 a block of outputs at a
-time and multiplied by BLAS.
-"""
-function paddleocrvl_project!(y::AbstractMatrix{Float32}, weight::Matrix{UInt16}, bias::Union{Nothing, Vector{Float32}}, x::AbstractMatrix{Float32})
-	inputs, outputs = size(weight)
-	if size(x, 2) == 1
-		chunks = collect(Iterators.partition(1:outputs, cld(outputs, 4 * Threads.nthreads())))
-		Threads.@threads for chunk in chunks
-			@inbounds for j in chunk
-				s = 0.0f0
-				@simd for i in 1:inputs
-					s = muladd(bf16(weight[i, j]), x[i, 1], s)
-				end
-				y[j, 1] = s
-			end
-		end
-	else
-		block = min(outputs, 512)
-		widened = Matrix{Float32}(undef, inputs, block)
-		for from in 1:block:outputs
-			to = min(from + block - 1, outputs)
-			w = view(widened, :, 1:to - from + 1)
-			@inbounds for (k, j) in enumerate(from:to)
-				@simd for i in 1:inputs
-					w[i, k] = bf16(weight[i, j])
-				end
-			end
-			LinearAlgebra.mul!(view(y, from:to, :), transpose(w), x)
-		end
-	end
-	bias === nothing || (y .+= bias)
-	y
-end
-
 """The embeddings of the tokens `tokens` (ids from 0), one column each, as Float32."""
 paddleocrvl_embedding(network, tokens::AbstractVector{Int}) = paddleocrvl_widen(network.embedding[:, tokens .+ 1])
 
 paddleocrvl_widen(w::Matrix{Float32}) = w
 paddleocrvl_widen(w::Matrix{UInt16}) = bf16.(w)
-
-
-"""
-`x` (heads × size, places) turned by the rotary angles `angles` (size ÷ 2, places) in place, as `rotate_half` turns
-it: in each head, the dimension `d` of the first half and `d` of the second turned together by the angle `d`.
-"""
-function paddleocrvl_rotate!(x::AbstractMatrix{Float32}, cosines::AbstractMatrix{Float32}, sines::AbstractMatrix{Float32}, size_head::Int)
-	half = size_head ÷ 2
-	@inbounds for j in axes(x, 2), h in 0:Base.size(x, 1) ÷ size_head - 1
-		o = h * size_head
-		@simd for d in 1:half
-			a, b = x[o + d, j], x[o + d + half, j]
-			c, s = cosines[d, j], sines[d, j]
-			x[o + d, j] = a * c - b * s
-			x[o + d + half, j] = b * c + a * s
-		end
-	end
-	x
-end
-
-"""
-The attention of the queries `q` (heads × size, queries) to the keys `k` and values `v` (groups × size, keys), each
-group of keys and values shared by `heads ÷ groups` heads of queries, written into `out` (heads × size, queries); with
-`causal`, query `i` sees the keys up to `first + i` alone.
-"""
-function paddleocrvl_attention!(out::AbstractMatrix{Float32}, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32},
-		v::AbstractMatrix{Float32}, heads::Int, groups::Int, size_head::Int; causal::Bool = false, first::Int = 1,
-		scores::Matrix{Float32} = Matrix{Float32}(undef, size(k, 2), size(q, 2)))
-	scale = Float32(size_head^-0.5)
-	per = heads ÷ groups
-	keys, queries = size(k, 2), size(q, 2)
-	s = view(scores, 1:keys, 1:queries)
-	for h in 1:heads
-		r = (h - 1) * size_head + 1:h * size_head
-		g = ((h - 1) ÷ per) * size_head + 1:((h - 1) ÷ per + 1) * size_head
-		LinearAlgebra.mul!(s, transpose(view(k, g, :)), view(q, r, :), scale, false)
-		if causal
-			@inbounds for j in 1:queries, i in first + j + 1:keys
-				s[i, j] = -Inf32
-			end
-		end
-		trocr_softmax!(s)
-		LinearAlgebra.mul!(view(out, r, :), view(v, g, :), s)
-	end
-	out
-end
 
 """
 	paddleocrvl_encode(network, x; layers = length(network.vision_layers)) -> Matrix{Float32}
@@ -403,7 +311,7 @@ function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::Array{Float32, 3}; l
 		patches[:, row * columns + column + 1] = vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
 	end
 	width = length(network.patch_bias)
-	h = paddleocrvl_project!(Matrix{Float32}(undef, width, n), network.patch_weight, network.patch_bias, patches)
+	h = project_transposed!(Matrix{Float32}(undef, width, n), network.patch_weight, network.patch_bias, patches)
 	h .+= paddleocrvl_positions(network.position, rows, columns)
 	# the rotary angles of each patch: its row, then its column, by each frequency, for each half of a head
 	f = length(network.vision_inv_freq)
@@ -422,14 +330,14 @@ function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::Array{Float32, 3}; l
 	scores = Matrix{Float32}(undef, n, n)
 	for layer in network.vision_layers[1:layers]
 		layer_norm!(normed, layer.norm1, h)
-		paddleocrvl_rotate!(paddleocrvl_project!(q, layer.q_weight, layer.q_bias, normed), cosines, sines, size_head)
-		paddleocrvl_rotate!(paddleocrvl_project!(k, layer.k_weight, layer.k_bias, normed), cosines, sines, size_head)
-		paddleocrvl_project!(v, layer.v_weight, layer.v_bias, normed)
-		paddleocrvl_attention!(heads, q, k, v, network.vision_heads, network.vision_heads, size_head; scores)
-		h .+= paddleocrvl_project!(projected, layer.out_weight, layer.out_bias, heads)
+		rotate_half!(project_transposed!(q, layer.q_weight, layer.q_bias, normed), cosines, sines, size_head)
+		rotate_half!(project_transposed!(k, layer.k_weight, layer.k_bias, normed), cosines, sines, size_head)
+		project_transposed!(v, layer.v_weight, layer.v_bias, normed)
+		grouped_attention!(heads, q, k, v, network.vision_heads, network.vision_heads, size_head; scores)
+		h .+= project_transposed!(projected, layer.out_weight, layer.out_bias, heads)
 		layer_norm!(normed, layer.norm2, h)
-		paddleocrvl_gelu_tanh!(paddleocrvl_project!(hidden, layer.fc1_weight, layer.fc1_bias, normed))
-		h .+= paddleocrvl_project!(projected, layer.fc2_weight, layer.fc2_bias, hidden)
+		paddleocrvl_gelu_tanh!(project_transposed!(hidden, layer.fc1_weight, layer.fc1_bias, normed))
+		h .+= project_transposed!(projected, layer.fc2_weight, layer.fc2_bias, hidden)
 	end
 	layers < length(network.vision_layers) && return h
 	layer_norm!(normed, network.post_norm, h)
@@ -451,9 +359,9 @@ function paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatri
 	for r in 0:down - 1, c in 0:across - 1, i in 0:m - 1, j in 0:m - 1
 		joined[(i * m + j) * width + 1:(i * m + j + 1) * width, r * across + c + 1] = view(normed, :, (r * m + i) * columns + c * m + j + 1)
 	end
-	hidden = trocr_gelu!(paddleocrvl_project!(Matrix{Float32}(undef, length(network.linear1_bias), size(joined, 2)),
+	hidden = trocr_gelu!(project_transposed!(Matrix{Float32}(undef, length(network.linear1_bias), size(joined, 2)),
 		network.linear1_weight, network.linear1_bias, joined))
-	paddleocrvl_project!(Matrix{Float32}(undef, length(network.linear2_bias), size(joined, 2)), network.linear2_weight, network.linear2_bias, hidden)
+	project_transposed!(Matrix{Float32}(undef, length(network.linear2_bias), size(joined, 2)), network.linear2_weight, network.linear2_bias, hidden)
 end
 
 """
@@ -539,27 +447,27 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 	scores = Matrix{Float32}(undef, start + tokens, tokens)
 	for (l, layer) in enumerate(network.layers)
 		paddleocrvl_rms!(normed, layer.input_norm, h, network.rms_eps)
-		paddleocrvl_rotate!(paddleocrvl_project!(q, layer.q_weight, nothing, normed), cosines, sines, network.head_size)
+		rotate_half!(project_transposed!(q, layer.q_weight, nothing, normed), cosines, sines, network.head_size)
 		k = view(cache.keys[l], :, start + 1:start + tokens)
 		v = view(cache.values[l], :, start + 1:start + tokens)
-		paddleocrvl_rotate!(paddleocrvl_project!(k, layer.k_weight, nothing, normed), cosines, sines, network.head_size)
-		paddleocrvl_project!(v, layer.v_weight, nothing, normed)
-		paddleocrvl_attention!(heads, q, view(cache.keys[l], :, 1:start + tokens), view(cache.values[l], :, 1:start + tokens),
+		rotate_half!(project_transposed!(k, layer.k_weight, nothing, normed), cosines, sines, network.head_size)
+		project_transposed!(v, layer.v_weight, nothing, normed)
+		grouped_attention!(heads, q, view(cache.keys[l], :, 1:start + tokens), view(cache.values[l], :, 1:start + tokens),
 			network.heads, network.kv_heads, network.head_size; causal = true, first = start, scores)
-		h .+= paddleocrvl_project!(projected, layer.o_weight, nothing, heads)
+		h .+= project_transposed!(projected, layer.o_weight, nothing, heads)
 		paddleocrvl_rms!(normed, layer.post_norm, h, network.rms_eps)
-		paddleocrvl_project!(gate, layer.gate_weight, nothing, normed)
-		paddleocrvl_project!(up, layer.up_weight, nothing, normed)
+		project_transposed!(gate, layer.gate_weight, nothing, normed)
+		project_transposed!(up, layer.up_weight, nothing, normed)
 		@inbounds @simd for i in eachindex(gate)
 			g = gate[i]
 			gate[i] = g / (1.0f0 + exp(-g)) * up[i]
 		end
-		h .+= paddleocrvl_project!(projected, layer.down_weight, nothing, gate)
+		h .+= project_transposed!(projected, layer.down_weight, nothing, gate)
 	end
 	cache.length = start + tokens
 	cache.next = maximum(positions) + 1
 	final = paddleocrvl_rms!(Matrix{Float32}(undef, width, 1), network.norm, view(h, :, tokens:tokens), network.rms_eps)
-	vec(paddleocrvl_project!(Matrix{Float32}(undef, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
+	vec(project_transposed!(Matrix{Float32}(undef, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
 end
 
 """
