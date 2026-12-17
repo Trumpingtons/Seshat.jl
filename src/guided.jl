@@ -26,19 +26,19 @@ struct NRTRBlock
 	qkv_bias::Vector{Float32}
 	self_weight::Matrix{Float32}
 	self_bias::Vector{Float32}
-	norm1::LayerNorm
+	norm1::LayerNorm32
 	q_weight::Matrix{Float32}
 	q_bias::Vector{Float32}
 	kv_weight::Matrix{Float32}
 	kv_bias::Vector{Float32}
 	cross_weight::Matrix{Float32}
 	cross_bias::Vector{Float32}
-	norm2::LayerNorm
+	norm2::LayerNorm32
 	fc1_weight::Matrix{Float32}
 	fc1_bias::Vector{Float32}
 	fc2_weight::Matrix{Float32}
 	fc2_bias::Vector{Float32}
-	norm3::LayerNorm
+	norm3::LayerNorm32
 end
 
 """

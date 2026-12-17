@@ -20,7 +20,7 @@ outputs), and applied transposed.
 const PaddleWeight = Union{Matrix{Float32}, Matrix{UInt16}}
 
 struct PaddleVisionLayer
-	norm1::LayerNorm
+	norm1::LayerNorm32
 	q_weight::PaddleWeight
 	q_bias::Vector{Float32}
 	k_weight::PaddleWeight
@@ -29,7 +29,7 @@ struct PaddleVisionLayer
 	v_bias::Vector{Float32}
 	out_weight::PaddleWeight
 	out_bias::Vector{Float32}
-	norm2::LayerNorm
+	norm2::LayerNorm32
 	fc1_weight::PaddleWeight
 	fc1_bias::Vector{Float32}
 	fc2_weight::PaddleWeight
@@ -71,9 +71,9 @@ struct PaddleOCRVLNetwork
 	position::Array{Float32, 3}
 	vision_layers::Vector{PaddleVisionLayer}
 	vision_heads::Int
-	post_norm::LayerNorm
+	post_norm::LayerNorm32
 	merge::Int
-	pre_norm::LayerNorm
+	pre_norm::LayerNorm32
 	linear1_weight::PaddleWeight
 	linear1_bias::Vector{Float32}
 	linear2_weight::PaddleWeight

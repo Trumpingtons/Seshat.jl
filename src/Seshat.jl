@@ -86,6 +86,7 @@ export Document, document, analyse, evaluate, transcribe, Transcription, FineTun
 export layout_pages, load_base_segmenter, show_kinds, best_model_path, save_best_model, TrainingRun, start_training, show_training, stop_training,
 	line_pages, load_base_recogniser, compare_recognition_models
 
+include("element_types.jl")
 include("interface.jl")
 include("protobuf.jl")
 include("onnx.jl")

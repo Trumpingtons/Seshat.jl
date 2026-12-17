@@ -16,7 +16,7 @@ places of a batch, say, for the gradient of its mean): at each place, the softma
 the tokens (1 - ε at the token to write, ε divided by their number at each), times `scale`; 0 at a place left out.
 The sums are taken in `Float64`.
 """
-function token_cross_entropy!(logits::AbstractMatrix{Float32}, targets::AbstractVector{<:Integer}; scale::Real = 1,
+function token_cross_entropy!(logits::AbstractMatrix, targets::AbstractVector{<:Integer}; scale::Real = 1,
 		smoothing::Real = 0)
 	size(logits, 2) == length(targets) || throw(DimensionMismatch("$(size(logits, 2)) places for $(length(targets)) targets."))
 	0 <= smoothing < 1 || throw(ArgumentError("The smoothing is between 0 and 1, not $(smoothing)."))

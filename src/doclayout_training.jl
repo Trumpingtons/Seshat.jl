@@ -21,7 +21,7 @@ in the relative order (`closure_weight`, one value).
 """
 struct DocLayoutDecoder
 	enc_output::Affine
-	enc_norm::LayerNorm
+	enc_norm::LayerNorm32
 	enc_score::Affine
 	enc_box::Vector{Affine}
 	query_pos::Vector{Affine}

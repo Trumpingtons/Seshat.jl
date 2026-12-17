@@ -188,7 +188,7 @@ struct SVTREncoder
 	conv1::Dense
 	conv2::Pointwise
 	blocks::Vector{SVTRBlock}
-	norm::LayerNorm
+	norm::LayerNorm32
 	conv3::Pointwise
 	conv4::Dense
 	conv5::Pointwise

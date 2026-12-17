@@ -187,10 +187,10 @@ end
 """An encoder layer of the hybrid encoder (AIFI): self-attention, then a feed-forward of GELU, each added and normalised."""
 struct EncoderLayer
 	attention::Attention
-	norm1::LayerNorm
+	norm1::LayerNorm32
 	fc1::Affine
 	fc2::Affine
-	norm2::LayerNorm
+	norm2::LayerNorm32
 end
 
 function (layer::EncoderLayer)(x::Matrix{Float32}, position::Matrix{Float32}, heads::Int)
@@ -206,15 +206,15 @@ values and the result), then a feed-forward of ReLU, each added and normalised.
 """
 struct DecoderLayer
 	attention::Attention
-	norm1::LayerNorm
+	norm1::LayerNorm32
 	offsets::Affine
 	weights::Affine
 	value::Affine
 	output::Affine
-	norm2::LayerNorm
+	norm2::LayerNorm32
 	fc1::Affine
 	fc2::Affine
-	norm3::LayerNorm
+	norm3::LayerNorm32
 end
 
 """
@@ -239,7 +239,7 @@ struct DocLayoutNetwork
 	pan::Vector{CSPRep}
 	decoder_input::Vector{Pointwise}
 	enc_output::Affine
-	enc_norm::LayerNorm
+	enc_norm::LayerNorm32
 	enc_score::Affine
 	enc_box::Vector{Affine}
 	query_pos::Vector{Affine}

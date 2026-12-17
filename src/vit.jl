@@ -26,34 +26,35 @@ then `fc1_weight` and `fc1_bias`, then GELU, or, with `swiglu`, SiLU of the gate
 when `gate_weight` is not empty, as DINOv3 holds them, the outputs of `gate_weight` and `gate_bias`. The output of each
 part, times its LayerScale (`scale1`, `scale2`, empty when it has none), is added to the part's input.
 """
-struct ViTBlock
-	norm1::LayerNorm
-	attention::PARSeqAttention
+struct ViTBlock{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
+	norm1::LayerNorm{T, V}
+	attention::PARSeqAttention{T, M, V}
 	biases::NTuple{3, Bool}
-	scale1::Vector{Float32}
-	norm2::LayerNorm
-	fc1_weight::Matrix{Float32}
-	fc1_bias::Vector{Float32}
-	fc2_weight::Matrix{Float32}
-	fc2_bias::Vector{Float32}
-	scale2::Vector{Float32}
+	scale1::V
+	norm2::LayerNorm{T, V}
+	fc1_weight::M
+	fc1_bias::V
+	fc2_weight::M
+	fc2_bias::V
+	scale2::V
 	swiglu::Bool
-	gate_weight::Matrix{Float32}
-	gate_bias::Vector{Float32}
+	gate_weight::M
+	gate_bias::V
 end
 
 """
 DINOv3's rotary positions (RoPE), as transformers' `DINOv3ViTRotaryEmbedding` computes them: the `frequencies` (a quarter
 of the width of a head), the cosines and sines of the angles of the image's `down` by `across` patches (`cos`, `sin`,
 (width of a head, patches)), each patch's coordinates its centre's, from -1 to 1, and the ranges of the random shift,
-jitter and rescaling of those coordinates in training (`shift`, `jitter`, `rescale`, `nothing` for none).
+jitter and rescaling of those coordinates in training (`shift`, `jitter`, `rescale`, `nothing` for none). The angles are
+computed in `Float32`; the cosines and sines are held in arrays of the type `M` of the encoder's.
 """
-struct ViTRope
+struct ViTRope{M <: AbstractMatrix}
 	frequencies::Vector{Float32}
 	down::Int
 	across::Int
-	cos::Matrix{Float32}
-	sin::Matrix{Float32}
+	cos::M
+	sin::M
 	shift::Union{Nothing, Float32}
 	jitter::Union{Nothing, Float32}
 	rescale::Union{Nothing, Float32}
@@ -111,8 +112,8 @@ head's of each patch rotated by `cos` and `sin`, in place, as transformers' `app
 head's values `a` and the second `b` become `a cos - b sin` and `b cos + a sin`; with `transpose`, rotated back, as the
 backward pass takes a gradient through the rotation.
 """
-function vit_rotate!(x::AbstractMatrix{Float32}, heads::Int, lines::Int, places::Int, prefix::Int, cos::Matrix{Float32},
-		sin::Matrix{Float32}; transpose::Bool = false)
+function vit_rotate!(x::AbstractMatrix, heads::Int, lines::Int, places::Int, prefix::Int, cos::AbstractMatrix,
+		sin::AbstractMatrix; transpose::Bool = false)
 	head = size(x, 1) ÷ heads
 	half = head ÷ 2
 	@inbounds for l in 1:lines, j in axes(cos, 2)
@@ -146,7 +147,7 @@ vit_hidden(b::ViTBlock) = b.swiglu && isempty(b.gate_weight) ? size(b.fc1_weight
 vit_first_width(b::ViTBlock) = b.swiglu ? 2vit_hidden(b) : vit_hidden(b)
 
 """The first layer of the feed-forward layer of `b` on `x`, written into `hidden` (`vit_first_width(b)`, columns)."""
-function vit_first!(hidden::AbstractMatrix{Float32}, b::ViTBlock, x::AbstractMatrix{Float32})
+function vit_first!(hidden::AbstractMatrix, b::ViTBlock, x::AbstractMatrix)
 	if isempty(b.gate_weight)
 		LinearAlgebra.mul!(hidden, b.fc1_weight, x)
 		hidden .+= b.fc1_bias
@@ -162,10 +163,10 @@ function vit_first!(hidden::AbstractMatrix{Float32}, b::ViTBlock, x::AbstractMat
 end
 
 """SiLU, `x` times its sigmoid, computed as PyTorch's CPU kernel computes it, `x / (1 + exp(-x))`."""
-vit_silu(x::Float32) = x / (1.0f0 + exp(-x))
+vit_silu(x::T) where {T <: AbstractFloat} = x / (one(T) + exp(-x))
 
 """SwiGLU of the outputs `hidden` of the first layer (2n, columns), written into `a` (n, columns): SiLU of the first n times the last n."""
-function vit_swiglu!(a::AbstractMatrix{Float32}, hidden::AbstractMatrix{Float32})
+function vit_swiglu!(a::AbstractMatrix, hidden::AbstractMatrix)
 	n = size(a, 1)
 	@inbounds for j in axes(a, 2)
 		@simd for i in 1:n
@@ -176,7 +177,7 @@ function vit_swiglu!(a::AbstractMatrix{Float32}, hidden::AbstractMatrix{Float32}
 end
 
 """The gradient of `hidden` (2n, columns) from `da`, that of SwiGLU's output (n, columns), written into `dhidden`."""
-function vit_swiglu_backward!(dhidden::AbstractMatrix{Float32}, da::AbstractMatrix{Float32}, hidden::AbstractMatrix{Float32})
+function vit_swiglu_backward!(dhidden::AbstractMatrix, da::AbstractMatrix, hidden::AbstractMatrix)
 	n = size(da, 1)
 	@inbounds for j in axes(da, 2)
 		@simd for i in 1:n
@@ -190,7 +191,7 @@ function vit_swiglu_backward!(dhidden::AbstractMatrix{Float32}, da::AbstractMatr
 end
 
 """The sum over its columns of `a .* b`, each row's, added to `g`."""
-function add_row_products!(g::AbstractVector{Float32}, a::AbstractMatrix{Float32}, b::AbstractMatrix{Float32})
+function add_row_products!(g::AbstractVector, a::AbstractMatrix, b::AbstractMatrix)
 	@inbounds for j in axes(a, 2)
 		@simd for i in axes(a, 1)
 			g[i] += a[i, j] * b[i, j]
@@ -252,7 +253,7 @@ The positions `table` (width, the cls token's then those of a square of patches,
 sum over its rows of the sum over its columns of the inputs, each times its weight, in `Float32`, in PyTorch's order;
 the cls token's as it is.
 """
-function vit_positions!(position::AbstractMatrix{Float32}, table::AbstractMatrix{Float32}, taps)
+function vit_positions!(position::AbstractMatrix, table::AbstractMatrix, taps)
 	rows, columns = taps
 	width, side = size(table, 1), isqrt(size(table, 2) - 1)
 	grid = reshape(view(table, :, 2:size(table, 2)), width, side, side)
@@ -276,7 +277,7 @@ function vit_positions!(position::AbstractMatrix{Float32}, table::AbstractMatrix
 end
 
 """The gradient of the table of [`vit_positions!`](@ref) from `dposition`, that of its output, added to `dtable`."""
-function vit_positions_backward!(dtable::AbstractMatrix{Float32}, dposition::AbstractMatrix{Float32}, taps)
+function vit_positions_backward!(dtable::AbstractMatrix, dposition::AbstractMatrix, taps)
 	rows, columns = taps
 	width, side = size(dtable, 1), isqrt(size(dtable, 2) - 1)
 	view(dtable, :, 1) .+= view(dposition, :, 1)
@@ -300,17 +301,17 @@ rows of `across` patches: the table itself when the image is that square, else t
 bicubic interpolation, with antialiasing when `antialias` (DINOv2 with registers) and without (DINOv2). Returns the
 positions and the taps, `nothing` when they are the table.
 """
-function vit_positions(table::Matrix{Float32}, down::Int, across::Int; antialias::Bool = false)
+function vit_positions(table::AbstractMatrix, down::Int, across::Int; antialias::Bool = false)
 	side = isqrt(size(table, 2) - 1)
 	side^2 + 1 == size(table, 2) || error("A table of $(size(table, 2)) positions is not that of a square of patches.")
 	down == side && across == side && return table, nothing
 	f = antialias ? antialiased_cubic_taps : cubic_taps
 	taps = (f(side, down), f(side, across))
-	vit_positions!(Matrix{Float32}(undef, size(table, 1), 1 + down * across), table, taps), taps
+	vit_positions!(similar(table, size(table, 1), 1 + down * across), table, taps), taps
 end
 
 """The tokens of `lines` lines, the patches' embeddings `embedded` among them, with their positions, written into `h` (width, tokens)."""
-function vit_embed!(h::AbstractMatrix{Float32}, embedded::AbstractMatrix{Float32}, encoder, lines::Int)
+function vit_embed!(h::AbstractMatrix, embedded::AbstractMatrix, encoder, lines::Int)
 	places, registers, n = vit_places(encoder), size(encoder.registers, 2), vit_patches(encoder)
 	positions = !isempty(encoder.position)
 	for l in 1:lines
@@ -330,7 +331,7 @@ The images `xs` (width, height, 3) encoded by `encoder`, as in reading, in the a
 ([`TrOCREncoderBuffers`](@ref)): each line's output (width, tokens), a view of them. `rope`, the cosines and sines of
 rotary positions, those of reading by default ([`vit_rope_tables`](@ref)).
 """
-function vit_encode(encoder, xs::AbstractVector{Array{Float32, 3}}, buffers;
+function vit_encode(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}, buffers;
 		rope = encoder.rope === nothing ? nothing : (encoder.rope.cos, encoder.rope.sin))
 	p = encoder.patch
 	across, down = encoder.width ÷ p, encoder.height ÷ p
@@ -387,7 +388,7 @@ activation, and, of a part with LayerScale, the output it scales. The attention'
 its derivative are computed again in the backward pass. `rope`, the cosines and sines of rotary positions, those of
 reading by default.
 """
-function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace = nothing,
+function vit_forward(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}; workspace = nothing,
 		rope = encoder.rope === nothing ? nothing : (encoder.rope.cos, encoder.rope.sin))
 	lines, places = length(xs), vit_places(encoder)
 	n = vit_patches(encoder)
@@ -460,7 +461,7 @@ gradients of the encoder's weights added to `g`, an encoder of its sizes. The gr
 table (`g.table`), through the interpolation when they are interpolated; those of the weights of the layers `lora`
 adapts, to their adapters ([`add_weight_gradient!`](@ref)).
 """
-function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace = nothing, lora = nothing)
+function vit_backward!(g, encoder, s, dout::AbstractMatrix; workspace = nothing, lora = nothing)
 	lines, places = s.lines, vit_places(encoder)
 	registers, n = size(encoder.registers, 2), vit_patches(encoder)
 	width, columns = size(dout)

@@ -16,23 +16,40 @@
 The attention of a PARSeq layer: the projections of the queries, keys and values (each (outputs, inputs), as PyTorch's
 `Linear` holds them, with its bias), the projection of the heads' outputs, and the number of `heads`.
 """
-struct PARSeqAttention
-	q_weight::Matrix{Float32}
-	q_bias::Vector{Float32}
-	k_weight::Matrix{Float32}
-	k_bias::Vector{Float32}
-	v_weight::Matrix{Float32}
-	v_bias::Vector{Float32}
-	out_weight::Matrix{Float32}
-	out_bias::Vector{Float32}
+struct PARSeqAttention{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
+	q_weight::M
+	q_bias::V
+	k_weight::M
+	k_bias::V
+	v_weight::M
+	v_bias::V
+	out_weight::M
+	out_bias::V
 	heads::Int
+	PARSeqAttention{T, M, V}(fields...) where {T, M <: AbstractMatrix{T}, V <: AbstractVector{T}} = new{T, M, V}(fields...)
 end
+
+"""
+	PARSeqAttention(q_weight, q_bias, k_weight, k_bias, v_weight, v_bias, out_weight, out_bias, heads)
+
+The attention of the weights and biases given, held as they are when the weights are of one type and the biases of
+another of the same element type, else in `Matrix{Float32}`s and `Vector{Float32}`s.
+"""
+PARSeqAttention(q::M, qb::V, k::M, kb::V, v::M, vb::V, o::M, ob::V, heads::Integer) where {T, M <: DenseMatrix{T}, V <: DenseVector{T}} =
+	PARSeqAttention{T, M, V}(q, qb, k, kb, v, vb, o, ob, heads)
+PARSeqAttention(q::AbstractMatrix, qb::AbstractVector, k::AbstractMatrix, kb::AbstractVector, v::AbstractMatrix, vb::AbstractVector,
+		o::AbstractMatrix, ob::AbstractVector, heads::Integer) =
+	PARSeqAttention(Matrix{Float32}(q), Vector{Float32}(qb), Matrix{Float32}(k), Vector{Float32}(kb), Matrix{Float32}(v),
+		Vector{Float32}(vb), Matrix{Float32}(o), Vector{Float32}(ob), heads)
+
+"""The attention of a PARSeq layer of `Float32` weights in the CPU's memory, as the models read with it hold theirs."""
+const PARSeqAttention32 = PARSeqAttention{Float32, Matrix{Float32}, Vector{Float32}}
 
 """A block of PARSeq's encoder, as timm's: attention after a layer normalisation, then an MLP of GELU after another, each added to its input."""
 struct PARSeqBlock
-	norm1::LayerNorm
-	attention::PARSeqAttention
-	norm2::LayerNorm
+	norm1::LayerNorm32
+	attention::PARSeqAttention32
+	norm2::LayerNorm32
 	fc1_weight::Matrix{Float32}
 	fc1_bias::Vector{Float32}
 	fc2_weight::Matrix{Float32}
@@ -59,20 +76,20 @@ struct PARSeqNetwork
 	patch_bias::Vector{Float32}
 	position::Matrix{Float32}
 	blocks::Vector{PARSeqBlock}
-	norm::LayerNorm
+	norm::LayerNorm32
 	queries::Matrix{Float32}
 	embedding::Matrix{Float32}
-	norm_q::LayerNorm
-	norm_c::LayerNorm
-	self_attention::PARSeqAttention
-	norm1::LayerNorm
-	cross_attention::PARSeqAttention
-	norm2::LayerNorm
+	norm_q::LayerNorm32
+	norm_c::LayerNorm32
+	self_attention::PARSeqAttention32
+	norm1::LayerNorm32
+	cross_attention::PARSeqAttention32
+	norm2::LayerNorm32
 	linear1_weight::Matrix{Float32}
 	linear1_bias::Vector{Float32}
 	linear2_weight::Matrix{Float32}
 	linear2_bias::Vector{Float32}
-	decoder_norm::LayerNorm
+	decoder_norm::LayerNorm32
 	head_weight::Matrix{Float32}
 	head_bias::Vector{Float32}
 	cloze::Float32

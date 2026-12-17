@@ -23,16 +23,16 @@ The decoder layer of TrOCR, as BART's, normalised after each part: attention to 
 then `self_norm`), attention to the image (`cross_attention`, then `cross_norm`), and the feed-forward layer of GELU
 (`final_norm` after it), each added to its input.
 """
-struct TrOCRDecoderLayer
-	self_attention::PARSeqAttention
-	self_norm::LayerNorm
-	cross_attention::PARSeqAttention
-	cross_norm::LayerNorm
-	fc1_weight::Matrix{Float32}
-	fc1_bias::Vector{Float32}
-	fc2_weight::Matrix{Float32}
-	fc2_bias::Vector{Float32}
-	final_norm::LayerNorm
+struct TrOCRDecoderLayer{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
+	self_attention::PARSeqAttention{T, M, V}
+	self_norm::LayerNorm{T, V}
+	cross_attention::PARSeqAttention{T, M, V}
+	cross_norm::LayerNorm{T, V}
+	fc1_weight::M
+	fc1_bias::V
+	fc2_weight::M
+	fc2_bias::V
+	final_norm::LayerNorm{T, V}
 end
 
 """
@@ -62,28 +62,32 @@ none for the others). Its positions as published are `table`, those of its squar
 not interpolated). An encoder of DINOv3's has no table: its positions are rotary (`rope`, a [`ViTRope`](@ref), `nothing`
 for the others). Its tensors are named as ViT's, DINOv2's or DINOv3's (`kind`, `:vit`, `:dinov2` or `:dinov3`), and
 `dinov2` is true of DINOv2's and DINOv3's, whose image is prepared by their image processor.
+
+Its weights are of element type `T`, in matrices of type `M` and vectors of type `V` (`Float32`, `Matrix{Float32}` and
+`Vector{Float32}` as it is read); the image's `mean` and `std` and the `taps` of its positions, with which a line is
+prepared and the positions interpolated, in `Float32`.
 """
-struct TrOCRNetwork
+struct TrOCRNetwork{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
 	size::Int
 	patch::Int
-	patch_weight::Matrix{Float32}
-	patch_bias::Vector{Float32}
-	cls::Vector{Float32}
-	position::Matrix{Float32}
-	blocks::Vector{ViTBlock}
-	norm::LayerNorm
-	embedding::Matrix{Float32}
-	positions::Matrix{Float32}
-	embedding_norm::LayerNorm
-	layers::Vector{TrOCRDecoderLayer}
-	output_weight::Matrix{Float32}
-	output_bias::Vector{Float32}
+	patch_weight::M
+	patch_bias::V
+	cls::V
+	position::M
+	blocks::Vector{ViTBlock{T, M, V}}
+	norm::LayerNorm{T, V}
+	embedding::M
+	positions::M
+	embedding_norm::LayerNorm{T, V}
+	layers::Vector{TrOCRDecoderLayer{T, M, V}}
+	output_weight::M
+	output_bias::V
 	start::Int
 	eos::Int
 	pad::Int
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
-	bridge::Union{Nothing, Tuple{Matrix{Float32}, Vector{Float32}}}
-	head::Union{Nothing, Tuple{Matrix{Float32}, Vector{Float32}, LayerNorm}}
+	bridge::Union{Nothing, Tuple{M, V}}
+	head::Union{Nothing, Tuple{M, V, LayerNorm{T, V}}}
 	padding_token::Int
 	width::Int
 	height::Int
@@ -91,13 +95,13 @@ struct TrOCRNetwork
 	mean::Vector{Float32}
 	std::Vector{Float32}
 	dinov2::Bool
-	token_type::Vector{Float32}
+	token_type::V
 	tied::Bool
-	registers::Matrix{Float32}
-	table::Matrix{Float32}
+	registers::M
+	table::M
 	taps::Union{Nothing, NTuple{2, Vector{Tuple{Vector{Int}, Vector{Float32}}}}}
 	kind::Symbol
-	rope::Union{Nothing, ViTRope}
+	rope::Union{Nothing, ViTRope{M}}
 end
 
 """
@@ -127,8 +131,8 @@ high is cut into pieces, each read as a line ([`prepare_line`](@ref)). TrOCR doe
 are spread evenly along the line. Its `network_output` is the probability of each token written (rows, token 0
 first), with the probability of the others 0, one column for each token.
 """
-struct TrOCRRecogniser <: AbstractRecogniser
-	network::TrOCRNetwork
+struct TrOCRRecogniser{N <: TrOCRNetwork} <: AbstractRecogniser
+	network::N
 	tokens::Vector{Vector{UInt8}}
 	special::BitVector
 	generation::NamedTuple
@@ -275,43 +279,41 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	dinov2 && haskey(t, "encoder.embeddings.mask_token") && tensor("encoder.embeddings.mask_token")
 	gated && !dinov3 && !haskey(t, "encoder.encoder.layer.0.mlp.weights_in.weight") &&
 		error("$(path) does not hold its SwiGLU layers as mlp.weights_in and mlp.weights_out, as DINOv2's files do.")
-	blocks = ViTBlock[]
 	none = zeros(Float32, 0, 0)
-	for i in 0:Int(e["num_hidden_layers"]) - 1
+	function block(i)
 		if dinov3
 			# DINOv3's block, the biases of its queries, keys and values as its configuration has them, its gated layer's
 			# gate, rest and output (`gate_proj`, `up_proj`, `down_proj`) or its two layers of GELU (`up_proj`, `down_proj`)
 			b = "encoder.layer.$(i)"
 			biases = (get(e, "query_bias", true), get(e, "key_bias", false), get(e, "value_bias", true))
 			bias(name, has) = has ? vector("$(b).attention.$(name).bias") : zero
-			attention = PARSeqAttention(matrix("$(b).attention.q_proj.weight"), bias("q_proj", biases[1]), matrix("$(b).attention.k_proj.weight"),
+			self_attention = PARSeqAttention(matrix("$(b).attention.q_proj.weight"), bias("q_proj", biases[1]), matrix("$(b).attention.k_proj.weight"),
 				bias("k_proj", biases[2]), matrix("$(b).attention.v_proj.weight"), bias("v_proj", biases[3]), matrix("$(b).attention.o_proj.weight"),
 				vector("$(b).attention.o_proj.bias"), heads)
 			gate, gate_bias = gated ? (matrix("$(b).mlp.gate_proj.weight"), vector("$(b).mlp.gate_proj.bias")) : (none, Float32[])
-			push!(blocks, ViTBlock(norm("$(b).norm1", eps), attention, biases, copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
+			return ViTBlock(norm("$(b).norm1", eps), self_attention, biases, copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
 				matrix("$(b).mlp.up_proj.weight"), vector("$(b).mlp.up_proj.bias"), matrix("$(b).mlp.down_proj.weight"),
-				vector("$(b).mlp.down_proj.bias"), copy(vector("$(b).layer_scale2.lambda1")), gated, gate, gate_bias))
-			continue
+				vector("$(b).mlp.down_proj.bias"), copy(vector("$(b).layer_scale2.lambda1")), gated, gate, gate_bias)
 		end
 		b = "encoder.encoder.layer.$(i)"
 		if dinov2
 			has = get(e, "qkv_bias", true)
 			bias = name -> has ? vector("$(b).attention.attention.$(name).bias") : zero
-			attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), bias("query"), matrix("$(b).attention.attention.key.weight"),
+			self_attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), bias("query"), matrix("$(b).attention.attention.key.weight"),
 				bias("key"), matrix("$(b).attention.attention.value.weight"), bias("value"), matrix("$(b).attention.output.dense.weight"),
 				vector("$(b).attention.output.dense.bias"), heads)
 			first, second = gated ? ("mlp.weights_in", "mlp.weights_out") : ("mlp.fc1", "mlp.fc2")
-			push!(blocks, ViTBlock(norm("$(b).norm1", eps), attention, (has, has, has), copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
+			return ViTBlock(norm("$(b).norm1", eps), self_attention, (has, has, has), copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
 				matrix("$(b).$(first).weight"), vector("$(b).$(first).bias"), matrix("$(b).$(second).weight"), vector("$(b).$(second).bias"),
-				copy(vector("$(b).layer_scale2.lambda1")), gated, none, Float32[]))
-			continue
+				copy(vector("$(b).layer_scale2.lambda1")), gated, none, Float32[])
 		end
-		attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), zero, matrix("$(b).attention.attention.key.weight"), zero,
+		self_attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), zero, matrix("$(b).attention.attention.key.weight"), zero,
 			matrix("$(b).attention.attention.value.weight"), zero, matrix("$(b).attention.output.dense.weight"), vector("$(b).attention.output.dense.bias"), heads)
-		push!(blocks, ViTBlock(norm("$(b).layernorm_before", eps), attention, (false, false, false), Float32[], norm("$(b).layernorm_after", eps),
+		ViTBlock(norm("$(b).layernorm_before", eps), self_attention, (false, false, false), Float32[], norm("$(b).layernorm_after", eps),
 			matrix("$(b).intermediate.dense.weight"), vector("$(b).intermediate.dense.bias"), matrix("$(b).output.dense.weight"),
-			vector("$(b).output.dense.bias"), Float32[], false, none, Float32[]))
+			vector("$(b).output.dense.bias"), Float32[], false, none, Float32[])
 	end
+	blocks = [block(i) for i in 0:Int(e["num_hidden_layers"]) - 1]
 	encoder = (side, p, patch_weight, vector("$(embeddings).bias"), copy(vector("encoder.embeddings.cls_token")), position, blocks,
 		norm(dinov3 ? "encoder.norm" : "encoder.layernorm", eps))
 	image = (input.width, input.height, input.filter, input.mean, input.std, dinov2)
@@ -325,12 +327,11 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 		PARSeqAttention(matrix("$(name).q_proj.weight"), vector("$(name).q_proj.bias"), matrix("$(name).k_proj.weight"), vector("$(name).k_proj.bias"),
 			matrix("$(name).v_proj.weight"), vector("$(name).v_proj.bias"), matrix("$(name).out_proj.weight"), vector("$(name).out_proj.bias"), decoder_heads)
 	end
-	layers = TrOCRDecoderLayer[]
-	for i in 0:Int(d["decoder_layers"]) - 1
+	layers = map(0:Int(d["decoder_layers"]) - 1) do i
 		l = "decoder.model.decoder.layers.$(i)"
-		push!(layers, TrOCRDecoderLayer(attention("$(l).self_attn"), norm("$(l).self_attn_layer_norm", 1.0f-5), attention("$(l).encoder_attn"),
+		TrOCRDecoderLayer(attention("$(l).self_attn"), norm("$(l).self_attn_layer_norm", 1.0f-5), attention("$(l).encoder_attn"),
 			norm("$(l).encoder_attn_layer_norm", 1.0f-5), matrix("$(l).fc1.weight"), vector("$(l).fc1.bias"), matrix("$(l).fc2.weight"),
-			vector("$(l).fc2.bias"), norm("$(l).final_layer_norm", 1.0f-5)))
+			vector("$(l).fc2.bias"), norm("$(l).final_layer_norm", 1.0f-5))
 	end
 	embeddings = tensor("decoder.model.decoder.embed_tokens.weight")
 	# an output layer of its own, as TRIDIS v2's, or, when the file has none, the input embeddings, as transformers
@@ -391,13 +392,12 @@ function roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; st
 			vector("$(name).self.key.bias"), matrix("$(name).self.value.weight"), vector("$(name).self.value.bias"),
 			matrix("$(name).output.dense.weight"), vector("$(name).output.dense.bias"), heads)
 	end
-	layers = TrOCRDecoderLayer[]
-	for i in 0:Int(d["num_hidden_layers"]) - 1
+	layers = map(0:Int(d["num_hidden_layers"]) - 1) do i
 		l = "decoder.roberta.encoder.layer.$(i)"
-		push!(layers, TrOCRDecoderLayer(attention("$(l).attention"), norm("$(l).attention.output.LayerNorm", eps),
+		TrOCRDecoderLayer(attention("$(l).attention"), norm("$(l).attention.output.LayerNorm", eps),
 			attention("$(l).crossattention"), norm("$(l).crossattention.output.LayerNorm", eps), matrix("$(l).intermediate.dense.weight"),
 			vector("$(l).intermediate.dense.bias"), matrix("$(l).output.dense.weight"), vector("$(l).output.dense.bias"),
-			norm("$(l).output.LayerNorm", eps)))
+			norm("$(l).output.LayerNorm", eps))
 	end
 	embedding = copy(reshape(vector("decoder.roberta.embeddings.word_embeddings.weight"), width, :))
 	token_type = reshape(vector("decoder.roberta.embeddings.token_type_embeddings.weight"), width, :)[:, 1]
@@ -569,7 +569,7 @@ for several numbers at once. `x` is taken between -87 and 88: below, a result of
 end
 
 """The softmax of each column of `s`, in place, its exponentials by `trocr_exp`."""
-function trocr_softmax!(s::AbstractMatrix{Float32})
+function trocr_softmax!(s::AbstractMatrix)
 	@inbounds for j in axes(s, 2)
 		column = view(s, :, j)
 		m = maximum(column)
@@ -602,7 +602,7 @@ end
 The GELU of TrOCR, `x / 2 (1 + erf(x / √2))`, of each element of `y`, in place, its erf by `trocr_erf`, within 5e-7 of
 PyTorch's exact GELU.
 """
-function trocr_gelu!(y::AbstractArray{Float32})
+function trocr_gelu!(y::AbstractArray)
 	@inbounds @simd for i in eachindex(y)
 		v = y[i]
 		y[i] = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
@@ -615,9 +615,9 @@ The heads of the attention `attention` of the queries `q` to the keys `k` and va
 places), written into `out` (width, queries), before the output projection, the scores of head `h` in `scores[:, :, h]`
 (keys, queries).
 """
-function trocr_heads!(out::AbstractMatrix{Float32}, attention::PARSeqAttention, q::AbstractMatrix{Float32},
-		k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32};
-		scores::AbstractArray{Float32, 3} = Array{Float32}(undef, size(k, 2), size(q, 2), attention.heads))
+function trocr_heads!(out::AbstractMatrix, attention::PARSeqAttention, q::AbstractMatrix,
+		k::AbstractMatrix, v::AbstractMatrix;
+		scores::AbstractArray{<:Any, 3} = similar(q, size(k, 2), size(q, 2), attention.heads))
 	size_head = size(q, 1) ÷ attention.heads
 	scale = Float32(size_head^-0.5)
 	for h in 1:attention.heads
@@ -632,20 +632,20 @@ end
 
 """
 The arrays of `trocr_encode` for up to `lines` lines: made once for the lines of a page, of which each group of lines
-takes the first columns.
+takes the first columns. They are of the kind of the network's weights (`M`, and `A` for the attention's scores).
 """
-struct TrOCREncoderBuffers
-	patches::Matrix{Float32}
-	embedded::Matrix{Float32}
-	h::Matrix{Float32}
-	normed::Matrix{Float32}
-	q::Matrix{Float32}
-	k::Matrix{Float32}
-	v::Matrix{Float32}
-	heads::Matrix{Float32}
-	projected::Matrix{Float32}
-	hidden::Matrix{Float32}
-	scores::Array{Float32, 3}
+struct TrOCREncoderBuffers{M <: AbstractMatrix, A <: AbstractArray{<:Any, 3}}
+	patches::M
+	embedded::M
+	h::M
+	normed::M
+	q::M
+	k::M
+	v::M
+	heads::M
+	projected::M
+	hidden::M
+	scores::A
 end
 
 function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
@@ -653,11 +653,12 @@ function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
 	patches = (network.height ÷ p) * (network.width ÷ p)
 	places = vit_places(network)
 	width = size(network.patch_weight, 1)
-	wide() = Matrix{Float32}(undef, width, places * lines)
-	TrOCREncoderBuffers(Matrix{Float32}(undef, p * p * 3, patches * lines), Matrix{Float32}(undef, width, patches * lines),
+	like = network.patch_weight
+	wide() = similar(like, width, places * lines)
+	TrOCREncoderBuffers(similar(like, p * p * 3, patches * lines), similar(like, width, patches * lines),
 		wide(), wide(), wide(), wide(), wide(), wide(), wide(),
-		Matrix{Float32}(undef, vit_first_width(first(network.blocks)), places * lines),
-		Array{Float32}(undef, places, places, first(network.blocks).attention.heads))
+		similar(like, vit_first_width(first(network.blocks)), places * lines),
+		similar(like, places, places, first(network.blocks).attention.heads))
 end
 
 """
@@ -666,17 +667,17 @@ together: each line's places (the `cls` token then the patches) side by side in 
 encoder's weights is one for all the lines, and attention within each line. Returns each line's encoding (width, places),
 columns of `buffers.normed`, which the next encoding with the same `buffers` writes over.
 """
-function trocr_encode(network::TrOCRNetwork, xs::AbstractVector{Array{Float32, 3}};
+function trocr_encode(network::TrOCRNetwork, xs::AbstractVector{<:AbstractArray{<:Real, 3}};
 		buffers::TrOCREncoderBuffers = TrOCREncoderBuffers(network, length(xs)),
 		rope = network.rope === nothing ? nothing : (network.rope.cos, network.rope.sin))
 	vit_encode(network, xs, buffers; rope)
 end
 
 """The image `x` (width, height, 3), as `trocr_input` prepares it, encoded by the Vision Transformer of `network` (width, places)."""
-trocr_encode(network::TrOCRNetwork, x::Array{Float32, 3}) = copy(only(trocr_encode(network, [x])))
+trocr_encode(network::TrOCRNetwork, x::AbstractArray{<:Real, 3}) = copy(only(trocr_encode(network, [x])))
 
 """`weight * x .+ bias`, written into `y`."""
-function project!(y::AbstractMatrix{Float32}, weight::Matrix{Float32}, bias::Vector{Float32}, x::AbstractMatrix{Float32})
+function project!(y::AbstractMatrix, weight::AbstractMatrix, bias::AbstractVector, x::AbstractMatrix)
 	LinearAlgebra.mul!(y, weight, x)
 	y .+= bias
 end
@@ -685,31 +686,34 @@ end
 The keys and values the decoder's layers have computed of the tokens written so far, for each beam of one line:
 `keys[l]` and `values[l]` (width, places, beams) of layer `l`, made longer as the text grows; and the keys and values of
 the line's image (`memory`), for each layer; and one array of their size (`spare[1]`), into which `reorder!` copies
-them.
+them. They are of the kind of the network's weights (`A` and `M`).
 """
-struct TrOCRCache
-	keys::Vector{Array{Float32, 3}}
-	values::Vector{Array{Float32, 3}}
-	memory::Vector{NTuple{2, Matrix{Float32}}}
-	spare::Vector{Array{Float32, 3}}
+struct TrOCRCache{A <: AbstractArray{<:Any, 3}, M <: AbstractMatrix}
+	keys::Vector{A}
+	values::Vector{A}
+	memory::Vector{NTuple{2, M}}
+	spare::Vector{A}
 end
 
+"""The type of the caches of the lines `network` reads ([`TrOCRCache`](@ref)), its arrays of the kind of the network's weights."""
+trocr_cache_type(network::TrOCRNetwork) = TrOCRCache{typeof(similar(network.embedding, 0, 0, 0)), typeof(similar(network.embedding, 0, 0))}
+
 """The cache of a line encoded as `encoded`, with room for `tokens` tokens of each of `beams` beams at first."""
-function TrOCRCache(network::TrOCRNetwork, encoded::AbstractMatrix{Float32}, tokens::Int, beams::Int)
+function TrOCRCache(network::TrOCRNetwork, encoded::AbstractMatrix, tokens::Int, beams::Int)
 	width = size(network.embedding, 1)
 	encoded = bridged(network, encoded)
 	product(weight, bias) = project!(similar(encoded, size(weight, 1), size(encoded, 2)), weight, bias, encoded)
 	memory = [(product(l.cross_attention.k_weight, l.cross_attention.k_bias), product(l.cross_attention.v_weight, l.cross_attention.v_bias))
 		for l in network.layers]
-	TrOCRCache([zeros(Float32, width, tokens, beams) for _ in network.layers], [zeros(Float32, width, tokens, beams) for _ in network.layers], memory,
-		[zeros(Float32, width, tokens, beams)])
+	room() = zeros_like(network.embedding, width, tokens, beams)
+	TrOCRCache([room() for _ in network.layers], [room() for _ in network.layers], memory, [room()])
 end
 
 """
 `cache` made the cache of another line, encoded as `encoded`: the keys and values of its image written over those of the
 line before; the keys and values of the tokens are written over as the new line's text is written.
 """
-function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatrix{Float32})
+function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatrix)
 	encoded = bridged(network, encoded)
 	for (l, layer) in enumerate(network.layers)
 		keys, values = cache.memory[l]
@@ -723,8 +727,8 @@ end
 The encoding `encoded` as the decoder's attention to the image takes it: through the layer from the encoder's width to
 the decoder's (`enc_to_dec_proj`) when the network has one, else as it is.
 """
-bridged(network::TrOCRNetwork, encoded::AbstractMatrix{Float32}) = network.bridge === nothing ? encoded :
-	project!(Matrix{Float32}(undef, size(network.bridge[1], 1), size(encoded, 2)), network.bridge[1], network.bridge[2], encoded)
+bridged(network::TrOCRNetwork, encoded::AbstractMatrix) = network.bridge === nothing ? encoded :
+	project!(similar(network.bridge[1], size(network.bridge[1], 1), size(encoded, 2)), network.bridge[1], network.bridge[2], encoded)
 
 """Room in `cache` for `tokens` tokens, the places twice as many when it has too few."""
 function make_room!(cache::TrOCRCache, tokens::Int)
@@ -733,12 +737,12 @@ function make_room!(cache::TrOCRCache, tokens::Int)
 		room >= tokens && continue
 		longer = max(tokens, 2room)
 		for arrays in (cache.keys, cache.values)
-			grown = zeros(Float32, width, longer, beams)
+			grown = zeros_like(arrays[l], width, longer, beams)
 			grown[:, 1:room, :] = arrays[l]
 			arrays[l] = grown
 		end
 	end
-	size(cache.spare[1], 2) < size(cache.keys[1], 2) && (cache.spare[1] = zeros(Float32, size(cache.keys[1])))
+	size(cache.spare[1], 2) < size(cache.keys[1], 2) && (cache.spare[1] = zeros_like(cache.keys[1], size(cache.keys[1])...))
 	cache
 end
 
@@ -764,26 +768,27 @@ end
 The arrays of `trocr_step!` for up to `columns` beams, of lines `beams` beams each, encoded in `places` places, and texts of
 up to `tokens` tokens: made once for the steps of a group of lines, of which each step takes the first columns.
 """
-struct TrOCRBuffers
-	x::Matrix{Float32}
-	keys::Matrix{Float32}
-	values::Matrix{Float32}
-	queries::Matrix{Float32}
-	heads::Matrix{Float32}
-	projected::Matrix{Float32}
-	hidden::Matrix{Float32}
-	logits::Matrix{Float32}
-	self_scores::Vector{Float32}
-	cross_scores::Array{Float32, 3}
+struct TrOCRBuffers{M <: AbstractMatrix, V <: AbstractVector, A <: AbstractArray{<:Any, 3}}
+	x::M
+	keys::M
+	values::M
+	queries::M
+	heads::M
+	projected::M
+	hidden::M
+	logits::M
+	self_scores::V
+	cross_scores::A
 end
 
 function TrOCRBuffers(network::TrOCRNetwork, columns::Int, beams::Int, places::Int, tokens::Int)
 	width = size(network.embedding, 1)
 	heads = first(network.layers).self_attention.heads
-	matrix(rows) = Matrix{Float32}(undef, rows, columns)
+	like = network.embedding
+	matrix(rows) = similar(like, rows, columns)
 	TrOCRBuffers(matrix(width), matrix(width), matrix(width), matrix(width), matrix(width), matrix(width),
 		matrix(size(first(network.layers).fc1_weight, 1)), matrix(length(network.output_bias)),
-		Vector{Float32}(undef, tokens * heads), Array{Float32}(undef, places, beams, heads))
+		similar(like, tokens * heads), similar(like, places, beams, heads))
 end
 
 """
@@ -792,7 +797,7 @@ The outputs of the decoder of `network` (tokens, columns) for the tokens `tokens
 them in `caches[i]`, to which their keys and values are added. Each product of the decoder's weights is one for all the
 columns, so that the weights are read once for all the lines; each line attends to its own tokens and image. The arrays are the first columns of those of `buffers`, the outputs too.
 """
-function trocr_step!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int, beams::Int;
+function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int, beams::Int;
 		buffers::TrOCRBuffers = TrOCRBuffers(network, length(tokens), beams, size(first(caches[1].memory)[1], 2), position + 1))
 	n = length(tokens)
 	x, keys, values, q, heads, projected = (view(m, :, 1:n) for m in (buffers.x, buffers.keys, buffers.values, buffers.queries, buffers.heads, buffers.projected))
@@ -1000,7 +1005,7 @@ beam search `generation` of each line ([`advance!`](@ref)), the lines decoded to
 search of each is over: at each step, one `trocr_step!` for the beams of every line still searching. Returns, for each
 line, the tokens of its best text after the starting one, its end included, and the log-probability of each.
 """
-function trocr_generate_lines(network::TrOCRNetwork, encodings::AbstractVector{<:AbstractMatrix{Float32}}, generation::NamedTuple)
+function trocr_generate_lines(network::TrOCRNetwork, encodings::AbstractVector{<:AbstractMatrix}, generation::NamedTuple)
 	B = generation.beams
 	# room for 32 tokens at first, more as a text grows
 	caches = [TrOCRCache(network, encoded, min(32, generation.max_length), B) for encoded in encodings]
@@ -1012,7 +1017,7 @@ end
 `trocr_generate_lines` of the lines whose images are in `caches`, a cache for each, the arrays of the steps those of
 `buffers`.
 """
-function trocr_generate_lines!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, generation::NamedTuple, buffers::TrOCRBuffers)
+function trocr_generate_lines!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork, generation::NamedTuple, buffers::TrOCRBuffers)
 	B = generation.beams
 	searches = [TrOCRSearch(network, generation) for _ in caches]
 	while true
@@ -1035,7 +1040,7 @@ The tokens of the text `network` writes for the image it encoded as `encoded` (w
 `generation` ([`trocr_generate_lines`](@ref) of one line): the tokens of the best text after the starting one, its end
 included, and the log-probability of each when it was written.
 """
-trocr_generate(network::TrOCRNetwork, encoded::Matrix{Float32}, generation::NamedTuple) =
+trocr_generate(network::TrOCRNetwork, encoded::AbstractMatrix, generation::NamedTuple) =
 	only(trocr_generate_lines(network, [encoded], generation))
 
 line_image(model::TrOCRRecogniser, cut::Array{UInt8, 3}) = size(cut, 2) == 0 || size(cut, 3) == 0 ? nothing : cut
@@ -1197,7 +1202,7 @@ function trocr_read_lines(model::TrOCRRecogniser, inputs::AbstractVector)
 	lines = min(TROCR_LINES_TOGETHER, length(inputs))
 	encoder = TrOCREncoderBuffers(network, lines)
 	decoder = TrOCRBuffers(network, lines * generation.beams, generation.beams, size(encoder.scores, 1), generation.max_length)
-	caches = TrOCRCache[]
+	caches = trocr_cache_type(network)[]
 	for group in Iterators.partition(eachindex(inputs), TROCR_LINES_TOGETHER)
 		encodings = trocr_encode(network, [trocr_input(network, inputs[i]) for i in group]; buffers = encoder)
 		for (k, encoded) in enumerate(encodings)

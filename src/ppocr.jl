@@ -178,12 +178,28 @@ function buffer(workspace::PPOCRWorkspace, name::Symbol, dims::Vararg{Int, N}) w
 	unsafe_wrap(Array, pointer(memory), dims)
 end
 
-"""Kraken's `LayerNorm` of the channels of each column of `x` (channels, columns)."""
-struct LayerNorm
-	weight::Vector{Float32}
-	bias::Vector{Float32}
-	eps::Float32
+"""
+Kraken's `LayerNorm` of the channels of each column of `x` (channels, columns): its `weight` and `bias`, of element type
+`T`, and `eps`.
+"""
+struct LayerNorm{T, V <: AbstractVector{T}}
+	weight::V
+	bias::V
+	eps::T
+	LayerNorm{T, V}(weight, bias, eps) where {T, V <: AbstractVector{T}} = new{T, V}(weight, bias, eps)
 end
+
+"""
+	LayerNorm(weight, bias, eps)
+
+A layer normalisation of the arrays `weight` and `bias`, of the same type, held as they are, `eps` in their element
+type; of arrays of other types, in `Vector{Float32}`s.
+"""
+LayerNorm(weight::V, bias::V, eps::Real) where {T, V <: DenseVector{T}} = LayerNorm{T, V}(weight, bias, T(eps))
+LayerNorm(weight::AbstractVector, bias::AbstractVector, eps::Real) = LayerNorm(Vector{Float32}(weight), Vector{Float32}(bias), eps)
+
+"""A layer normalisation of `Float32` weights in the CPU's memory, as the models read with it hold theirs."""
+const LayerNorm32 = LayerNorm{Float32, Vector{Float32}}
 
 function (norm::LayerNorm)(x::AbstractMatrix{Float32})
 	means = sum(x; dims = 1) ./ Float32(size(x, 1))
@@ -198,13 +214,13 @@ SiLU, each after a layer normalisation and added to its input. `qkv` (three time
 queries, keys and values of all the heads, `heads` of them; `proj` mixes their outputs.
 """
 struct SVTRBlock
-	norm1::LayerNorm
+	norm1::LayerNorm32
 	qkv_weight::Matrix{Float32}
 	qkv_bias::Vector{Float32}
 	proj_weight::Matrix{Float32}
 	proj_bias::Vector{Float32}
 	heads::Int
-	norm2::LayerNorm
+	norm2::LayerNorm32
 	fc1_weight::Matrix{Float32}
 	fc1_bias::Vector{Float32}
 	fc2_weight::Matrix{Float32}
@@ -293,7 +309,7 @@ struct LightSVTR
 	reduce::ConvNorm
 	local_conv::ConvNorm
 	blocks::Vector{SVTRBlock}
-	norm::LayerNorm
+	norm::LayerNorm32
 	skip::ConvNorm
 end
 

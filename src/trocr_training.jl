@@ -86,7 +86,7 @@ A dropout of `p` on `x`, in place, drawn from `seed` and `site` (a number of its
 value 0 when its draw ([`uniform`](@ref)) is below `p`, else times 1 / (1 - p); the same draws on the same `seed`,
 `site` and size, so that the backward pass drops the same values of the gradient. Nothing without a seed or with `p` 0.
 """
-function trocr_drop!(x::AbstractArray{Float32}, seed, p::Float32, site::Int)
+function trocr_drop!(x::AbstractArray, seed, p::Float32, site::Int)
 	(seed === nothing || p == 0) && return x
 	keep = 1.0f0 / (1.0f0 - p)
 	@inbounds for j in eachindex(x)
@@ -100,9 +100,9 @@ trocr_tied(network::TrOCRNetwork) = network.tied
 
 # zeros of the sizes of `x`; of an array that `frozen` holds (an `IdDict`, [`lora_frozen`](@ref)), an empty array, put
 # in `frozen` for it
-trocr_zero_like(x::Array{Float32}, frozen = nothing) = frozen !== nothing && haskey(frozen, x) ?
-	(frozen[x] = similar(x, ntuple(_ -> 0, ndims(x)))) : zeros(Float32, size(x))
-trocr_zero_like(x::Union{Int, Float32, Bool, Nothing}, frozen = nothing) = x
+trocr_zero_like(x::AbstractArray{<:AbstractFloat}, frozen = nothing) = frozen !== nothing && haskey(frozen, x) ?
+	(frozen[x] = similar(x, ntuple(_ -> 0, ndims(x)))) : zeros_like(x, size(x)...)
+trocr_zero_like(x::Union{Int, AbstractFloat, Bool, Nothing}, frozen = nothing) = x
 trocr_zero_like(x::Tuple, frozen = nothing) = map(y -> trocr_zero_like(y, frozen), x)
 trocr_zero_like(x::T, frozen = nothing) where {T <: Union{LayerNorm, PARSeqAttention, ViTBlock, TrOCRDecoderLayer}} =
 	T((trocr_zero_like(getfield(x, f), frozen) for f in fieldnames(T))...)
@@ -115,12 +115,12 @@ embeddings has no gradient of its own: it is added to theirs. The weights of the
 """
 function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true, frozen = nothing)
 	z(x) = trocr_zero_like(x, frozen)
-	none(x::Array{Float32}) = similar(x, ntuple(_ -> 0, ndims(x)))
+	none(x::AbstractArray{<:AbstractFloat}) = similar(x, ntuple(_ -> 0, ndims(x)))
 	e(x) = encoder ? z(x) : none(x)
 	# the gradient of the positions is that of their table, the same array when they are not interpolated
 	table = e(network.table)
 	TrOCRNetwork(network.size, network.patch, e(network.patch_weight), e(network.patch_bias), e(network.cls),
-		network.taps === nothing ? table : none(network.position), encoder ? map(z, network.blocks) : ViTBlock[], z(network.norm), z(network.embedding), z(network.positions),
+		network.taps === nothing ? table : none(network.position), encoder ? map(z, network.blocks) : similar(network.blocks, 0), z(network.norm), z(network.embedding), z(network.positions),
 		z(network.embedding_norm), map(z, network.layers), trocr_tied(network) ? none(network.output_weight) : z(network.output_weight),
 		z(network.output_bias), network.start, network.eos, network.pad, network.tensors, z(network.bridge), z(network.head), network.padding_token,
 		network.width, network.height, network.filter, network.mean, network.std, network.dinov2, z(network.token_type), network.tied,
@@ -138,7 +138,7 @@ type 0, RoBERTa's layers, its head (`lm_head`) and the bias of its output layer,
 in the same order.
 """
 function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
-	w = NamedTuple{(:name, :array, :transposed), Tuple{String, Array{Float32}, Bool}}[]
+	w = NamedTuple{(:name, :array, :transposed), Tuple{String, AbstractArray, Bool}}[]
 	add!(name, array, transposed = false) = push!(w, (name = name, array = array, transposed = transposed))
 	linear!(name, weight, bias) = (add!("$(name).weight", weight, true); add!("$(name).bias", bias))
 	norm!(name, n::LayerNorm) = (add!("$(name).weight", n.weight); add!("$(name).bias", n.bias))
@@ -213,7 +213,7 @@ the decoder's (`enc_to_dec_proj`) and RoBERTa's head (`decoder.lm_head.dense`). 
 convolution, nor the output layer, as peft's `"all-linear"` leaves it out.
 """
 function trocr_linear_layers(network::TrOCRNetwork; encoder::Bool = true)
-	layers = Tuple{String, Matrix{Float32}, UnitRange{Int}}[]
+	layers = Tuple{String, AbstractMatrix, UnitRange{Int}}[]
 	add!(name, weight, rows = axes(weight, 1)) = push!(layers, (name, weight, rows))
 	attention!(name, a::PARSeqAttention, parts) = foreach(((part, w),) -> add!("$(name).$(part)", w),
 		zip(parts, (a.q_weight, a.k_weight, a.v_weight, a.out_weight)))
@@ -289,7 +289,7 @@ end
 trocr_parameters(network::TrOCRNetwork; encoder::Bool = true) = [p.array for p in trocr_named_parameters(network; encoder)]
 
 """The patches of the images `xs` (width, height, 3), each a column, row by row, as the encoder's convolution reads them, one line after another, written into `patches`."""
-function trocr_patches!(patches::AbstractMatrix{Float32}, network, xs::AbstractVector{Array{Float32, 3}})
+function trocr_patches!(patches::AbstractMatrix, network, xs::AbstractVector{<:AbstractArray{<:Real, 3}})
 	p = network.patch
 	across, down = network.width ÷ p, network.height ÷ p
 	n = across * down
@@ -334,8 +334,8 @@ Multi-head attention of the queries `q` (width, queries) of one line to its keys
 `heads` heads, written into `out` (width, queries), each head's scores scaled after their product and, when `causal`,
 a query seeing no key after its own place: each head's probabilities computed in `scores` (keys, queries) and not kept.
 """
-function trocr_attention!(out::AbstractMatrix{Float32}, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32},
-		v::AbstractMatrix{Float32}, heads::Int, causal::Bool, scores::AbstractMatrix{Float32})
+function trocr_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix,
+		v::AbstractMatrix, heads::Int, causal::Bool, scores::AbstractMatrix)
 	size_head = size(q, 1) ÷ heads
 	scale = Float32(size_head^-0.5)
 	for h in 1:heads
@@ -352,9 +352,9 @@ The gradients of `q`, `k` and `v` of [`trocr_attention!`](@ref) from `dout`, its
 and `dv`: each head's probabilities computed again in `scores`, as the forward pass computed them, and the gradient of
 its scores in `dscores`.
 """
-function trocr_attention_backward!(dq::AbstractMatrix{Float32}, dk::AbstractMatrix{Float32}, dv::AbstractMatrix{Float32},
-		dout::AbstractMatrix{Float32}, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32},
-		heads::Int, causal::Bool, scores::AbstractMatrix{Float32}, dscores::AbstractMatrix{Float32})
+function trocr_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv::AbstractMatrix,
+		dout::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix, v::AbstractMatrix,
+		heads::Int, causal::Bool, scores::AbstractMatrix, dscores::AbstractMatrix)
 	size_head = size(q, 1) ÷ heads
 	scale = Float32(size_head^-0.5)
 	for h in 1:heads
@@ -381,10 +381,10 @@ function trocr_attention_backward!(dq::AbstractMatrix{Float32}, dk::AbstractMatr
 end
 
 """`normed .* norm.weight .+ norm.bias`, a layer normalisation's output from its normalised values, written into `y`."""
-renormed!(y::AbstractMatrix{Float32}, norm::LayerNorm, normed::AbstractMatrix{Float32}) = (y .= normed .* norm.weight .+ norm.bias)
+renormed!(y::AbstractMatrix, norm::LayerNorm, normed::AbstractMatrix) = (y .= normed .* norm.weight .+ norm.bias)
 
 """Each row's sum of `d` added to `b`."""
-function add_row_sums!(b::AbstractVector{Float32}, d::AbstractMatrix{Float32})
+function add_row_sums!(b::AbstractVector, d::AbstractMatrix)
 	@inbounds for j in axes(d, 2), i in axes(d, 1)
 		b[i] += d[i, j]
 	end
@@ -395,8 +395,8 @@ end
 The gradient of the input of `norm` from `dy`, its output's, and its forward pass's normalised values and inverse
 deviations, written into `dx` (added to it with `add`), as `layer_norm_backward!` computes it; its weights' added to `g`.
 """
-function trocr_norm_backward!(dx::AbstractMatrix{Float32}, g::LayerNorm, norm::LayerNorm, normed::AbstractMatrix{Float32},
-		inverse::AbstractMatrix{Float32}, dy::AbstractMatrix{Float32}; add::Bool = false)
+function trocr_norm_backward!(dx::AbstractMatrix, g::LayerNorm, norm::LayerNorm, normed::AbstractMatrix,
+		inverse::AbstractMatrix, dy::AbstractMatrix; add::Bool = false)
 	n = Float32(size(dy, 1))
 	w = norm.weight
 	@inbounds for j in axes(dy, 2)
@@ -418,7 +418,7 @@ function trocr_norm_backward!(dx::AbstractMatrix{Float32}, g::LayerNorm, norm::L
 end
 
 """`weight * x .+ bias`, written into `y`."""
-function affine_into!(y::AbstractMatrix{Float32}, weight::AbstractMatrix{Float32}, bias::AbstractVector{Float32}, x::AbstractMatrix{Float32})
+function affine_into!(y::AbstractMatrix, weight::AbstractMatrix, bias::AbstractVector, x::AbstractMatrix)
 	LinearAlgebra.mul!(y, weight, x)
 	y .+= bias
 end
@@ -441,7 +441,7 @@ dropout of the attention's probabilities is not applied.
 
 The gradients of the weights of the layers `lora` adapts go to their adapters ([`add_weight_gradient!`](@ref)).
 """
-function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory::AbstractMatrix{Float32}, places::Int,
+function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory::AbstractMatrix, places::Int,
 		inputs::AbstractVector{<:AbstractVector{Int}}, targets::AbstractVector{<:AbstractVector{Int}}, seed, p::Float32, scale::Float32;
 		workspace = nothing, lora = nothing)
 	lines = length(inputs)
@@ -649,7 +649,7 @@ encoder is not trained: its output is computed as in reading (in `encoder_buffer
 for as many lines, when given), and the gradient stops there. Of the layers that `lora` adapts ([`LoRA`](@ref)), whose
 weights are empty in `g`, the gradients of their adapters, added to theirs. Returns the loss, the sum over the tokens.
 """
-function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::AbstractVector{Array{Float32, 3}},
+function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::AbstractVector{<:AbstractArray{<:Real, 3}},
 		labels::AbstractVector{<:AbstractVector{Int}}; seed = nothing, dropout::Real = 0.1f0, scale::Real = 1.0f0, encoder::Bool = true,
 		workspace = nothing, encoder_buffers = nothing, lora = nothing)
 	workspace === nothing || (workspace.next = 1)
@@ -754,7 +754,7 @@ function token_gradient_place(model::TrOCRRecogniser, network, adapters; encoder
 	adapters === nothing || lora_attach!(adapters, frozen)
 	parameters = adapters === nothing ? trocr_parameters(network; encoder) : lora_parameters(adapters)
 	gradients = adapters === nothing ? trocr_parameters(gradient; encoder) : lora_gradients(adapters)
-	unused = adapters === nothing ? Array{Float32}[] : filter(!isempty, trocr_parameters(gradient; encoder))
+	unused = adapters === nothing ? AbstractArray[] : filter(!isempty, trocr_parameters(gradient; encoder))
 	gradient, parameters, gradients, unused
 end
 
