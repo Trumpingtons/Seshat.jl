@@ -2852,8 +2852,8 @@ their adapters from the gradients of the weights, as above.
   Tesseract's own Adam steps on $A$ and $B$, at the learning rate of each layer. When the training adds characters,
   the output layer is trained in full.
 \item \textbf{PP-DocLayoutV4}'s adapters are beside its decoder's linear layers, named as transformers names them,
-  \texttt{model.decoder.layers.0.self\_attn.q\_proj}, \texttt{model.decoder.layers.0.encoder\_attn.sampling\_offsets} or
-  \texttt{model.decoder.bbox\_embed.5.layers.2}; the backbone and the hybrid encoder are kept, as without LoRA. The
+  \texttt{model.decoder.layers.0.}\allowbreak\texttt{self\_attn.q\_proj}, \texttt{model.decoder.layers.0.}\allowbreak\texttt{encoder\_attn.sampling\_offsets} or
+  \texttt{model.decoder.bbox\_embed.5.}\allowbreak\texttt{layers.2}; the backbone and the hybrid encoder are kept, as without LoRA. The
   heads that score the kinds of regions have no adapters, and are trained in full when the training adds kinds. The
   moving average the training keeps is taken of $A$, $B$ and those heads, and merged into the averaged decoder, the
   one returned. With \texttt{order\_layers = :last}, the reading-order heads of the decoder's layers before the last
@@ -2899,9 +2899,9 @@ bfloat16, turned into 32-bit numbers as they are merged after each step. Trained
 embeddings is held and trained in 32-bit numbers. Of PaddleOCR-VL-1.8, with the vision encoder, 290 layers are adapted:
 \begin{valuetable}{@{}L L@{}}
 Part & Layers \\ \midrule
-Vision encoder, 27 layers & \texttt{model.visual.vision\_model.encoder.layers.N.self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{out\_proj}; \texttt{mlp.fc1}, \texttt{mlp.fc2} \\
+Vision encoder, 27 layers & \texttt{model.visual.vision\_model.encoder.layers.N.}\allowbreak\texttt{self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{out\_proj}; \texttt{mlp.fc1}, \texttt{mlp.fc2} \\
 Projector & \texttt{model.projector.linear\_1}, \texttt{linear\_2} \\
-Decoder, 18 layers & \texttt{model.language\_model.layers.N.self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}; \texttt{mlp.gate\_proj}, \texttt{up\_proj}, \texttt{down\_proj} \\
+Decoder, 18 layers & \texttt{model.language\_model.layers.N.}\allowbreak\texttt{self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}; \texttt{mlp.gate\_proj}, \texttt{up\_proj}, \texttt{down\_proj} \\
 \end{valuetable}
 \noindent named as transformers 5.27.1 names its modules, whose names peft's adapters use; the patches' embedding, the
 positions, the normalisations, the tokens' embeddings and the output layer are not adapted.
