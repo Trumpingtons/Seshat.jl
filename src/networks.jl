@@ -458,3 +458,59 @@ function new_model(::Type{TesseractRecogniser}, characters; spec::AbstractString
 	model.parts[17] = tess_model_bytes(model)
 	TesseractRecogniser([String(language)], [""], [model], Union{Nothing, TessDict}[nothing])
 end
+
+# ---------------------------------------------------------------------------------------------------------------------
+# PP-OCRv6, as Kraken builds it (kraken/lib/ppocr): each module's weights set by its constructor
+# ---------------------------------------------------------------------------------------------------------------------
+
+"""
+A tensor of PP-OCRv6 named `name` (as Kraken names it, without `nn.`) of `shape`, drawn as Kraken's modules set it when
+it builds a new network of the size `variant`: a convolution's weight by Kaiming's normal draw of the fan-out
+(PPLCNetV4's and LightSVTRNeck's `kaiming_normal_(mode='fan_out', nonlinearity='relu')`, a deviation of √(2 / fan_out),
+fan_out its output channels times the size of its kernel); a linear layer's by a normal of deviation 0.02 cut at -2 and
+2 (`trunc_normal_`); every bias 0; the scale of every batch and layer normalisation 1, but 0 for the batch
+normalisation after the compression of a residual block (LCNetV4Block's `compress_bn_init`), so that the block starts as
+the identity; and the running means 0 and variances 1 of the batch normalisations.
+"""
+function ppocr_draw(rng::Random.AbstractRNG, variant::AbstractString, name::AbstractString, shape::Vector{Int})
+	n = prod(shape)
+	endswith(name, ".running_mean") && return zeros(Float32, n)
+	endswith(name, ".running_var") && return ones(Float32, n)
+	endswith(name, ".bias") && return zeros(Float32, n)
+	length(shape) == 4 && return Float32.(sqrt(2 / (shape[1] * shape[3] * shape[4])) .* randn(rng, Float64, n))
+	length(shape) == 2 && return clamp.(0.02f0 .* randn(rng, Float32, n), -2.0f0, 2.0f0)
+	m = match(r"^backbone\.(?<block>blocks\d\.\d+)\.channel_mixer\.compress\.bn\.weight$", name)
+	if m !== nothing
+		b = only(filter(b -> b.name == m[:block], PPOCR_VARIANTS[variant].blocks))
+		b.in == b.out && b.stride == (1, 1) && return zeros(Float32, n)
+	end
+	ones(Float32, n)
+end
+
+"""
+	new_model(PPOCRRecogniser, characters; variant = "medium", height = 96, rng = Random.default_rng()) -> PPOCRRecogniser
+
+A PP-OCRv6 model with random weights, as Kraken 7.2 makes one to train from nothing (`ketos train` of a PP-OCRv6 model
+without `--load`): the network of the size `variant` (`"small"` or `"medium"`, Kraken's PPLCNetV4 backbone,
+LightSVTR neck and linear head), reading lines scaled to `height`, Kraken's default, with an output for each of
+`characters` (a string, each of its characters a label, or a vector of texts) and the blank, its weights as Kraken's
+modules set them ([`ppocr_draw`](@ref Seshat.ppocr_draw)):
+
+- convolutions: Kaiming's normal draw of the fan-out, a deviation of √(2 / fan_out), their biases 0;
+- linear layers, of the neck's Transformer blocks and of the head: a normal of deviation 0.02, cut at ±2, biases 0;
+- batch and layer normalisations: a scale of 1 and a shift of 0, but a scale of 0 after the compression of each residual
+  block of the backbone, which starts as the identity.
+
+[`fine_tune`](@ref) trains it, with Kraken's optimiser for PP-OCRv6 (AdamW+Muon), and [`save_model`](@ref) writes it as
+Kraken saves it, which Kraken reads.
+"""
+function new_model(::Type{PPOCRRecogniser}, characters; variant::AbstractString = "medium", height::Integer = 96,
+		rng::Random.AbstractRNG = Random.default_rng())
+	haskey(PPOCR_VARIANTS, variant) || throw(ArgumentError("Seshat builds PP-OCRv6 of the sizes small and medium, not $(repr(variant))."))
+	codec = new_codec(characters, "the new PP-OCRv6 model")
+	metadata = Dict{String, Any}("_kraken_min_version" => "7.1.0", "_model" => "PPOCRv6Model", "_tasks" => ["recognition"],
+		"variant" => String(variant), "num_classes" => length(codec), "height" => Int(height), "seg_type" => "baselines",
+		"one_channel_mode" => nothing, "legacy_polygons" => false, "accuracy" => Any[], "metrics" => Any[])
+	ppocr_model(metadata, Dict{String, Tensor}(), "", codec, "the new PP-OCRv6 model";
+		draw = (name, shape) -> ppocr_draw(rng, variant, name, shape))
+end

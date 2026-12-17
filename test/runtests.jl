@@ -531,6 +531,24 @@ end
 		@test_throws ArgumentError new_model(TesseractRecogniser, "abc"; spec = "[1,36,0,1 L2xy16 O1c###]")
 	end
 
+	@testset "a PP-OCRv6 model with random weights, its network Kraken's and its weights as Kraken's modules set them" begin
+		page = joinpath(DATA, "page.alto.xml")
+		medium = new_model(PPOCRRecogniser, "In principio"; rng = Xoshiro(1))
+		published = load_model(:ppocr_medium)
+		model = new_model(PPOCRRecogniser, "In principio"; variant = "small", rng = Xoshiro(1))
+		deviation(w) = sqrt(sum(abs2, w) / length(w))
+		saved = load_model(save_model(joinpath(mktempdir(), "new.safetensors"), model))
+		_, report = fine_tune(model, [page]; validation = [page], resize = :new, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		# the first two blocks of the small backbone are residual, the fourth is not
+		@test ([(t.name, t.shape) for t in medium.tensors[1:end - 2]] == [(t.name, t.shape) for t in published.tensors[1:end - 2]],
+				size(medium.head_weight), model.codec, unique(model.blocks[1].compress.norm.weight), unique(model.blocks[4].compress.norm.weight),
+				unique(model.head_bias), isapprox(deviation(model.head_weight), 0.02; rtol = 0.1),
+				isapprox(deviation(model.stem.stem1.weight), sqrt(2 / (48 * 9)); rtol = 0.1), saved.metadata["variant"],
+				saved.head_weight == model.head_weight, length(report.epochs)) ==
+			(true, (9, 192), ["", "I", "n", " ", "p", "r", "i", "c", "o"], [0.0f0], [1.0f0], [0.0f0], true, true, "small", true, 1)
+		@test_throws ArgumentError new_model(PPOCRRecogniser, "abc"; variant = "tiny")
+	end
+
 	@testset "lines chosen by hand for training, validation and testing" begin
 		page = joinpath(DATA, "page.alto.xml")
 		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])

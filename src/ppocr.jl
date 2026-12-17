@@ -744,10 +744,12 @@ end
 """
 The PP-OCRv6 model `kraken` (Kraken's metadata) of the tensors `tensors` of the safetensors file `source`, its tensors
 named after `prefix`, with the labels `codec`, the checksum `sha256` of the file and the counts of training batches
-of its batch normalisations, `counts`.
+of its batch normalisations, `counts`. With `draw`, a function of a tensor's name (without `nn.`) and shape, each tensor
+is drawn by it rather than read from `tensors`, for a model of Kraken's network with weights of its own.
 """
 function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}, prefix::AbstractString, codec::Vector{String},
-		source::AbstractString; sha256::AbstractString = "", counts::AbstractDict{String, Int64} = Dict{String, Int64}())
+		source::AbstractString; sha256::AbstractString = "", counts::AbstractDict{String, Int64} = Dict{String, Int64}(),
+		draw::Union{Nothing, Function} = nothing)
 	variant = String(get(kraken, "variant", ""))
 	haskey(PPOCR_VARIANTS, variant) ||
 		error("The PP-OCRv6 model of $(source) is of the size $(repr(variant)); Seshat reads the sizes small and medium.")
@@ -756,7 +758,7 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	read = NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}[]
 	function get_tensor(n, shape)
 		push!(read, (name = "nn.$(n)", shape = collect(Int, shape), dtype = "F32", count = prod(shape)))
-		tensor(tensors, name(n), shape, source)
+		draw === nothing ? tensor(tensors, name(n), shape, source) : draw(n, collect(Int, shape))::Vector{Float32}
 	end
 	norm(n, channels; eps = 1.0f-5) = BatchNorm(get_tensor("$(n).running_mean", (channels,)), get_tensor("$(n).running_var", (channels,)),
 		get_tensor("$(n).weight", (channels,)), get_tensor("$(n).bias", (channels,)), eps)
@@ -776,7 +778,7 @@ function ppocr_model(kraken::AbstractDict, tensors::AbstractDict{String, Tensor}
 	blocks = map(spec.blocks) do b
 		n = "backbone.$(b.name)"
 		residual = b.in == b.out && b.stride == (1, 1)
-		token = if residual && !haskey(tensors, name("$(n).token_mixer.rep_dw.conv1.weight"))
+		token = if residual && draw === nothing && !haskey(tensors, name("$(n).token_mixer.rep_dw.conv1.weight"))
 			# PaddlePaddle's token mixer, the three branches of RepDepthwise fused into one depthwise convolution with a bias
 			# (bias_norm), as save_onnx writes a model read from PaddlePaddle's files
 			conv("$(n).token_mixer.dw_conv", b.in, b.in, b.kernel; groups = b.in, eps = 0.0f0)
