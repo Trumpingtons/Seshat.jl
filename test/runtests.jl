@@ -661,6 +661,18 @@ end
 				(["a b", "c"], ([("f1.png", ["a b", "c"], ["a b", "c"])], [("page.png", lines - 1, lines)]))
 		end
 	end
+
+	@testset "the token error rate: the tokens of each line between the separators, a line break separating two" begin
+		# 3 tokens read, 4 transcribed: note-D4 missing, one edit in 4; split at spaces, barline and note-D4 differ, two
+		read, truth = ["clef-G2+note-C4", "barline"], ["clef-G2 + note-C4+", "note-D4+barline"]
+		rates = error_rates(read, truth; separator = "+")
+		spaced = error_rates(["clef-G2 note-C4 barline note-D4"], ["clef-G2 note-C4", "note-E4 barline"]; separator = " ")
+		file = write_comparison(joinpath(mktempdir(), "comparison.json"), [("p.png", read, truth)]; separator = "+")
+		written = JSON.parsefile(file)
+		@test ((rates.ter, rates.tokens, rates.token_errors), (spaced.ter, spaced.tokens), haskey(error_rates(read, truth), :ter),
+				(written["ter"], written["pages"][1]["tokens"]), haskey(JSON.parsefile(write_comparison(file, [("p.png", read, truth)])), "ter")) ==
+			((0.25, 4, 1), (0.5, 4), false, (0.25, 4), false)
+	end
 	@testset "the colour of the ink of each word on a drawn line: black, red, struck through in red" begin
 		# paper with words in black ink in columns 11 to 30, in red ink in 61 to 80, and in black ink in 111 to 130 struck
 		# through by a red line two rows high; 75 steps, two columns each

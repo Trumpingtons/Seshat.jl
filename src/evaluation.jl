@@ -8,7 +8,7 @@ function page_text(lines, form::Symbol)
 end
 
 """
-	error_rates(read, truth; form = :NFD) -> NamedTuple
+	error_rates(read, truth; form = :NFD, separator = nothing) -> NamedTuple
 
 The character error rate and word error rate of the text `read` against the authoritative transcription `truth`, each a text or a
 vector of lines: the characters (or words) to insert, delete or replace to turn the text read into the authoritative transcription,
@@ -17,16 +17,32 @@ put in Unicode's normalisation form `form` (`:NFD`, as CATMuS Medieval writes, o
 made one space and their lines joined by a space, so that a line break counts as a space: the rates do not depend on
 where the lines were cut. Gives `cer`, `wer`, the `characters` and `words` of the authoritative transcription, and the
 `character_errors` and `word_errors`; a rate is `nothing` when the authoritative transcription is empty.
+
+With a token separator `separator`, as a model that reads tokens has ([`token_separator`](@ref)), the token error rate too,
+`ter`, with the `tokens` of the authoritative transcription and the `token_errors` of the text read: the tokens to
+insert, delete or replace, as the symbol error rate of a score, over the number of tokens. The tokens are those of
+each line, in the form `form`, between the separators, without the whitespace around them; a line break separates two
+tokens too.
 """
-function error_rates(read, truth; form::Symbol = :NFD)
+function error_rates(read, truth; form::Symbol = :NFD, separator::Union{Nothing, AbstractString} = nothing)
 	a = replace(page_text(read isa AbstractString ? [read] : read, form), '\n' => ' ')
 	b = replace(page_text(truth isa AbstractString ? [truth] : truth, form), '\n' => ' ')
 	character_errors = edit_distance(collect(a), collect(b))
 	word_errors = edit_distance(split(a), split(b))
 	characters, words = length(b), length(split(b))
-	return (cer = characters == 0 ? nothing : character_errors / characters, wer = words == 0 ? nothing : word_errors / words,
+	rates = (cer = characters == 0 ? nothing : character_errors / characters, wer = words == 0 ? nothing : word_errors / words,
 		characters = characters, words = words, character_errors = character_errors, word_errors = word_errors)
+	separator === nothing && return rates
+	isempty(separator) && throw(ArgumentError("A token separator is a text of one character or more, not \"\"."))
+	read_tokens, truth_tokens = page_tokens(read, form, separator), page_tokens(truth, form, separator)
+	token_errors, tokens = edit_distance(read_tokens, truth_tokens), length(truth_tokens)
+	merge(rates, (ter = tokens == 0 ? nothing : token_errors / tokens, tokens = tokens, token_errors = token_errors))
 end
+
+"""The tokens of the lines `lines` (a text or a vector of lines) in the form `form`: those of each line between the separators `separator`, stripped, the empty left out."""
+page_tokens(lines, form::Symbol, separator::AbstractString) =
+	[String(strip(t)) for line in (lines isa AbstractString ? [lines] : lines)
+		for t in split(Base.Unicode.normalize(String(line), form), separator) if !isempty(strip(t))]
 
 """
 The texts `a` and `b` aligned character by character at the least number of edits, a line break and a space being the
@@ -138,7 +154,7 @@ function compare_pages(pages, predictions, truth::AbstractDict)
 end
 
 """
-	write_comparison(path, pages; form = :NFD, left_out = [])
+	write_comparison(path, pages; form = :NFD, left_out = [], separator = nothing)
 
 Writes to the JSON file at `path` the text read on each page beside its authoritative transcription, for Pollis's Transcribe a Document panel:
 `pages`, a vector of `(name, read, truth)`, the page's name and its two texts, each a vector of lines. For each page,
@@ -147,28 +163,38 @@ its `name`, `cer`, `wer`, the `characters` and `words` of its authoritative tran
 runs, each with its `text` and whether it is the `same` in the other text, aligned character by character at the least
 number of edits (a line break and a space being the same); and the same rates and counts of all the pages together. The texts are put in Unicode's normalisation form `form`.
 `left_out`, the pages `compare_pages` leaves out, each a `(name, transcribed, lines)`, is written with them, so that
-the panel says which pages were not compared and why.
+the panel says which pages were not compared and why. With a token separator `separator`, each page and all of them
+have their token error rate too, `ter`, with the `tokens` and `token_errors` ([`error_rates`](@ref)).
 """
-function write_comparison(path::AbstractString, pages; form::Symbol = :NFD, left_out = Tuple{String, Int, Int}[])
+function write_comparison(path::AbstractString, pages; form::Symbol = :NFD, left_out = Tuple{String, Int, Int}[],
+		separator::Union{Nothing, AbstractString} = nothing)
 	isempty(pages) && throw(ArgumentError(isempty(left_out) ? "No page of the authoritative transcription has the name of a page read." :
 		"No page read has an authoritative transcription with all its lines transcribed."))
 	entries = Dict{String, Any}[]
 	all_read, all_truth = String[], String[]
 	for (name, read, truth) in pages
 		a, b = page_text(read, form), page_text(truth, form)
-		rates = error_rates(read, truth; form)
+		rates = error_rates(read, truth; form, separator)
 		runs_a, runs_b = aligned_runs(collect(a), collect(b))
-		push!(entries, Dict("name" => String(name), "cer" => rates.cer, "wer" => rates.wer,
+		entry = Dict{String, Any}("name" => String(name), "cer" => rates.cer, "wer" => rates.wer,
 			"characters" => rates.characters, "words" => rates.words, "character_errors" => rates.character_errors, "word_errors" => rates.word_errors,
 			"read" => [Dict("text" => r.text, "same" => r.same) for r in runs_a],
-			"truth" => [Dict("text" => r.text, "same" => r.same) for r in runs_b]))
+			"truth" => [Dict("text" => r.text, "same" => r.same) for r in runs_b])
+		push!(entries, token_rates!(entry, rates))
 		append!(all_read, read); append!(all_truth, truth)
 	end
-	total = error_rates(all_read, all_truth; form)
-	write(path, JSON.json(Dict("pages" => entries, "cer" => total.cer, "wer" => total.wer,
+	total = error_rates(all_read, all_truth; form, separator)
+	summary = Dict{String, Any}("pages" => entries, "cer" => total.cer, "wer" => total.wer,
 		"characters" => total.characters, "words" => total.words, "character_errors" => total.character_errors, "word_errors" => total.word_errors,
-		"left_out" => [Dict("name" => String(name), "transcribed" => transcribed, "lines" => lines) for (name, transcribed, lines) in left_out])))
+		"left_out" => [Dict("name" => String(name), "transcribed" => transcribed, "lines" => lines) for (name, transcribed, lines) in left_out])
+	write(path, JSON.json(token_rates!(summary, total)))
 	path
+end
+
+"""`entry` with the token error rate of `rates`, its tokens and token errors, when `rates` has them."""
+function token_rates!(entry::Dict{String, Any}, rates)
+	haskey(rates, :ter) && merge!(entry, Dict{String, Any}("ter" => rates.ter, "tokens" => rates.tokens, "token_errors" => rates.token_errors))
+	entry
 end
 
 """
