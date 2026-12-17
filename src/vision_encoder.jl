@@ -241,14 +241,15 @@ end
 The linear layers of the encoder's `layers` as [`lora`](@ref) takes them, `(name, weight, columns, true)`, the weight
 held (inputs, outputs), its columns the layer's outputs: the attention's `q_proj`, `k_proj`, `v_proj` and `out_proj`
 and the feed-forward layer's `fc1` and `fc2` of each layer, named as transformers names SigLIP's after `prefix` and
-the layer's number from 0, as peft names its adapters. The weights adapted are those the network reads, in `Float32`.
+the layer's number from 0, as peft names its adapters. The weights adapted, those the network reads, are to be
+`Float32`; those of a model's own weights may be bfloat16 too.
 """
 function vision_encoder_linear_layers(layers::AbstractVector; prefix::AbstractString = "vision_model.encoder.layers.")
-	named = Tuple{String, Matrix{Float32}, UnitRange{Int}, Bool}[]
+	named = Tuple{String, AbstractMatrix, UnitRange{Int}, Bool}[]
 	for (l, layer) in enumerate(layers)
 		for (part, field) in (("self_attn.q_proj", :q_weight), ("self_attn.k_proj", :k_weight), ("self_attn.v_proj", :v_weight),
 				("self_attn.out_proj", :out_weight), ("mlp.fc1", :fc1_weight), ("mlp.fc2", :fc2_weight))
-			push!(named, float_linear_layer("$(prefix)$(l - 1).$(part)", getproperty(layer, field)))
+			push!(named, transposed_linear_layer("$(prefix)$(l - 1).$(part)", getproperty(layer, field)))
 		end
 	end
 	named
@@ -388,4 +389,4 @@ The two linear layers of the patch merger `merger` as [`lora`](@ref) takes them,
 `prefix`, as transformers names PaddleOCR-VL's.
 """
 patch_merger_linear_layers(merger; prefix::AbstractString = "model.projector.") =
-	[float_linear_layer("$(prefix)linear_1", merger.linear1_weight), float_linear_layer("$(prefix)linear_2", merger.linear2_weight)]
+	[transposed_linear_layer("$(prefix)linear_1", merger.linear1_weight), transposed_linear_layer("$(prefix)linear_2", merger.linear2_weight)]

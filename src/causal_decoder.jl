@@ -499,18 +499,15 @@ after `prefix` and the layer's number from 0, as peft names its adapters. The we
 reads, in `Float32`.
 """
 function causal_decoder_linear_layers(layers::AbstractVector; prefix::AbstractString = "model.layers.")
-	named = Tuple{String, Matrix{Float32}, UnitRange{Int}, Bool}[]
+	named = Tuple{String, AbstractMatrix, UnitRange{Int}, Bool}[]
 	for (l, layer) in enumerate(layers)
 		for (part, field) in (("self_attn.q_proj", :q_weight), ("self_attn.k_proj", :k_weight), ("self_attn.v_proj", :v_weight),
 				("self_attn.o_proj", :o_weight), ("mlp.gate_proj", :gate_weight), ("mlp.up_proj", :up_weight), ("mlp.down_proj", :down_weight))
-			push!(named, float_linear_layer("$(prefix)$(l - 1).$(part)", getproperty(layer, field)))
+			push!(named, transposed_linear_layer("$(prefix)$(l - 1).$(part)", getproperty(layer, field)))
 		end
 	end
 	named
 end
 
-"""A linear layer `(name, weight, columns, true)` as [`lora`](@ref) takes it, of a weight held (inputs, outputs) in `Float32`."""
-function float_linear_layer(name::AbstractString, w::AbstractMatrix)
-	w isa Matrix{Float32} || throw(ArgumentError("The weights of $(name) are not Float32, which LoRA merges its adapters into."))
-	(String(name), w, 1:size(w, 2), true)
-end
+"""A linear layer `(name, weight, columns, true)` as [`lora`](@ref) takes it, of a weight held (inputs, outputs)."""
+transposed_linear_layer(name::AbstractString, w::AbstractMatrix) = (String(name), w, 1:size(w, 2), true)

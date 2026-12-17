@@ -687,13 +687,6 @@ function trocr_validation(model::TrOCRRecogniser, lines::AbstractVector{Training
 end
 
 """
-The learning rate of transformers' `get_linear_schedule_with_warmup`, the Trainer's by default, at the step `step`
-(from 0) of `total`: rising from 0 to `base` over the first `warmup` steps, then falling to 0 at the last.
-"""
-linear_rate(base::Float64, warmup::Int, total::Int, step::Int) =
-	step < warmup ? base * step / max(1, warmup) : base * max(0.0, (total - step) / max(1, total - warmup))
-
-"""
 	fine_tune(model::TrOCRRecogniser, pages; validation = String[], kwargs...) -> (model, report)
 
 The TrOCR model `model` trained further on the lines of `pages` (paths of ALTO or PAGE files, the (page, line) pairs of
@@ -712,7 +705,8 @@ Keywords, transformers' Trainer's defaults first:
 - `learning_rate = 5e-5`, `weight_decay = 0`, `clip = 1.0` (`nothing`: not clipped): AdamW with PyTorch's rule, betas
   0.9 and 0.999, epsilon 1e-8.
 - `schedule = :linear`: the learning rate falling linearly to 0 at the end of the last epoch, after rising from 0 over
-  the first `warmup = 0` steps; `:constant`, the same after the warm-up.
+  the first `warmup = 0` steps; `:cosine`, falling along a cosine to `minimum_rate = 0`; `:constant`, the same after
+  the warm-up.
 - `batch_size = 8`: the lines of a step, the last batch of an epoch perhaps fewer; `lines_at_once = 2`: the lines of a
   batch read together, side by side, in each product of the weights, each line adding about 0.2 GB to what
   the training holds.
@@ -734,138 +728,63 @@ Keywords, transformers' Trainer's defaults first:
 - `verbose = true`: a line for each epoch; `on_epoch = nothing`: called after each epoch as `on_epoch(report, best)`,
   `best` the model of the epoch when it is the best so far, else `nothing`.
 
-Lines whose tokens are more than the decoder's positions are left out. `report` gives the epochs (each with its mean
+The loop is that of every model that writes tokens ([`token_fine_tune`](@ref)). Lines whose tokens are more than the
+decoder's positions are left out. `report` gives the epochs (each with its mean
 training loss per token, the character and word error rates on the validation lines, its seconds and learning rate), the best of
 them, and the numbers of lines trained and validated on and left out.
 """
-function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
-		learning_rate::Real = 5e-5, weight_decay::Real = 0.0, clip::Union{Nothing, Real} = 1.0, schedule::Symbol = :linear,
-		warmup::Int = 0, batch_size::Int = 8, lines_at_once::Int = 2, dropout::Real = 0.1, encoder::Bool = true,
-		epochs::Int = 10, lag::Union{Nothing, Int} = 3, min_epochs::Int = 0, partition::Real = 0.9, normalisation = nothing,
-		normalization = normalisation, label::AbstractString = "fine-tuned", languages::AbstractString = "",
-		base_label::AbstractString = "", lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false,
-		lora_targets = :all_linear, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing)
-	epochs >= 1 && (lag === nothing || lag >= 1) && batch_size >= 1 && lines_at_once >= 1 && warmup >= 0 ||
-		throw(ArgumentError("epochs, lag, batch_size and lines_at_once are 1 or more, and warmup 0 or more."))
-	schedule in (:linear, :constant) || throw(ArgumentError("schedule is :linear or :constant, not $(repr(schedule))."))
-	clip === nothing || clip > 0 || throw(ArgumentError("clip is a norm greater than 0, or nothing, not $(repr(clip))."))
-	network = model.network
+fine_tune(model::TrOCRRecogniser, pages::AbstractVector; learning_rate::Real = 5e-5, dropout::Real = 0.1, kwargs...) =
+	token_fine_tune(model, pages; learning_rate, dropout, kwargs...)
+
+# The methods of token_fine_tune for a TrOCR model
+token_training_network(model::TrOCRRecogniser; encoder::Bool = true, lora::Bool = false) = deepcopy(model.network)
+
+function token_labeller(model::TrOCRRecogniser)
 	tokenizer = trocr_tokenizer(trocr_tokenizer_path(model))
-	form = normalization === nothing ? nothing : Symbol(normalization)
-	train, skipped = training_set(model, pages, form; reorder = false)
-	valid, skipped_validation = training_set(model, validation, form; reorder = false)
-	if isempty(valid)
-		order = Random.randperm(rng, length(train))
-		kept = trunc(Int, length(train) * partition)
-		train, valid = train[order[1:kept]], train[order[kept + 1:end]]
-	end
-	# the lines whose tokens the decoder has positions for
-	most = size(network.positions, 2) - positions_offset(network) + 1
-	train_labels = [encode(tokenizer, line.text) for line in train]
-	fits = length.(train_labels) .<= most
-	too_long = count(!, fits)
-	train, train_labels = train[fits], train_labels[fits]
-	isempty(train) && throw(ArgumentError("No lines to train on."))
-	isempty(valid) && throw(ArgumentError("No lines to validate on."))
-	weights_file = joinpath(model.folder, isfile(joinpath(model.folder, "model.safetensors")) ? "model.safetensors" : "pytorch_model.bin")
-	base = model_origin(model.metadata, isfile(weights_file) ? bytes2hex(open(SHA.sha256, weights_file)) : "")
-	isempty(base_label) && (base_label = isempty(base.label) ? "unknown" : base.label)
-	origin = Dict{String, Any}("label" => string(base_label, ":", label), "base_model" => base_label,
-		"training_data" => join(unique(dirname.(abspath.(source_pages(pages)))), "; "), "languages" => languages,
-		"references" => base.references)
-	tuned_model(n) = TrOCRRecogniser(n, model.tokens, model.special, model.generation, model.reading,
-		merge(model.metadata, Dict{String, Any}("seshat" => origin)), model.folder, model.decoding)
-	tuned = deepcopy(network)
-	tied = trocr_tied(tuned)
-	# with LoRA, the adapters of the layers chosen are trained, and nothing else; the gradient has no place for those
-	# layers' weights, and the others' are computed but not used
-	adapters = lora === nothing ? nothing : Seshat.lora(trocr_linear_layers(tuned; encoder), [l[2] for l in trocr_linear_layers(network; encoder)];
-		rank = lora, alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
+	text -> encode(tokenizer, text), size(model.network.positions, 2) - positions_offset(model.network) + 1
+end
+
+token_linear_layers(model::TrOCRRecogniser, network; encoder::Bool = true) = trocr_linear_layers(network; encoder)
+
+# The gradient of a TrOCR network, of its shape; with LoRA, without a place for the weights adapted, whose adapters'
+# gradients go to them instead, and the gradients of the other weights computed but not used
+function token_gradient_place(model::TrOCRRecogniser, network, adapters; encoder::Bool = true)
 	frozen = adapters === nothing ? nothing : lora_frozen(adapters)
-	gradient = trocr_gradient_buffer(tuned; encoder, frozen)
+	gradient = trocr_gradient_buffer(network; encoder, frozen)
 	adapters === nothing || lora_attach!(adapters, frozen)
-	parameters = adapters === nothing ? trocr_parameters(tuned; encoder) : lora_parameters(adapters)
+	parameters = adapters === nothing ? trocr_parameters(network; encoder) : lora_parameters(adapters)
 	gradients = adapters === nothing ? trocr_parameters(gradient; encoder) : lora_gradients(adapters)
 	unused = adapters === nothing ? Array{Float32}[] : filter(!isempty, trocr_parameters(gradient; encoder))
-	adapters === nothing || (origin["lora"] = Dict{String, Any}("rank" => lora, "alpha" => lora_alpha, "rslora" => lora_rslora,
-		"layers" => length(adapters.adapters)))
-	# the arrays of the passes, and of the encoder kept as it is, used again from batch to batch
-	workspace = TrainingWorkspace()
-	encoder_buffers = encoder ? nothing : TrOCREncoderBuffers(tuned, lines_at_once)
-	rule = Optimisers.AdamW(Float64(learning_rate), (0.9, 0.999), Float64(weight_decay); couple = true)
-	weighted = [(w, 1) for w in parameters]
-	state = Optimiser(rule, weighted)
-	total_steps = epochs * cld(length(train), batch_size)
-	rate(step) = schedule === :linear ? linear_rate(Float64(learning_rate), warmup, total_steps, step) :
-		step < warmup ? learning_rate * step / warmup : Float64(learning_rate)
-	plural(n, word) = string(n, " ", word, n == 1 ? "" : "s")
-	verbose && println("Training on ", plural(length(train), "line"), ", validating on ", plural(length(valid), "line"),
-		too_long > 0 ? ", $(plural(too_long, "line")) left out as longer than the decoder's $(most) positions" : "",
-		adapters === nothing ? "" : ", with LoRA of rank $(lora) on $(plural(length(adapters.adapters), "layer")) ($(lora_size(adapters)) weights)", ".")
-	history = NamedTuple{(:epoch, :loss, :cer, :wer, :seconds, :learning_rate), Tuple{Int, Float64, Float64, Float64, Float64, Float64}}[]
-	best, best_network, best_cer = 0, network, Inf
-	# with LoRA, the adapters of the best epoch, not a copy of the network
-	best_adapters = nothing
-	report() = (epochs = copy(history), best = best, training_lines = length(train), validation_lines = length(valid),
-		skipped = skipped + skipped_validation, too_long = too_long, lora = adapters)
-	steps, score_to_beat, waiting = 0, Inf, 0
-	for epoch in 1:epochs
-		started = time()
-		total, tokens = 0.0, 0
-		r = rate(steps)
-		for batch in Iterators.partition(Random.randperm(rng, length(train)), batch_size)
-			foreach(g -> fill!(g, 0.0f0), gradients)
-			foreach(g -> fill!(g, 0.0f0), unused)
-			count_tokens = sum(length(train_labels[i]) for i in batch)
-			for group in Iterators.partition(batch, lines_at_once)
-				images = [trocr_input(tuned, network_input(model, train[i].image)) for i in group]
-				total += trocr_gradient!(gradient, tuned, images, train_labels[group]; seed = rand(rng, UInt64), dropout,
-					scale = 1.0f0 / count_tokens, encoder, workspace, encoder_buffers, lora = adapters)
-			end
-			tokens += count_tokens
-			clip === nothing || clip!(gradients, weighted, Float64(clip))
-			r = rate(steps)
-			step!(state, weighted, gradients; rule = Optimisers.adjust(rule, r))
-			if adapters === nothing
-				# the output layer, the input embeddings' transpose, as transformers ties them
-				tied && permutedims!(tuned.output_weight, tuned.embedding, (2, 1))
-				# the positions added, interpolated again from their table, when the encoder is trained
-				encoder && tuned.taps !== nothing && vit_positions!(tuned.position, tuned.table, tuned.taps)
-			else
-				# the adapters merged into the weights the network reads
-				lora_merge!(adapters)
-			end
-			steps += 1
-		end
-		cer, texts = trocr_validation(tuned_model(tuned), valid)
-		# the word error rate, the words split at spaces, as Kraken's validation counts them
-		wer = sum(edit_distance(split(text), split(line.text)) for (text, line) in zip(texts, valid)) / max(1, sum(length(split(line.text)) for line in valid))
-		push!(history, (epoch = epoch, loss = total / tokens, cer = cer, wer = wer, seconds = time() - started, learning_rate = r))
-		verbose && println("Epoch ", epoch, ": mean loss ", round(total / tokens; digits = 4), " a token, CER ",
-			round(100cer; digits = 2), "%, WER ", round(100wer; digits = 2), "%, ", round(time() - started; digits = 1), " s")
-		verbose && flush(stdout)
-		improved = cer < best_cer
-		if improved
-			best, best_cer = epoch, cer
-			adapters === nothing ? (best_network = deepcopy(tuned)) : (best_adapters = lora_state(adapters))
-		end
-		# with LoRA, the model as it is now, which later epochs change
-		on_epoch === nothing || on_epoch(report(), improved ? tuned_model(adapters === nothing ? best_network : tuned) : nothing)
-		lag === nothing && continue
-		if cer < score_to_beat
-			score_to_beat, waiting = cer, 0
-		else
-			waiting += 1
-			waiting >= lag && epoch >= min_epochs && break
-		end
-	end
-	if best_adapters !== nothing
-		# the adapters of the best epoch, merged into the weights
-		lora_restore!(adapters, best_adapters)
-		best_network = tuned
-	end
-	tuned_model(best_network), report()
+	gradient, parameters, gradients, unused
 end
+
+# The arrays of the passes, and of the encoder kept as it is, used again from batch to batch
+token_buffers(model::TrOCRRecogniser, network; encoder::Bool = true, lines_at_once::Int = 1) =
+	(TrainingWorkspace(), encoder ? nothing : TrOCREncoderBuffers(network, lines_at_once))
+
+function token_gradient!(model::TrOCRRecogniser, place, network, images, labels; seed = nothing, dropout::Real = 0.1,
+		scale::Real = 1.0f0, encoder::Bool = true, buffers = nothing, adapters = nothing)
+	inputs = [trocr_input(network, network_input(model, image)) for image in images]
+	trocr_gradient!(place, network, inputs, labels; seed, dropout, scale, encoder, workspace = buffers[1],
+		encoder_buffers = buffers[2], lora = adapters)
+end
+
+function token_after_step!(model::TrOCRRecogniser, network; encoder::Bool = true)
+	# the output layer, the input embeddings' transpose, as transformers ties them
+	trocr_tied(network) && permutedims!(network.output_weight, network.embedding, (2, 1))
+	# the positions added, interpolated again from their table, when the encoder is trained
+	encoder && network.taps !== nothing && vit_positions!(network.position, network.table, network.taps)
+	network
+end
+
+token_model(model::TrOCRRecogniser, network, metadata) =
+	TrOCRRecogniser(network, model.tokens, model.special, model.generation, model.reading, metadata, model.folder, model.decoding)
+
+# The validation lines read by the beam search, several at a time
+token_read(model::TrOCRRecogniser, lines::AbstractVector{TrainingLine}) = last(trocr_validation(model, lines))
+
+token_weights_file(model::TrOCRRecogniser) =
+	joinpath(model.folder, isfile(joinpath(model.folder, "model.safetensors")) ? "model.safetensors" : "pytorch_model.bin")
 
 # A TrOCR model is saved as a folder, as transformers saves one: in a training's progress, the folder `best`
 saved_name(model::TrOCRRecogniser, stem::AbstractString) = stem

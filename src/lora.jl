@@ -15,7 +15,8 @@
 """
 The low-rank adapter of one linear layer of a network: `name`, its module's name in transformers; `weight`, the array
 the network reads, whose rows `rows` are the layer's (outputs, inputs), kept equal to `base + scale * B * A` there
-([`lora_merge!`](@ref)); `base`, the layer's own weights, of the size of `weight`, not trained; `A` (rank, inputs) and
+([`lora_merge!`](@ref)); `base`, the layer's own weights, of the size of `weight`, not trained, in `Float32` or, as a model's file holds them, in
+bfloat16 (its bits, `UInt16`), turned into `Float32` as they are merged; `A` (rank, inputs) and
 `B` (outputs, rank), which are, with `dA` and `dB` their gradients; `scale`, by which `B * A` is multiplied; and
 `transposed`, true when `weight` holds the layer's weights the other way round (inputs, outputs), its columns `rows`
 the layer's, as Julia holds a convolution's (its inputs times its kernel, by its outputs), the adapter's product then
@@ -25,7 +26,7 @@ struct LoRAAdapter
 	name::String
 	weight::Matrix{Float32}
 	rows::UnitRange{Int}
-	base::Matrix{Float32}
+	base::Union{Matrix{Float32}, Matrix{UInt16}}
 	A::Matrix{Float32}
 	B::Matrix{Float32}
 	scale::Float32
@@ -83,6 +84,7 @@ function lora(layers::AbstractVector, bases::AbstractVector; rank::Int = 8, alph
 		name, weight, rows = layer
 		transposed = length(layer) > 3 && layer[4]
 		lora_target(name, targets) || continue
+		weight isa Matrix{Float32} || throw(ArgumentError("The weights of $(name) are not Float32, which LoRA merges its adapters into."))
 		size(base) == size(weight) || throw(ArgumentError("$(name) has weights of $(size(weight)) and of its own $(size(base))."))
 		inputs = size(weight, transposed ? 1 : 2)
 		bound = 1.0f0 / sqrt(Float32(inputs))
@@ -103,15 +105,19 @@ lora_merge!(lora::LoRA) = (foreach(lora_merge!, lora.adapters); lora)
 function lora_merge!(a::LoRAAdapter)
 	if a.transposed
 		w = view(a.weight, :, a.rows)
-		copyto!(w, view(a.base, :, a.rows))
+		lora_base!(w, view(a.base, :, a.rows))
 		LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, 1.0f0)
 	else
 		w = view(a.weight, a.rows, :)
-		copyto!(w, view(a.base, a.rows, :))
+		lora_base!(w, view(a.base, a.rows, :))
 		LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
 	end
 	a
 end
+
+# A layer's own weights copied into the weights its network reads, those of bfloat16 turned into Float32
+lora_base!(w::AbstractMatrix{Float32}, base::AbstractMatrix{Float32}) = copyto!(w, base)
+lora_base!(w::AbstractMatrix{Float32}, base::AbstractMatrix{UInt16}) = (w .= bf16.(base))
 
 """
 The gradients of the A and B of `adapter` from `g`, the gradient of the weights its network reads (of the size of its

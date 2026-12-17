@@ -23,8 +23,7 @@ const BANGLA = load_model(:paddleocr_vl_bangla)
 	mktempdir() do folder
 		Seshat.write_safetensors(joinpath(folder, "adapter_model.safetensors"), Dict{String, String}(), tensors)
 		write(joinpath(folder, "adapter_config.json"), config())
-		copied = Seshat.PaddleOCRVLNetwork((f == :layers ? copy(n.layers) : getfield(n, f) for f in fieldnames(Seshat.PaddleOCRVLNetwork))...)
-		Seshat.paddleocrvl_adapt!(copied, folder)
+		copied = Seshat.paddleocrvl_adapt(n, folder)
 		# W + (alpha / r) Aᵀ Bᵀ, each of A (r, inputs) and B (outputs, r) read row by row, in Float64
 		function merged(weight, prefix, inputs, outputs)
 			a = permutedims(reshape(Float64.(tensors["$(prefix).lora_A.weight"].values), inputs, rank))
@@ -39,7 +38,7 @@ const BANGLA = load_model(:paddleocr_vl_bangla)
 		write(joinpath(folder, "adapter_config.json"), config(", \"use_dora\": true"))
 		@test (maximum(abs.(copied.layers[1].q_weight .- q)) < 1.0e-5, maximum(abs.(copied.layers[4].down_weight .- d)) < 1.0e-5, unchanged,
 			n.layers[1].q_weight isa Matrix{UInt16}) == (true, true, true, true)
-		@test_throws ErrorException Seshat.paddleocrvl_adapt!(copied, folder)
+		@test_throws ArgumentError Seshat.paddleocrvl_adapt(n, folder)
 	end
 end
 

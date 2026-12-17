@@ -547,6 +547,32 @@ end
 			(((true, true, true), (true, true, true)), true, true, 28, true)
 	end
 
+	@testset "PaddleOCR-VL fine-tuned an epoch: with LoRA, only the layers adapted change, its adapter merged again and the model saved give them; every weight of the decoder alone, the encoder kept" begin
+		# the tiny PaddleOCR-VL of test/data/paddleocrvl_training, with its tokenizer of bytes, on two lines of random pixels
+		folder = joinpath(DATA, "paddleocrvl_training")
+		model = load_paddleocr_vl(folder; max_tokens = 6)
+		rng = Xoshiro(3)
+		lines = [Seshat.TrainingLine(rand(rng, UInt8, 3, 200, 40), text) for text in ("ab", "cd")]
+		tuned, report = fine_tune(model, lines; validation = lines, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		old, new = Seshat.paddleocrvl_named_arrays(model.network), Seshat.paddleocrvl_named_arrays(tuned.network)
+		adapted = Set(Seshat.paddleocrvl_file_name(a.name) * ".weight" for a in report.lora.adapters)
+		widened(x) = x isa Matrix{UInt16} ? Seshat.bf16.(x) : x
+		changed = Set(name for ((name, a), (_, b)) in zip(old, new) if widened(a) != widened(b))
+		# the adapter as peft saves it, merged into the model again; the model saved and read again
+		again = load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora))
+		merged = maximum(maximum(abs.(widened(a) .- widened(b))) for ((_, a), (_, b)) in zip(new, Seshat.paddleocrvl_named_arrays(again.network)))
+		saved = load_paddleocr_vl(save_model(joinpath(mktempdir(), "tuned"), tuned))
+		read_back = all(widened(a) == widened(b) for ((_, a), (_, b)) in zip(new, Seshat.paddleocrvl_named_arrays(saved.network)))
+		kept = saved.network.embedding isa Matrix{UInt16} && saved.network.vision_layers[1].q_weight isa Matrix{Float32}
+		# every weight of the decoder, the encoder and projector kept
+		full, _ = fine_tune(model, lines; validation = lines, lora = nothing, encoder = false, epochs = 1, batch_size = 2,
+			verbose = false, rng = Xoshiro(1))
+		decoder = Set(name for ((name, a), (_, b)) in zip(old, Seshat.paddleocrvl_named_arrays(full.network)) if widened(a) != widened(b))
+		@test (length(report.lora.adapters), changed == adapted, merged < 1.0f-6, read_back, kept, saved.metadata["seshat"]["label"],
+			all(n -> startswith(n, "model.layers.") || n in ("model.norm.weight", "lm_head.weight"), decoder), length(decoder)) ==
+			(28, true, true, true, true, "unknown:fine-tuned", true, 2 * 9 + 2)
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

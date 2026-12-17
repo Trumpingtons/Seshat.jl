@@ -1109,7 +1109,7 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 			"validation_pages" => basename.(r.validation_pages), "class_mapping" => r.class_mapping,
 			"added_classes" => r.added_classes, "removed_classes" => r.removed_classes))
 	elseif r !== nothing && hasproperty(r, :too_long)
-		# a TrOCR model's: its error rates, its lines, and those left out as unreadable or longer than its decoder's positions
+		# a model's that writes tokens (TrOCR, PaddleOCR-VL): its error rates, its lines, and those left out as unreadable or longer than its decoder's positions
 		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "cer" => e.cer, "wer" => e.wer,
 			"learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
 		merge!(summary, Dict{String, Any}("best" => r.best, "training_lines" => r.training_lines,

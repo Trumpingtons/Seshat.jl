@@ -9,8 +9,8 @@
   "num_hidden_layers": 2,
   "num_attention_heads": 2,
   "num_channels": 3,
-  "image_size": 16,
-  "patch_size": 4,
+  "image_size": 56,
+  "patch_size": 14,
   "hidden_act": "gelu_pytorch_tanh",
   "layer_norm_eps": 1e-06,
   "spatial_merge_size": 2,
@@ -25,7 +25,7 @@
  "num_attention_heads": 4,
  "num_key_value_heads": 2,
  "head_dim": 16,
- "vocab_size": 40,
+ "vocab_size": 270,
  "rms_norm_eps": 1e-05,
  "rope_theta": 10000.0,
  "rope_scaling": {
@@ -39,8 +39,8 @@
  "use_bias": false,
  "tie_word_embeddings": false,
  "eos_token_id": 2,
- "image_token_id": 30,
- "video_token_id": 33,
- "vision_start_token_id": 31,
- "vision_end_token_id": 32
+ "image_token_id": 261,
+ "video_token_id": 263,
+ "vision_start_token_id": 260,
+ "vision_end_token_id": 262
 }

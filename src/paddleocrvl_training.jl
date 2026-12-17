@@ -144,7 +144,7 @@ The linear layers of PaddleOCR-VL as [`lora`](@ref) takes them, named as transfo
 (`model.visual.vision_model.encoder.layers.`, [`vision_encoder_linear_layers`](@ref)) and of the projector
 (`model.projector.`), then those of the decoder (`model.language_model.layers.`,
 [`causal_decoder_linear_layers`](@ref)); not the output layer, which peft's `"all-linear"` leaves out. The weights
-adapted are those the network reads, which must be `Float32` ([`paddleocrvl_float32`](@ref)).
+adapted, those the network reads, are to be `Float32`; those of a model's own weights may be bfloat16 too.
 """
 function paddleocrvl_linear_layers(network::PaddleOCRVLNetwork; encoder::Bool = true)
 	decoder = causal_decoder_linear_layers(network.layers; prefix = "model.language_model.layers.")
@@ -156,16 +156,174 @@ end
 """
 	paddleocrvl_float32(network) -> PaddleOCRVLNetwork
 
-A copy of `network` whose weights held as bfloat16 are held as `Float32`, their values the same, as training with
-LoRA merges its adapters into them and training every weight changes them by steps smaller than bfloat16's; the
-embeddings of the tokens, which are not trained, kept as they are.
+A copy of `network` that training changes, its weights held as bfloat16 held as `Float32`, their values the same, as
+training every weight changes them by steps smaller than bfloat16's: every array copied but the embeddings of the
+tokens, which are not trained.
 """
 function paddleocrvl_float32(network::PaddleOCRVLNetwork)
-	widen(w) = w isa Matrix{UInt16} ? bf16.(w) : w
-	rebuild(s) = typeof(s)((widen(getfield(s, f)) for f in fieldnames(typeof(s)))...)
-	fields = map(fieldnames(PaddleOCRVLNetwork)) do f
-		v = getfield(network, f)
-		f === :vision_layers || f === :layers ? map(rebuild, v) : f === :embedding ? v : widen(v)
+	own(x::Matrix{UInt16}) = bf16.(x)
+	own(x::Array) = copy(x)
+	own(x::LayerNorm) = LayerNorm(copy(x.weight), copy(x.bias), x.eps)
+	own(x) = x
+	rebuild(s) = typeof(s)((own(getfield(s, f)) for f in fieldnames(typeof(s)))...)
+	PaddleOCRVLNetwork((f in (:vision_layers, :layers) ? map(rebuild, getfield(network, f)) : f in (:embedding, :tensors) ?
+		getfield(network, f) : own(getfield(network, f)) for f in fieldnames(PaddleOCRVLNetwork))...)
+end
+
+"""
+The arrays of `network` that training every weight trains, as [`paddleocrvl_named_arrays`](@ref) names them: with
+`encoder`, all but the embeddings of the tokens; without it, the decoder's alone, its layers, its last normalisation
+and its output layer.
+"""
+paddleocrvl_trained_arrays(network::PaddleOCRVLNetwork; encoder::Bool = true) =
+	[array for (name, array, place, _) in paddleocrvl_named_arrays(network) if name != "model.embed_tokens.weight" &&
+		(encoder || (!isempty(place) && place[1] === :decoder) || name in ("model.norm.weight", "lm_head.weight"))]
+
+# --- fine_tune -----------------------------------------------------------------------------------------------------------
+
+"""
+	fine_tune(model::PaddleOCRVLRecogniser, pages; validation = String[], kwargs...) -> (model, report)
+
+The PaddleOCR-VL model `model` trained further on the lines of `pages` (paths of ALTO or PAGE files, the (page, line)
+pairs of [`draw_lines`](@ref), or [`TrainingLine`](@ref)s), as PaddleFormers' supervised fine-tuning trains it: each
+line cut as the box around its outline and scaled as PaddleOCR-VL reads it, the model's prompt asking its task
+(`"OCR:"`), and the loss the cross-entropy of each token of the line's text and of its end, as the tokenizer encodes
+them ([`paddleocrvl_targets`](@ref)), not of the prompt's or the image's ([`paddleocrvl_gradient!`](@ref)). The loop is
+that of every model that writes tokens ([`token_fine_tune`](@ref)), whose keywords it takes, with these defaults:
+
+- `lora = 8`: low-rank adapters of rank 8, as PaddleFormers' LoRA of PaddleOCR-VL, with `lora_alpha = 8`, of the
+  layers `lora_targets = :all_linear` chooses ([`paddleocrvl_linear_layers`](@ref)): the attention and feed-forward
+  layers of the vision encoder and the projector's two, with `encoder = true`, and those of the decoder. Only the
+  layers adapted are held in `Float32`, the other weights as the file holds them. `lora = nothing` trains every
+  weight but the embeddings of the tokens, in `Float32`, with AdamW's state of each, some 13 GB.
+- `encoder = true`: the vision encoder and the projector trained with the decoder, from the gradient of the image's
+  tokens; with `false`, the decoder alone, the image's tokens computed as in reading.
+- `learning_rate = 5e-4`, `schedule = :cosine` down to `minimum_rate = 5e-5`, as PaddleFormers' LoRA of PaddleOCR-VL;
+  `warmup = 0`.
+- `batch_size = 8`, `epochs = 10`, `lag = 3`; the lines of a batch read one at a time (`lines_at_once` is not used).
+
+The validation lines are read as `recognise` reads a line, each token the most probable, up to `model.max_tokens`.
+Lines whose tokens are more than `model.max_tokens` are left out. The model returned has its adapters merged into its
+weights; `report.lora` holds them, which [`save_adapter`](@ref) saves as peft saves them and [`load_adapter`](@ref)
+merges again; [`save_model`](@ref) saves the model.
+"""
+fine_tune(model::PaddleOCRVLRecogniser, pages::AbstractVector; learning_rate::Real = 5e-4, schedule::Symbol = :cosine,
+	minimum_rate::Real = 5e-5, lora::Union{Nothing, Int} = 8, lines_at_once::Int = 1, kwargs...) =
+	token_fine_tune(model, pages; learning_rate, schedule, minimum_rate, lora, lines_at_once, kwargs...)
+
+# A PaddleOCR-VL model is trained on the box around a line's outline, as it reads a line
+training_cut(model::PaddleOCRVLRecogniser, image::Array{UInt8, 3}, line::TextLine) = line_cut(model, image, line)
+
+# The methods of token_fine_tune for PaddleOCR-VL: with LoRA, only the weights of the layers that may be adapted held in
+# Float32, copies, the others shared with the model as its file holds them; without it, every array trained a copy
+function token_training_network(model::PaddleOCRVLRecogniser; encoder::Bool = true, lora::Bool = false)
+	lora || return paddleocrvl_float32(model.network)
+	widened = Dict{String, Any}(paddleocrvl_file_name(name) * ".weight" => (w isa Matrix{UInt16} ? bf16.(w) : copy(w))
+		for (name, w, _, _) in paddleocrvl_linear_layers(model.network; encoder))
+	paddleocrvl_with(model.network, widened)
+end
+
+token_labeller(model::PaddleOCRVLRecogniser) = (text -> paddleocrvl_targets(model, text), model.max_tokens)
+
+token_linear_layers(model::PaddleOCRVLRecogniser, network; encoder::Bool = true) = paddleocrvl_linear_layers(network; encoder)
+
+function token_gradient_place(model::PaddleOCRVLRecogniser, network, adapters; encoder::Bool = true)
+	adapters === nothing || return ParameterGradients(; lora = adapters), lora_parameters(adapters), lora_gradients(adapters), Array{Float32}[]
+	parameters = paddleocrvl_trained_arrays(network; encoder)
+	arrays = IdDict{Any, Any}(p => zeros(Float32, size(p)) for p in parameters)
+	ParameterGradients(; arrays), parameters, [arrays[p] for p in parameters], Array{Float32}[]
+end
+
+# Each line on its own: its image scaled as PaddleOCR-VL reads it, after the prompt of its task
+function token_gradient!(model::PaddleOCRVLRecogniser, place, network, images, labels; seed = nothing, dropout::Real = 0,
+		scale::Real = 1.0f0, encoder::Bool = true, buffers = nothing, adapters = nothing)
+	loss = 0.0
+	p, m = network.patch, network.merge
+	for (image, text) in zip(images, labels)
+		x = paddleocrvl_input(image)
+		prompt = paddleocrvl_prompt(model, (size(x, 1) ÷ p ÷ m) * (size(x, 2) ÷ p ÷ m))
+		loss += paddleocrvl_gradient!(place, network, prompt, x, text; scale, encoder)
 	end
-	PaddleOCRVLNetwork(fields...)
+	loss
+end
+
+token_model(model::PaddleOCRVLRecogniser, network, metadata) = PaddleOCRVLRecogniser(network, model.tokenizer, model.token_bytes,
+	model.task, model.max_tokens, Dict{String, Any}(metadata), model.folder)
+
+token_weights_file(model::PaddleOCRVLRecogniser) = joinpath(model.folder, "model.safetensors")
+
+# --- Saving --------------------------------------------------------------------------------------------------------------
+
+# A PaddleOCR-VL model is saved as a folder, as PaddlePaddle publishes one: in a training's progress, the folder `best`
+saved_name(model::PaddleOCRVLRecogniser, stem::AbstractString) = stem
+model_save_path(folder::AbstractString, name::AbstractString, model::PaddleOCRVLRecogniser) = joinpath(folder, name)
+
+"""
+	save_model(folder, model::PaddleOCRVLRecogniser) -> folder
+
+Writes the PaddleOCR-VL model `model` to the folder `folder`, made when it is not there, as PaddlePaddle publishes it,
+which [`load_paddleocr_vl`](@ref), PaddleX and transformers read: `model.safetensors`, the tensors of the file it was
+read from, each with the values the network holds, in bfloat16 when they are bfloat16's, the weights a training changed
+by less than its steps in `Float32` (as an adapter merged into them changes them), the tensors it does not use as they
+are; `config.json`, its configuration, with, for a model fine-tuned by Seshat, where it comes from (`seshat`); and the
+folder's other files, its tokenizer among them, as they are.
+"""
+function save_model(folder::AbstractString, model::PaddleOCRVLRecogniser)
+	isfile(folder) && throw(ArgumentError("$(folder) is a file: a PaddleOCR-VL model is saved as a folder."))
+	source = joinpath(model.folder, "model.safetensors")
+	abspath(folder) == abspath(model.folder) && throw(ArgumentError("$(folder) is the folder the model was read from."))
+	arrays = Dict(name => array for (name, array, _, _) in paddleocrvl_named_arrays(model.network))
+	mkpath(folder)
+	open(source) do from
+		n = Int(ltoh(read(from, UInt64)))
+		header = JSON.parse(String(read(from, n)))
+		names = sort!([k for k in keys(header) if k != "__metadata__"])
+		# each tensor's type: bfloat16 when its values are, else Float32; a tensor the network does not use as it is
+		exact(x) = all(v -> reinterpret(UInt32, v) & 0x0000ffff == 0, x)
+		kinds = map(names) do name
+			array = get(arrays, name, nothing)
+			array === nothing && return header[name]["dtype"]
+			length(array) == prod(Int.(header[name]["shape"]); init = 1) || error("$(name) has $(length(array)) values, and $(source) $(prod(header[name]["shape"])).")
+			array isa AbstractArray{UInt16} || exact(array) ? "BF16" : "F32"
+		end
+		out = Dict{String, Any}()
+		haskey(header, "__metadata__") && (out["__metadata__"] = header["__metadata__"])
+		offset = 0
+		for (name, kind) in zip(names, kinds)
+			array = get(arrays, name, nothing)
+			bytes = array === nothing ? header[name]["data_offsets"][2] - header[name]["data_offsets"][1] : length(array) * (kind == "BF16" ? 2 : 4)
+			out[name] = Dict{String, Any}("dtype" => kind, "shape" => header[name]["shape"], "data_offsets" => [offset, offset + bytes])
+			offset += bytes
+		end
+		text = JSON.json(out)
+		text *= " "^(mod(-ncodeunits(text), 8))
+		part = joinpath(folder, ".model.safetensors")
+		open(part, "w") do io
+			write(io, htol(UInt64(ncodeunits(text))))
+			write(io, text)
+			for (name, kind) in zip(names, kinds)
+				array = get(arrays, name, nothing)
+				if array === nothing
+					first, last = header[name]["data_offsets"]
+					seek(from, 8 + n + first)
+					write(io, read(from, last - first))
+				elseif array isa AbstractArray{UInt16}
+					write(io, htol.(vec(array)))
+				elseif kind == "BF16"
+					write(io, htol.(UInt16.(reinterpret.(UInt32, vec(array)) .>> 16)))
+				else
+					write(io, htol.(vec(array)))
+				end
+			end
+		end
+		mv(part, joinpath(folder, "model.safetensors"); force = true)
+	end
+	config = JSON.parsefile(joinpath(model.folder, "config.json"))
+	haskey(model.metadata, "seshat") && (config["seshat"] = model.metadata["seshat"])
+	write(joinpath(folder, "config.json"), JSON.json(config, 1))
+	for file in readdir(model.folder)
+		file in ("model.safetensors", "config.json") || startswith(file, ".") || !isfile(joinpath(model.folder, file)) ||
+			cp(joinpath(model.folder, file), joinpath(folder, file); force = true)
+	end
+	folder
 end
