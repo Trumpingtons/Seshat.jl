@@ -2071,6 +2071,53 @@ files; and \texttt{top} (10), the lines read better and worse listed in the test
 \texttt{adam\_beta}, \texttt{normalisation} (\texttt{:NFC}), \texttt{resize} (\texttt{:fail} or \texttt{:union}),
 \texttt{exact}, \texttt{rng}, \texttt{verbose} and \texttt{on\_epoch}.
 
+\section{A new network with random weights}
+\fn{new\_model} makes a model that has learnt nothing yet, to train from nothing with \fn{fine\_tune} on transcribed
+pages, as Kraken's \texttt{ketos train} and \texttt{ketos segtrain} without \texttt{-{}-load}, PyLaia's
+\texttt{pylaia-htr-create-model} and Tesseract's \texttt{lstmtraining} with \texttt{-{}-net\_spec} make one. The first
+argument names the kind of model; the second gives its characters, a string (each of its characters a label) or a
+vector of texts (each a label), the blank added before them:
+{\small\begin{verbatim}
+characters = join(first.(count_characters(transcription_text("my_pages"), :NFC))) * " "
+model = new_model(LineRecogniser, characters)              # Kraken's default network
+model = new_model(LineRecogniser, characters; vgsl = "[1,48,0,1 Cr3,3,32 Mp2,2 S1(1x0)1,3 Lbx128]")
+model = new_model(PPOCRRecogniser, characters; variant = "small")
+model = new_model(PyLaiaRecogniser, characters)
+model = new_model(TesseractRecogniser, characters)
+segmenter = new_model(BaselineSegmenter; baselines = ["default"], regions = ["text"])
+
+pages = ["folio_1r.xml", "folio_1v.xml", "folio_2r.xml"]
+tuned, report = fine_tune(model, pages; validation = ["folio_2v.xml"], resize = :union)
+save_model("my_model.safetensors", tuned)
+\end{verbatim}
+}
+\textbf{Why the random weights follow rules.} A network learns by small changes to weights that already pass a signal
+through it. Drawn at random but at the wrong scale, the signal grows or fades from layer to layer, and so does the
+gradient that trains the weights, so that training stalls or diverges. Each rule below therefore scales a layer's
+draw to the number of its inputs or outputs (\nmcite{glorot2010}{Glorot and Bengio, 2010}; \nmcite{he2015}{He et al.,
+2015}), or draws a matrix whose rows or columns are orthogonal, which keeps the length of what it multiplies
+(\nmcite{saxe2014}{Saxe, McClelland and Ganguli, 2014}); and sets some values exactly: the scale of a normalisation 1
+and its shift 0, so that it starts by passing its input on. Two choices make a layer start in a state that is easy to
+train: the bias of the forget gate of an LSTM set to 1, so that the LSTM keeps its memory at first
+(\nmcite{jozefowicz2015}{Jozefowicz, Zaremba and Sutskever, 2015}), and, in PP-OCRv6, the last normalisation of each
+residual block set to 0, so that the block starts as the identity. Seshat draws each kind of model as the software it
+comes from draws it:
+
+\begin{valuetable}{@{}P{30mm} L@{}}
+Model & How its weights are drawn \\ \midrule
+Kraken, reading (\fn{LineRecogniser}) & Kraken's \texttt{init\_weights}: convolutions uniform between $-0.1$ and $0.1$; the output layer by Xavier's uniform draw, within $\pm\sqrt{6/(\mathit{inputs}+\mathit{outputs})}$, its bias 0; the input and recurrent weights of the LSTMs orthogonal, their biases uniform within $\pm 1/\sqrt{\mathit{hidden}}$ but those of the forget gate 1; group normalisation 1 and 0. The network is that of the VGSL code \texttt{vgsl}, Kraken's default when none is given, with an output for each character \\
+Kraken, finding lines (\fn{BaselineSegmenter}) & PyTorch's defaults, which Kraken leaves a new segmentation network with: each convolution's weights and biases uniform within $\pm 1/\sqrt{\mathit{fan\ in}}$, the inputs times the size of its kernel; every weight of an LSTM within $\pm 1/\sqrt{\mathit{hidden}}$; group normalisation 1 and 0. The kinds of line and region are numbered as Kraken numbers them, after the starts and ends of lines \\
+PP-OCRv6 (\fn{PPOCRRecogniser}) & As Kraken's modules set them: convolutions by Kaiming's normal draw of the fan-out, a deviation of $\sqrt{2/\mathit{fan\ out}}$, their biases 0; the linear layers of the neck and the head by a normal of deviation 0.02; batch and layer normalisation 1 and 0, but 0 for the scale after the compression of each residual block. The small and medium sizes \\
+PyLaia (\fn{PyLaiaRecogniser}) & PyTorch's defaults, as PyLaia sets none of its own: convolutions and the linear layer within $\pm 1/\sqrt{\mathit{fan\ in}}$, every weight of an LSTM within $\pm 1/\sqrt{\mathit{units}}$, batch normalisation 1 and 0. The network has \texttt{pylaia-htr-create-model}'s default settings, each of which \texttt{settings} may change by its name in PyLaia \\
+Tesseract (\fn{TesseractRecogniser}) & Every weight, the biases among them, uniform between $-0.1$ and $0.1$ (\texttt{-{}-weight\_range}), by Tesseract's own random numbers from \texttt{lstmtraining}'s seed. The network is built from the VGSL code \texttt{spec} (tesstrain's default when none is given) as Tesseract's \texttt{NetworkBuilder} builds it, with \texttt{lstmtraining}'s settings, and the characters are given their properties and codes as \texttt{combine\_lang\_model} gives them \\
+\end{valuetable}
+
+\noindent Kraken, PyLaia and PP-OCRv6 models are drawn by Julia's random generator (\texttt{rng}, which a seed makes
+the same each time), so their weights follow the same distributions as PyTorch's, not the same values. A model of
+Tesseract, drawn by Tesseract's own generator, has the very weights \texttt{lstmtraining} gives it (see \emph{How it
+was checked}). The models of TrOCR, PARSeq, PaddleOCR-VL and PP-DocLayoutV4, large Transformers published already
+trained, are fine-tuned only.
+
 \section{Saving a fine-tuned model}
 \fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
 \fn{load\_model} read, or a PyLaia model as a folder, which PyLaia and \fn{load\_model} read; and either as an ONNX
@@ -3321,6 +3368,16 @@ rows, within $2 \times 10^{-7}$ of Seshat's probabilities, and as each line alon
 the same tensors and gives the same outputs, and saved as a folder it gives the same three files as the model it came
 from.
 
+\subsection{New networks with random weights}
+Checked on 17 December 2026. \textbf{Tesseract.} With the characters of \emph{In principio erat verbum, et verbum erat
+apud Deum} and \emph{ÆæœŒſ}, the models \fn{new\_model} makes from four VGSL codes, tesstrain's default among them, are
+byte for byte the files that Tesseract 5.1.0 writes when its \texttt{NetworkBuilder} builds the same networks with
+\texttt{lstmtraining}'s settings and seed, weights included. \textbf{Kraken.} Kraken 7.2 reads the new recognition,
+segmentation and PP-OCRv6 models that \fn{save\_model} writes; on a line of the tests, its output from the new
+recognition model is Seshat's. The weights of each kind of model keep within the bounds of their rule, the LSTMs'
+matrices are orthogonal within $10^{-5}$, and a new PP-OCRv6 [Medium] has the same tensors, by name and shape, as the
+published one. Each new model, of the five kinds, is saved and read back the same, and \fn{fine\_tune} trains it.
+
 \subsection{What the check does not cover}
 \begin{itemize}
 \item \textbf{Other processors.} The images and outlines follow the arithmetic of Pillow, NumPy and GEOS as built for
@@ -3340,6 +3397,10 @@ from.
 \item \textbf{Whole trainings.} The gradient and two steps of the optimiser were compared with PyTorch step for step,
   a whole training only by its results: the shuffling, the dropout and the weights of new outputs are drawn by Julia's
   random generator, not PyTorch's, so a training does not follow Kraken's step for step.
+\item \textbf{New networks.} The random weights of new Kraken, PP-OCRv6 and PyLaia models are drawn by Julia's random
+  generator, so they follow PyTorch's distributions but not its values. New PyLaia models were read back by Seshat,
+  not by PyLaia. PP-OCRv6 is made in its small and medium sizes only, and TrOCR, PARSeq, PaddleOCR-VL and
+  PP-DocLayoutV4 not at all.
 \end{itemize}
 
 \section{Seshat and Kraken timed}
@@ -4031,14 +4092,17 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{derolez2003}{Derolez, A. (2003). \emph{The palaeography of Gothic manuscript books: from the twelfth to the early sixteenth century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge: Cambridge University Press.}
 \nmref{gabay2024}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{gacek2009}{Gacek, A. (2009). \emph{Arabic manuscripts: a vademecum for readers}. Handbook of Oriental Studies, Section 1, 98. Leiden: Brill. \nmdoi{10.1163/ej.9789004170360.i-350}}
+\nmref{glorot2010}{Glorot, X. and Bengio, Y. (2010). Understanding the difficulty of training deep feedforward neural networks. \emph{Proceedings of the Thirteenth International Conference on Artificial Intelligence and Statistics}, Proceedings of Machine Learning Research, 9, 249--256. \href{https://proceedings.mlr.press/v9/glorot10a.html}{\color{pblue}proceedings.mlr.press/v9/glorot10a}}
 \nmref{graves2006}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
 \nmref{gruning2018}{Grüning, T., Labahn, R., Diem, M., Kleber, F. and Fiel, S. (2018). READ-BAD: a new dataset and evaluation scheme for baseline detection in archival documents. \emph{2018 13th IAPR International Workshop on Document Analysis Systems (DAS)}, 351--356. \nmdoi{10.1109/DAS.2018.38}}
 \nmref{hannun2014}{Hannun, A. Y., Maas, A. L., Jurafsky, D. and Ng, A. Y. (2014). First-pass large vocabulary continuous speech recognition using bi-directional recurrent DNNs. arXiv:1408.2873. \href{https://doi.org/10.48550/arXiv.1408.2873}{\color{pblue}doi:10.48550/arXiv.1408.2873}}
 \nmref{haugen2015}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Bergen: Medieval Unicode Font Initiative. \href{https://hdl.handle.net/1956/10699}{\color{pblue}hdl:1956/10699}}
+\nmref{he2015}{He, K., Zhang, X., Ren, S. and Sun, J. (2015). Delving deep into rectifiers: surpassing human-level performance on ImageNet classification. \emph{2015 IEEE International Conference on Computer Vision (ICCV)}, 1026--1034. \nmdoi{10.1109/ICCV.2015.123}}
 \nmref{heafield2011}{Heafield, K. (2011). KenLM: faster and smaller language model queries. \emph{Proceedings of the Sixth Workshop on Statistical Machine Translation}, 187--197. Edinburgh: Association for Computational Linguistics. \href{https://aclanthology.org/W11-2123}{\color{pblue}aclanthology.org/W11-2123}}
 \nmref{heafield2013}{Heafield, K., Pouzyrevsky, I., Clark, J. H. and Koehn, P. (2013). Scalable modified Kneser-Ney language model estimation. \emph{Proceedings of the 51st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)}, 690--696. Sofia: Association for Computational Linguistics. \href{https://aclanthology.org/P13-2121}{\color{pblue}aclanthology.org/P13-2121}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
 \nmref{hu2020}{Hu, W., Cai, X., Hou, J., Yi, S. and Lin, Z. (2020). GTC: guided training of CTC towards efficient and accurate scene text recognition. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11005--11012. \nmdoi{10.1609/aaai.v34i07.6735}}
+\nmref{jozefowicz2015}{Jozefowicz, R., Zaremba, W. and Sutskever, I. (2015). An empirical exploration of recurrent network architectures. \emph{Proceedings of the 32nd International Conference on Machine Learning}, Proceedings of Machine Learning Research, 37, 2342--2350. \href{https://proceedings.mlr.press/v37/jozefowicz15.html}{\color{pblue}proceedings.mlr.press/v37/jozefowicz15}}
 \nmref{katz1987}{Katz, S. (1987). Estimation of probabilities from sparse data for the language model component of a speech recognizer. \emph{IEEE Transactions on Acoustics, Speech, and Signal Processing}, 35(3), 400--401. \nmdoi{10.1109/TASSP.1987.1165125}}
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}
@@ -4062,6 +4126,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{puigcerver2017}{Puigcerver, J. (2017). Are multidimensional recurrent layers really necessary for handwritten text recognition? \emph{2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR)}, 67--72. \nmdoi{10.1109/ICDAR.2017.20}}
 \nmref{romanov2017}{Romanov, M., Miller, M. T., Savant, S. B. and Kiessling, B. (2017). Important New Developments in Arabographic Optical Character Recognition (OCR). arXiv. \nmdoi{10.48550/arXiv.1703.09550}}
 \nmref{sanchez2016}{Sánchez, J. A., Romero, V., Toselli, A. H. and Vidal, E. (2016). ICFHR2016 competition on handwritten text recognition on the READ dataset. \emph{2016 15th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 630--635. \nmdoi{10.1109/ICFHR.2016.0120}}
+\nmref{saxe2014}{Saxe, A. M., McClelland, J. L. and Ganguli, S. (2014). Exact solutions to the nonlinear dynamics of learning in deep linear neural networks. \emph{International Conference on Learning Representations (ICLR 2014)}. \href{https://arxiv.org/abs/1312.6120}{\color{pblue}arXiv:1312.6120}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
