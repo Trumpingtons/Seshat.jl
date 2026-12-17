@@ -47,7 +47,7 @@ export model_artifact, download_models, install_model
 export word_colours, ink_colour, cut_columns, ink_colours
 export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml, nlbin
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
-export new_model, KRAKEN_RECOGNITION_SPEC, KRAKEN_SEGMENTATION_SPEC
+export new_model, KRAKEN_RECOGNITION_SPEC, KRAKEN_SEGMENTATION_SPEC, TESSERACT_SPEC
 export ctc_loss, ctc_gradient, fine_tune, token_separator, with_token_separator, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems

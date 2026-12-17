@@ -290,3 +290,171 @@ function new_model(::Type{PyLaiaRecogniser}, characters; settings::AbstractDict 
 	pylaia_model(s, tensors, codec, Dict{String, Any}("tracked" => Dict{String, Int64}()), height == 0 ? nothing : height,
 		String(name), source, source)
 end
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Tesseract: the network of a VGSL specification as NetworkBuilder builds it (training/common/networkbuilder.cpp), its
+# weights drawn as Network::InitWeights draws them, with Tesseract's own random numbers, as lstmtraining makes a model
+# from nothing (LSTMTrainer::InitCharSet, then InitNetwork)
+# ---------------------------------------------------------------------------------------------------------------------
+
+"""tesstrain's default VGSL specification of a network (its Makefile's NET_SPEC), whose `###`, the outputs, tesstrain fills in with the size of the unicharset."""
+const TESSERACT_SPEC = "[1,36,0,1 Ct3,3,16 Mp3,3 Lfys48 Lfx96 Lrx96 Lfx192 O1c###]"
+
+# lstmtraining's defaults: --net_mode (NF_LAYER_SPECIFIC_LR | NF_ADAM), --weight_range, --learning_rate, --momentum, --adam_beta
+const TESS_NET_MODE = Int32(192)
+const TESS_WEIGHT_RANGE = Float64(0.1f0)
+const TESS_NONLINEARITIES = Dict('s' => "Logistic", 't' => "Tanh", 'r' => "Relu", 'l' => "Linear", 'm' => "Softmax",
+	'p' => "LinLogistic", 'n' => "LinTanh")
+
+"""The three characters every unicharset of Tesseract begins with, as the models of tessdata_best write them: the space (`NULL`), `Joined` and `|Broken|0|1`, the blank."""
+const TESS_SPECIAL_LINES = "NULL 0 Common 0\nJoined 7 0,255,0,255,0,0,0,0,0,0 Latin 1 0 1 Joined\t# Joined [4a 6f 69 6e 65 64 ]a\n" *
+	"|Broken|0|1 f 0,255,0,255,0,0,0,0,0,0 Common 2 10 2 |Broken|0|1\t# Broken\n"
+
+"""
+The network NetworkBuilder builds from the VGSL specification `spec`, with an output layer of `outputs` outputs, as a
+tree of NamedTuples, each layer with its kind and name as Tesseract writes them, its inputs and outputs, its children
+and its weight matrices (outputs, inputs and a bias), in the order Network::InitWeights draws them.
+"""
+function tess_plan(spec::AbstractString, outputs::Integer)
+	s = String(spec)
+	i = Ref(firstindex(s))
+	skip() = (while i[] <= lastindex(s) && s[i[]] in (' ', '\t', '\n'); i[] = nextind(s, i[]); end)
+	function take(pattern::Regex)
+		m = match(pattern, s, i[])
+		(m === nothing || m.offset != i[]) && return nothing
+		i[] += sizeof(m.match)
+		m
+	end
+	fail(what) = throw(ArgumentError("$(repr(spec)) is not a VGSL specification Seshat builds for Tesseract: $(what) at $(repr(s[i[]:end]))."))
+	node(kind, name, ni, no; children = NamedTuple[], matrices = Tuple{Int, Int}[], extra = ()) =
+		(kind = kind, name = name, ni = ni, no = no, children = children, matrices = matrices, extra = extra)
+	skip()
+	take(r"\[") === nothing && fail("no opening bracket")
+	skip()
+	m = take(r"(\d+),(\d+),(\d+),(\d+)")
+	m === nothing && fail("no input shape (batch, height, width, depth)")
+	batch, height, width, depth = parse.(Int, m.captures)
+	layers = NamedTuple[node("Input", "Input", height, depth; extra = (batch, height, width, depth))]
+	while true
+		skip()
+		i[] > lastindex(s) && fail("no closing bracket")
+		s[i[]] == ']' && break
+		if (m = take(r"C([stlrmpn])(\d+),(\d+),(\d+)")) !== nothing
+			kind, y, x, d = TESS_NONLINEARITIES[m[1][1]], parse(Int, m[2]), parse(Int, m[3]), parse(Int, m[4])
+			if x == 1 && y == 1
+				push!(layers, node(kind, "Conv1x1", depth, d; matrices = [(d, depth)]))
+			else
+				hx, hy = x ÷ 2, y ÷ 2
+				inputs = depth * (2hx + 1) * (2hy + 1)
+				push!(layers, node("Series", "ConvSeries", depth, d; children = [node("Convolve", "Convolve", depth, inputs; extra = (hx, hy)),
+					node(kind, "ConvNL", inputs, d; matrices = [(d, inputs)])]))
+			end
+			depth = d
+		elseif (m = take(r"Mp(\d+),(\d+)")) !== nothing
+			y, x = parse(Int, m[1]), parse(Int, m[2])
+			push!(layers, node("Maxpool", "Maxpool", depth, depth; extra = (x, y)))
+			height ÷= y
+			width ÷= x
+		elseif (m = take(r"S(\d+),(\d+)")) !== nothing
+			y, x = parse(Int, m[1]), parse(Int, m[2])
+			push!(layers, node("Reconfig", "Reconfig", depth, depth * x * y; extra = (x, y)))
+			height ÷= y
+			width ÷= x
+			depth *= x * y
+		elseif (m = take(r"L([frb])([xy])(s?)(\d+)")) !== nothing
+			direction, dimension, summary, n = m[1][1], m[2][1], !isempty(m[3]), parse(Int, m[4])
+			name = m.match
+			lstm(name) = node(summary ? "SummLSTM" : "LSTM", name, depth, n; matrices = [(n, depth + n) for _ in 1:4])
+			layer = lstm(name)
+			direction == 'f' || (layer = node("RTLReversed", "RevLSTM", depth, n; children = [layer]))
+			direction == 'b' && (layer = node("ParBidiLSTM", "BidiLSTM", depth, 2n; children = [lstm(name * "LTR"), layer]))
+			dimension == 'y' && (layer = node("XYTranspose", "XYTransLSTM", depth, layer.no; children = [layer]))
+			# a summarising LSTM leaves one step along its dimension
+			summary && (dimension == 'y' ? (height = 1) : (width = 1))
+			depth = layer.no
+			push!(layers, layer)
+		elseif (m = take(r"O1([csl])(\d+|#+)?")) !== nothing
+			kind = Dict('c' => "Softmax", 's' => "SoftmaxNoCTC", 'l' => "Logistic")[m[1][1]]
+			height == 0 && fail("an output layer after a height that is not fixed")
+			output = node(kind, "Output", height * depth, outputs; matrices = [(outputs, height * depth)])
+			height > 1 && (output = node("Series", "FCSeries", depth, outputs; children = [node("Reconfig", "FCReconfig", depth, depth * height; extra = (1, height)), output]))
+			push!(layers, output)
+			depth, height = outputs, 1
+		else
+			fail("a block Seshat does not build (it builds C, Mp, S, L[frb][xy][s] and O1)")
+		end
+	end
+	node("Series", "Series", layers[1].ni, last(layers).no; children = layers)
+end
+
+"""
+The network of the plan `plan` (`tess_plan`) as Tesseract builds it: each weight matrix drawn by `random`, row by row as
+WeightMatrix::InitWeightsFloat draws it, uniform within `range` (TRand::SignedRand, in Float32); each layer given the
+flags `flags` (SetNetworkFlags) and told whether it passes its errors back (SetupNeedsBackprop(false) on the whole
+network: a layer does once a layer below it has weights). Gives the layer, and whether the layers above it pass errors back.
+"""
+function tess_build(plan, random::TessRandom, range::Float64, flags::Int32, backprop::Bool)
+	header(weights, b) = TessHeader(plan.kind, Int8(1), Int8(b), flags, Int32(plan.ni), Int32(plan.no), Int32(weights), plan.name)
+	draw(no, ni) = TessWeights(reshape(Float32[tess_signed(random, range) for _ in 1:(ni + 1) * no], ni + 1, no), TESS_ADAM_MODE, nothing, nothing)
+	if plan.kind in ("Series", "ParBidiLSTM", "RTLReversed", "XYTranspose")
+		series = plan.kind == "Series"
+		needs, built = backprop, TessLayer[]
+		for child in plan.children
+			layer, child_needs = tess_build(child, random, range, flags, series ? needs : backprop)
+			push!(built, layer)
+			needs = series ? child_needs : (needs || child_needs)
+		end
+		weights = sum(l -> Int(l.header.weights), built; init = 0)
+		layer = plan.kind in ("Series", "ParBidiLSTM") ? TessPlumbing(header(weights, backprop), built, Float32[]) :
+			TessReversed(header(weights, backprop), only(built), Float32[])
+		return layer, needs
+	elseif plan.kind == "Input"
+		batch, height, width, depth = plan.extra
+		return TessInput(header(0, backprop), (Int32(batch), Int32(height), Int32(width), Int32(depth), Int32(0))), backprop
+	elseif plan.kind == "Convolve"
+		return TessConvolve(header(0, backprop), Int32(plan.extra[1]), Int32(plan.extra[2])), backprop
+	elseif plan.kind in ("Maxpool", "Reconfig")
+		return TessReconfig(header(0, backprop), Int32(plan.extra[1]), Int32(plan.extra[2])), backprop
+	elseif plan.kind in ("LSTM", "SummLSTM")
+		gates = [draw(no, ni) for (no, ni) in plan.matrices]
+		weights = sum(length(g.weights) for g in gates)
+		return TessLSTM(header(weights, backprop), Int32(plan.ni + plan.no), gates, nothing), true
+	else
+		weights = draw(only(plan.matrices)...)
+		return TessFullyConnected(header(length(weights.weights), backprop), weights), true
+	end
+end
+
+"""
+	new_model(TesseractRecogniser, characters; spec = TESSERACT_SPEC, language = "new", seed = 1) -> TesseractRecogniser
+
+A model of Tesseract with random weights, as tesstrain makes one to train from nothing (`lstmtraining` with
+`--net_spec` and no `--continue_from`): its characters those of `characters` (a string, each of its characters one, or
+a vector of texts) after Tesseract's three of its own (the space, `Joined` and `|Broken|0|1`, the blank), with the
+properties combine_lang_model gives them and their codes (UnicharCompress::ComputeEncoding); its network that of the
+VGSL specification `spec`, tesstrain's default when none is given, its `###` the number of characters, as tesstrain
+fills it in, built as Tesseract's NetworkBuilder builds it (convolutions `C`, max-pooling `Mp`, reshaping `S`, LSTMs
+`L[frb][xy][s]` and the output `O1`); and lstmtraining's settings (`--net_mode 192`, Adam, a learning rate of 0.001, a
+momentum of 0.5). Tesseract draws every weight, the biases among them, uniformly between -0.1 and 0.1 (`--weight_range`),
+with its own random numbers (TRand), seeded with `seed`; lstmtraining's is 1, so that the same characters and
+specification give the same weights as its own. [`fine_tune`](@ref) trains it and [`save_model`](@ref) writes it as a
+`.traineddata` file, without a lexicon, which Tesseract reads.
+"""
+function new_model(::Type{TesseractRecogniser}, characters; spec::AbstractString = TESSERACT_SPEC,
+		language::AbstractString = "new", seed::Integer = 1)
+	added = filter(!=(" "), new_codec(characters, "the new model of Tesseract")[2:end])
+	text = tess_merged_unicharset(tess_unicharset("3\n" * TESS_SPECIAL_LINES), added)
+	unicharset = tess_unicharset(text)
+	codes = tess_compute_encoding(unicharset)
+	normalised = fill(Int8(1), length(codes))
+	recoder = tess_recoder(codes, normalised)
+	null_char = codes[(tess_special_codes(unicharset) ? 2 : length(unicharset)) + 1][1]
+	spec = replace(String(spec), r"#+" => string(length(unicharset)))
+	network, _ = tess_build(tess_plan(spec, recoder.code_range), TessRandom(seed), TESS_WEIGHT_RANGE, TESS_NET_MODE, false)
+	parts = Dict{Int, Vector{UInt8}}(21 => Vector{UInt8}(text), 22 => tess_recoder_bytes(codes, normalised),
+		23 => Vector{UInt8}("5.1.0:" * spec))
+	model = TessModel(network, spec, Int32(TESS_RECODING), Int32(0), Int32(0), Int32(null_char), 0.999f0, Float32(10.0e-4),
+		0.5f0, unicharset, recoder, parts)
+	model.parts[17] = tess_model_bytes(model)
+	TesseractRecogniser([String(language)], [""], [model], Union{Nothing, TessDict}[nothing])
+end
