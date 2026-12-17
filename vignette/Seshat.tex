@@ -2689,6 +2689,35 @@ encoder and decoder, with adapters of rank 8 on every linear layer: 2.4 GB, 0.4 
 some 10 GB to train every weight, before the values each line keeps, and both beside the model given, which
 \fn{fine\_tune} does not change. The model of the best epoch is kept as its adapters, not as a copy of the model.
 
+\subsection{Which models gain from LoRA}
+LoRA spares the gradients of the weights it adapts and AdamW's two averages of them, 12 bytes for each weight in
+Float32, and the work of AdamW's step on them. It does not spare the backward pass through every layer, which the
+adapters' gradients need, nor the values each line keeps for it. What it saves grows with the model's weights. Of
+Seshat's models, all their weights counted, with adapters of rank 8 beside every weight matrix and every convolution
+(a convolution as a matrix of its outputs by its inputs times its kernel) smaller than an adapter would be: to train
+every weight, the weights, their gradients and AdamW's two averages, 16 bytes a weight; with LoRA, the weights, and
+the adapters with their gradients and averages.
+\begin{valuetable}{@{}L R R R R R@{}}
+Model & Weights & Adapters & Every weight & LoRA & Saved \\ \midrule
+Tesseract \texttt{lat} (tessdata\_best) & 0.9 million & 0.05 million & 15 MB & 5 MB & 10 MB \\
+BLLA (Kraken's segmenter) & 1.3 million & 0.08 million & 20 MB & 6 MB & 14 MB \\
+CATMuS Medieval 1.6.2 (Kraken) & 4.1 million & 0.15 million & 66 MB & 19 MB & 47 MB \\
+Himanis (PyLaia) & 5.4 million & 0.16 million & 86 MB & 24 MB & 62 MB \\
+CATMuS-Print [Large] (Kraken) & 5.7 million & 0.16 million & 92 MB & 25 MB & 66 MB \\
+NDLOCR-Lite (PARSeq) & 26.3 million & 1.49 million & 421 MB & 129 MB & 292 MB \\
+PP-DocLayoutV4 & 32.8 million & 1.32 million & 525 MB & 152 MB & 373 MB \\
+PP-OCRv6\_medium\_rec & 33.1 million & 1.02 million & 529 MB & 149 MB & 381 MB \\
+TrOCR Medieval Base & 385 million & 4.69 million & 6.2 GB & 1.6 GB & 4.5 GB \\
+TRIDIS v2 & 522 million & 6.28 million & 8.4 GB & 2.2 GB & 6.2 GB \\
+cyrillic-large-handwritten & 611 million & 6.99 million & 9.8 GB & 2.6 GB & 7.2 GB \\
+\end{valuetable}
+\noindent A model of fewer than 35 million weights is trained in full in at most about half a gigabyte, and LoRA
+spares it less than 400 MB, little beside a computer's memory and beside the values a batch of lines or pages keeps for
+the backward pass, which LoRA leaves as they are. Kraken's and Tesseract's models are spared less than 70 MB. A TrOCR
+model needs 6 to 10 GB to train every weight and 1.6 to 2.6 GB with LoRA: on a computer of 16 GB, LoRA is what makes
+it trainable beside its other work. Of a small model, the adapters restrict each layer's change to the rank chosen,
+and save the computer little in return.
+
 \part{Models of other kinds}
 \section{The interface of a model}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
