@@ -750,7 +750,7 @@ Keywords, transformers' Trainer's defaults first:
   `best` the model of the epoch when it is the best so far, else `nothing`.
 
 Lines whose tokens are more than the decoder's positions are left out. `report` gives the epochs (each with its mean
-training loss per token, the character error rate on the validation lines, its seconds and learning rate), the best of
+training loss per token, the character and word error rates on the validation lines, its seconds and learning rate), the best of
 them, and the numbers of lines trained and validated on and left out.
 """
 function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
@@ -817,7 +817,7 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	verbose && println("Training on ", plural(length(train), "line"), ", validating on ", plural(length(valid), "line"),
 		too_long > 0 ? ", $(plural(too_long, "line")) left out as longer than the decoder's $(most) positions" : "",
 		adapters === nothing ? "" : ", with LoRA of rank $(lora) on $(plural(length(adapters.adapters), "layer")) ($(lora_size(adapters)) weights)", ".")
-	history = NamedTuple{(:epoch, :loss, :cer, :seconds, :learning_rate), Tuple{Int, Float64, Float64, Float64, Float64}}[]
+	history = NamedTuple{(:epoch, :loss, :cer, :wer, :seconds, :learning_rate), Tuple{Int, Float64, Float64, Float64, Float64, Float64}}[]
 	best, best_network, best_cer = 0, network, Inf
 	# with LoRA, the adapters of the best epoch, not a copy of the network
 	best_adapters = nothing
@@ -852,10 +852,12 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 			end
 			steps += 1
 		end
-		cer, _ = trocr_validation(tuned_model(tuned), valid)
-		push!(history, (epoch = epoch, loss = total / tokens, cer = cer, seconds = time() - started, learning_rate = r))
+		cer, texts = trocr_validation(tuned_model(tuned), valid)
+		# the word error rate, the words split at spaces, as Kraken's validation counts them
+		wer = sum(edit_distance(split(text), split(line.text)) for (text, line) in zip(texts, valid)) / max(1, sum(length(split(line.text)) for line in valid))
+		push!(history, (epoch = epoch, loss = total / tokens, cer = cer, wer = wer, seconds = time() - started, learning_rate = r))
 		verbose && println("Epoch ", epoch, ": mean loss ", round(total / tokens; digits = 4), " a token, CER ",
-			round(100cer; digits = 2), "%, ", round(time() - started; digits = 1), " s")
+			round(100cer; digits = 2), "%, WER ", round(100wer; digits = 2), "%, ", round(time() - started; digits = 1), " s")
 		verbose && flush(stdout)
 		improved = cer < best_cer
 		if improved
@@ -879,6 +881,10 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	end
 	tuned_model(best_network), report()
 end
+
+# A TrOCR model is saved as a folder, as transformers saves one: in a training's progress, the folder `best`
+saved_name(model::TrOCRRecogniser, stem::AbstractString) = stem
+model_save_path(folder::AbstractString, name::AbstractString, model::TrOCRRecogniser) = joinpath(folder, name)
 
 """The `tokenizer.json` of the TrOCR model `model`: in its folder, or, of NDLkotenOCR's, in `decoder-roberta-v3` beside it."""
 trocr_tokenizer_path(model::TrOCRRecogniser) = model.reading == :ndlkotenocr ?

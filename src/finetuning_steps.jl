@@ -127,8 +127,8 @@ load_trained(file::AbstractString) = model_specification(file).task == "segmenta
 	best_model_path(run_folder) -> String
 
 The model of the best epoch of a training whose progress `run_folder` keeps ([`training_progress`](@ref)):
-`best.safetensors`, or the folder `best` for a PyLaia model, which [`load_model`](@ref) reads, or for PP-DocLayoutV4,
-which [`load_segmenter`](@ref) reads; an error when `run_folder` holds neither.
+`best.safetensors`, or the folder `best` for a PyLaia or TrOCR model, which [`load_model`](@ref) reads, or for
+PP-DocLayoutV4, which [`load_segmenter`](@ref) reads; an error when `run_folder` holds neither.
 
 ```julia
 tuned_model = load_model(best_model_path(run_folder))
@@ -138,8 +138,9 @@ function best_model_path(run_folder::AbstractString)
 	folder = expanduser(run_folder)
 	file = joinpath(folder, "best.safetensors")
 	isfile(file) && return file
-	(is_pylaia_folder(joinpath(folder, "best")) || is_doclayout_folder(joinpath(folder, "best"))) && return joinpath(folder, "best")
-	throw(ArgumentError("$(run_folder) holds no model of a training's best epoch (best.safetensors, or best for a PyLaia model or PP-DocLayoutV4): train first."))
+	best = joinpath(folder, "best")
+	(is_pylaia_folder(best) || is_doclayout_folder(best) || is_trocr_folder(best) || is_ndlkotenocr_folder(best)) && return best
+	throw(ArgumentError("$(run_folder) holds no model of a training's best epoch (best.safetensors, or best for a PyLaia, TrOCR or PP-DocLayoutV4 model): train first."))
 end
 
 """
@@ -184,7 +185,7 @@ Base.show(io::IO, training::TrainingRun) =
 const TRAINING_RUNS = Dict{String, TrainingRun}()
 
 """The files a training keeps in its folder, removed before another starts there."""
-const TRAINING_FILES = ("progress.json", "best.safetensors", "best", "training.log")
+const TRAINING_FILES = ("progress.json", "best.safetensors", "best", "best-adapter", "training.log")
 
 # The script of the training's own process: the base model, read as its task says, fine-tuned on the job's training data,
 # its progress kept in the folder after each epoch
@@ -192,7 +193,7 @@ const TRAINING_SCRIPT = """
 using Seshat, Serialization, Random
 Base.exit_on_sigint(false)  # stop_training interrupts the training, which keeps the model of its best epoch so far
 job = deserialize(joinpath(@__DIR__, "training.jls"))
-progress = training_progress(@__DIR__)  # progress.json after each epoch, and best.safetensors (best for a PyLaia model), the best model so far
+progress = training_progress(@__DIR__)  # progress.json after each epoch, and best.safetensors (best for a PyLaia or TrOCR model), the best model so far
 try
 	model = model_specification(job.base).task == "segmentation" ? load_segmenter(job.base) : load_model(job.base)
 	fine_tune(model, job.data; validation = job.validation, job.keywords..., rng = Xoshiro(1), on_epoch = progress)
@@ -203,6 +204,48 @@ catch problem
 end
 """
 
+"""The keywords of [`fine_tune`](@ref) of a TrOCR model that a training's settings may give."""
+const TROCR_KEYWORDS = (:learning_rate, :weight_decay, :clip, :schedule, :warmup, :batch_size, :lines_at_once, :dropout,
+	:encoder, :epochs, :lag, :min_epochs, :partition, :normalisation, :normalization, :label, :languages, :base_label,
+	:lora, :lora_alpha, :lora_rslora, :lora_targets)
+
+"""The keywords of [`fine_tune`](@ref) that only a TrOCR model is trained with."""
+const TROCR_ONLY_KEYWORDS = (:encoder, :lines_at_once, :dropout, :lora, :lora_alpha, :lora_rslora, :lora_targets)
+
+"""
+	training_keywords(base, keywords) -> Dict{Symbol, Any}
+
+The settings `keywords` of a training of the model of `base`, a file or folder, kept to those its [`fine_tune`](@ref)
+takes, as the Fine-Tune a Recognition Model panel gives one set of settings to every kind of model: of a TrOCR model,
+transformers' Trainer's (the schedule `:linear` or `:constant`) and LoRA's, without the characters' (`resize`) or
+Kraken's optimisers, schedules and options; of the others, without the TrOCR model's own (the encoder, LoRA) and its
+`:linear` schedule. Prints those left out, but the characters' of a TrOCR model, which the panel always gives.
+"""
+function training_keywords(base::AbstractString, keywords)
+	kept = Dict{Symbol, Any}(pairs(keywords))
+	left = Symbol[]
+	if is_trocr_folder(base) || is_ndlkotenocr_folder(base)
+		for key in collect(keys(kept))
+			key in TROCR_KEYWORDS && continue
+			key === :resize || push!(left, key)
+			delete!(kept, key)
+		end
+		if haskey(kept, :schedule) && !(kept[:schedule] in (:linear, :constant))
+			push!(left, :schedule)
+			delete!(kept, :schedule)
+		end
+		isempty(left) || println("Left out, as a TrOCR model is trained without them: ", join(left, ", "),
+			". A TrOCR model is trained with AdamW, its schedule linear or constant.")
+	else
+		for key in TROCR_ONLY_KEYWORDS
+			haskey(kept, key) && (push!(left, key); delete!(kept, key))
+		end
+		get(kept, :schedule, nothing) === :linear && (push!(left, :schedule); delete!(kept, :schedule))
+		isempty(left) || println("Left out, as they are for TrOCR models: ", join(left, ", "), ".")
+	end
+	kept
+end
+
 """
 	start_training(folder, base, data; validation, threads = :auto, keywords...) -> TrainingRun
 
@@ -210,9 +253,10 @@ Starts [`fine_tune`](@ref) of the model of `base` (a model file, or a published 
 `:catmus_medieval`), on `data`, the training lines of a recognition model ([`draw_lines`](@ref),
 [`choose_lines`](@ref)) or the training pages of a line detection model ([`choose_pages`](@ref)), validated on `validation`, in
 a Julia process of its own, of the active project, with `threads` threads, so that the REPL stays free. The `keywords`
-are `fine_tune`'s (`epochs`, `lag`, `learning_rate`, `resize`, `merge`...). Its progress is kept in `folder`
-([`training_progress`](@ref)): `progress.json` after each epoch and `best.safetensors` (the folder `best` for a
-PyLaia model, [`best_model_path`](@ref)), the model of the best epoch so
+are `fine_tune`'s (`epochs`, `lag`, `learning_rate`, `resize`, `merge`, `lora`...), kept to those of the kind of model
+([`training_keywords`](@ref)). Its progress is kept in `folder` ([`training_progress`](@ref)): `progress.json` after
+each epoch and `best.safetensors` (the folder `best` for a PyLaia or TrOCR model, [`best_model_path`](@ref), and
+`best-adapter`, the adapters of a TrOCR model trained with LoRA), the model of the best epoch so
 far; what it prints goes to `training.log` there, which [`show_training`](@ref) shows. Those files of an earlier
 training in `folder` are removed first; a training still running there is an error. [`stop_training`](@ref) stops it.
 
@@ -226,8 +270,9 @@ function start_training(folder::AbstractString, base::Union{AbstractString, Symb
 	training_running(folder) && error("A training is running in $(folder): stop it first with stop_training.")
 	mkpath(folder)
 	foreach(file -> rm(joinpath(folder, file); force = true, recursive = true), TRAINING_FILES)
-	Serialization.serialize(joinpath(folder, "training.jls"), (base = abspath(model_file(base)), data = collect(data),
-		validation = collect(validation), keywords = Dict{Symbol, Any}(keywords)))
+	file = abspath(model_file(base))
+	Serialization.serialize(joinpath(folder, "training.jls"), (base = file, data = collect(data),
+		validation = collect(validation), keywords = training_keywords(file, keywords)))
 	script = joinpath(folder, "train.jl")
 	write(script, TRAINING_SCRIPT)
 	log = joinpath(folder, "training.log")

@@ -900,7 +900,8 @@ a layout model, each epoch's mean IU, pixel accuracy, frequency-weighted IU and 
 pages trained and validated on, and its classes, with those added and removed; for PP-DocLayoutV4, each epoch's
 mean average precision, validation loss and its parts, the pages trained and validated on, and its kinds, with those added),
 with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors` (a PyLaia
-model or PP-DocLayoutV4 as the folder `best`, [`saved_name`](@ref)). Stopping the
+model, PP-DocLayoutV4 or a TrOCR model as the folder `best`, [`saved_name`](@ref)), and, of a TrOCR model trained with
+LoRA, its adapters as the folder `best-adapter` ([`save_adapter`](@ref)). Stopping the
 training keeps the model of the best epoch so far. Each file is written under another name, then put in place, so
 that it is never read half written. Once `fine_tune` returns, `progress(report, nothing; state = "finished")` marks the
 training finished; `state = "failed"` with a `message` says why it stopped.
@@ -922,6 +923,13 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 		part = joinpath(progress.folder, "." * saved_name(best, "best"))
 		save_model(part, best)
 		mv(part, joinpath(progress.folder, saved_name(best, "best")); force = true)
+		# a TrOCR model trained with LoRA: its adapters, those of this epoch, as peft saves them
+		adapters = report !== nothing && hasproperty(report, :lora) ? report.lora : nothing
+		if adapters !== nothing
+			part = joinpath(progress.folder, ".best-adapter")
+			save_adapter(part, adapters; base = hasproperty(best, :folder) ? best.folder : "")
+			mv(part, joinpath(progress.folder, "best-adapter"); force = true)
+		end
 	end
 	summary = Dict{String, Any}("state" => state, "message" => message)
 	r = progress.report
@@ -941,6 +949,13 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 		merge!(summary, Dict{String, Any}("best" => r.best, "training_pages" => basename.(r.training_pages),
 			"validation_pages" => basename.(r.validation_pages), "class_mapping" => r.class_mapping,
 			"added_classes" => r.added_classes, "removed_classes" => r.removed_classes))
+	elseif r !== nothing && hasproperty(r, :too_long)
+		# a TrOCR model's: its error rates, its lines, and those left out as unreadable or longer than its decoder's positions
+		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "cer" => e.cer, "wer" => e.wer,
+			"learning_rate" => e.learning_rate, "seconds" => e.seconds) for e in r.epochs]
+		merge!(summary, Dict{String, Any}("best" => r.best, "training_lines" => r.training_lines,
+			"validation_lines" => r.validation_lines, "skipped_lines" => r.skipped + r.too_long,
+			"added_characters" => String[], "removed_characters" => String[]))
 	elseif r !== nothing
 		summary["epochs"] = [Dict{String, Any}("epoch" => e.epoch, "loss" => e.loss, "cer" => 1 - e.accuracy,
 			"wer" => 1 - e.word_accuracy, "learning_rate" => e.learning_rate, "seconds" => e.seconds,
