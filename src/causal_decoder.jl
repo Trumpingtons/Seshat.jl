@@ -212,3 +212,289 @@ function causal_decoder_forward(layers::AbstractVector, x::AbstractMatrix{Float3
 	logits = project_transposed!(Matrix{Float32}(undef, size(output_weight, 2), length(outputs)), output_weight, nothing, final)
 	logits, (layers = saved, cosines = cosines, sines = sines, last = last, inverse = inverse, final = final, outputs = collect(Int, outputs))
 end
+
+# --- Rotary angles -------------------------------------------------------------------------------------------------------
+
+"""
+	sectioned_rotary_angles(inv_freq, sections, positions) -> (cosines, sines)
+
+The rotary cosines and sines (frequencies, tokens) of the `positions` (one row for each section, one column for each
+token) by the frequencies `inv_freq`, the first `sections[1]` turned by each token's position in the first section,
+the next `sections[2]` by its position in the second, and so on, as Qwen2-VL's multimodal rotary positions turn them
+(time, row and column); with one section, as Llama's turn them by one position.
+"""
+function sectioned_rotary_angles(inv_freq::AbstractVector{Float32}, sections, positions::AbstractMatrix{<:Integer})
+	sum(sections) == length(inv_freq) || throw(ArgumentError("Sections of $(sum(sections)) frequencies for $(length(inv_freq))."))
+	size(positions, 1) == length(sections) || throw(ArgumentError("$(size(positions, 1)) rows of positions for $(length(sections)) sections."))
+	ends = cumsum(collect(sections))
+	angles = Matrix{Float32}(undef, length(inv_freq), size(positions, 2))
+	for j in axes(positions, 2), i in eachindex(inv_freq)
+		angles[i, j] = Float32(positions[searchsortedfirst(ends, i), j]) * inv_freq[i]
+	end
+	cos.(angles), sin.(angles)
+end
+
+# --- The backward pass -------------------------------------------------------------------------------------------------
+
+"""
+`weight * d`, the gradient of the input of the projection `transpose(weight) * x` (weight held as PyTorch stores it,
+(inputs, outputs)) whose output's gradient is `d`, written into `dx`, or added to it with `add`; a weight held as
+bfloat16 (its bits) turned into `Float32` a block of outputs at a time and multiplied by BLAS.
+"""
+function project_transposed_backward!(dx::AbstractMatrix{Float32}, weight::Matrix{Float32}, d::AbstractMatrix{Float32}; add::Bool = false)
+	LinearAlgebra.mul!(dx, weight, d, 1.0f0, add ? 1.0f0 : 0.0f0)
+end
+
+function project_transposed_backward!(dx::AbstractMatrix{Float32}, weight::Matrix{UInt16}, d::AbstractMatrix{Float32}; add::Bool = false)
+	inputs, outputs = size(weight)
+	block = min(outputs, 512)
+	widened = Matrix{Float32}(undef, inputs, block)
+	for from in 1:block:outputs
+		to = min(from + block - 1, outputs)
+		w = view(widened, :, 1:to - from + 1)
+		@inbounds for (k, j) in enumerate(from:to)
+			@simd for i in 1:inputs
+				w[i, k] = bf16(weight[i, j])
+			end
+		end
+		LinearAlgebra.mul!(dx, w, view(d, from:to, :), 1.0f0, (add || from > 1) ? 1.0f0 : 0.0f0)
+	end
+	dx
+end
+
+"""
+Where the gradients of a network's parameters go in its backward pass: to an array of its own for each parameter in
+`arrays` (parameter => its gradient, of its size), added to it; to the adapters of `lora`
+([`LoRA`](@ref), [`lora_gradient!`](@ref)) for each weight it adapts, without the gradient of the weight itself;
+and nowhere for a parameter in neither, which is not trained.
+"""
+struct ParameterGradients
+	arrays::IdDict{Any, Any}
+	adapters::IdDict{Any, Vector{LoRAAdapter}}
+end
+
+"""
+	ParameterGradients(; arrays = IdDict(), lora = nothing)
+
+The gradients of the parameters `arrays` holds a place for (parameter => an array of its size), and of the adapters
+of `lora`, each found from the weight it adapts.
+"""
+function ParameterGradients(; arrays::IdDict = IdDict{Any, Any}(), lora = nothing)
+	adapters = IdDict{Any, Vector{LoRAAdapter}}()
+	if lora !== nothing
+		for a in lora.adapters
+			push!(get!(() -> LoRAAdapter[], adapters, a.weight), a)
+		end
+	end
+	ParameterGradients(arrays, adapters)
+end
+
+"""
+The gradient of the weight `weight` (held (inputs, outputs)) of the projection `transpose(weight) * x`, whose output's
+gradient is `d`, added where `gradients` keeps it: `x * transpose(d)` to its array, or the gradients of its adapters'
+A and B from their columns of it; nothing for a weight not trained.
+"""
+function add_projection_gradient!(gradients::ParameterGradients, weight::AbstractMatrix, d::AbstractMatrix{Float32}, x::AbstractMatrix{Float32})
+	g = get(gradients.arrays, weight, nothing)
+	g === nothing || LinearAlgebra.mul!(g, x, transpose(d), 1.0f0, 1.0f0)
+	for a in get(gradients.adapters, weight, ())
+		lora_gradient!(a, view(d, a.rows, :), x)
+	end
+	gradients
+end
+
+"""The gradient `g` of the vector `v` (a bias, the weight of a normalisation) added where `gradients` keeps it."""
+function add_vector_gradient!(gradients::ParameterGradients, v::AbstractVector, g::AbstractVector{Float32})
+	target = get(gradients.arrays, v, nothing)
+	target === nothing || (target .+= g)
+	gradients
+end
+
+"""
+The backward pass of [`rms_norm_saved!`](@ref): from `dy`, the gradient of the normalised `y = weight .* x .* r` of
+each column of `x` (r its inverse root mean square, `inverse`), the gradient of `x` written into `dx`, or added to it
+with `add`, `r (dy .* weight) - r³ x mean((dy .* weight) .* x)` in each column; and that of `weight`, the sum over the
+columns of `dy .* x .* r`, given to `gradients`.
+"""
+function rms_norm_backward!(dx::AbstractMatrix{Float32}, dy::AbstractMatrix{Float32}, x::AbstractMatrix{Float32},
+		inverse::AbstractVector{Float32}, weight::AbstractVector{Float32}, gradients::ParameterGradients; add::Bool = false)
+	n = Float32(size(x, 1))
+	trained = haskey(gradients.arrays, weight)
+	gw = trained ? zeros(Float32, length(weight)) : Float32[]
+	@inbounds for j in axes(x, 2)
+		r = inverse[j]
+		s = 0.0f0
+		@simd for i in axes(x, 1)
+			s += dy[i, j] * weight[i] * x[i, j]
+		end
+		c = r * r * r * s / n
+		if add
+			@simd for i in axes(x, 1)
+				dx[i, j] += r * dy[i, j] * weight[i] - c * x[i, j]
+			end
+		else
+			@simd for i in axes(x, 1)
+				dx[i, j] = r * dy[i, j] * weight[i] - c * x[i, j]
+			end
+		end
+		if trained
+			@simd for i in axes(x, 1)
+				gw[i] += dy[i, j] * x[i, j] * r
+			end
+		end
+	end
+	trained && add_vector_gradient!(gradients, weight, gw)
+	dx
+end
+
+"""
+The backward pass of [`grouped_attention!`](@ref) with `causal` from its start (each query sees the keys up to its
+own): from `dout` (heads × size, queries), the gradients of the queries `q` written into `dq` and of the keys `k` and
+values `v` into `dk` and `dv` (groups × size, keys), each head's softmax computed again from `q` and `k`.
+"""
+function grouped_attention_backward!(dq::AbstractMatrix{Float32}, dk::AbstractMatrix{Float32}, dv::AbstractMatrix{Float32},
+		dout::AbstractMatrix{Float32}, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32},
+		heads::Int, groups::Int, size_head::Int)
+	scale = Float32(size_head^-0.5)
+	per = heads ÷ groups
+	keys, queries = size(k, 2), size(q, 2)
+	P = Matrix{Float32}(undef, keys, queries)
+	dP = similar(P)
+	fill!(dk, 0.0f0)
+	fill!(dv, 0.0f0)
+	for h in 1:heads
+		r = (h - 1) * size_head + 1:h * size_head
+		g = ((h - 1) ÷ per) * size_head + 1:((h - 1) ÷ per + 1) * size_head
+		LinearAlgebra.mul!(P, transpose(view(k, g, :)), view(q, r, :), scale, false)
+		@inbounds for j in 1:queries, i in j + 1:keys
+			P[i, j] = -Inf32
+		end
+		trocr_softmax!(P)
+		d = view(dout, r, :)
+		LinearAlgebra.mul!(view(dv, g, :), d, transpose(P), 1.0f0, 1.0f0)
+		LinearAlgebra.mul!(dP, transpose(view(v, g, :)), d)
+		# the softmax's backward pass, column by column: dS = P (dP - Σ P dP)
+		@inbounds for j in 1:queries
+			s = 0.0f0
+			@simd for i in 1:keys
+				s += P[i, j] * dP[i, j]
+			end
+			@simd for i in 1:keys
+				dP[i, j] = P[i, j] * (dP[i, j] - s)
+			end
+		end
+		LinearAlgebra.mul!(view(dq, r, :), view(k, g, :), dP, scale, false)
+		LinearAlgebra.mul!(view(dk, g, :), view(q, r, :), transpose(dP), scale, 1.0f0)
+	end
+	dq, dk, dv
+end
+
+"""
+	causal_decoder_backward!(gradients, dlogits, saved, layers; heads, kv_heads, head_size, norm, output_weight) -> dx
+
+The backward pass of [`causal_decoder_forward`](@ref) from `dlogits`, the gradient of its logits (as
+[`token_cross_entropy!`](@ref) leaves them), with what it kept (`saved`): the gradients of the parameters given to
+`gradients` ([`ParameterGradients`](@ref)), each weight's in full, or its LoRA adapters' alone, or none; and the
+gradient of the embedded tokens `x` returned (width, tokens), which goes on to what made them, as the image's tokens
+go to PaddleOCR-VL's encoder. Weights held as bfloat16 are multiplied by in `Float32`, a block at a time.
+"""
+function causal_decoder_backward!(gradients::ParameterGradients, dlogits::AbstractMatrix{Float32}, saved, layers::AbstractVector;
+		heads::Int, kv_heads::Int, head_size::Int, norm::AbstractVector{Float32}, output_weight::AbstractMatrix)
+	first_saved = first(saved.layers)
+	width, tokens = size(first_saved.input)
+	# the output layer and the last normalisation, at the columns of the outputs
+	dfinal = project_transposed_backward!(Matrix{Float32}(undef, width, length(saved.outputs)), output_weight, dlogits)
+	add_projection_gradient!(gradients, output_weight, dlogits, saved.final)
+	dlast = rms_norm_backward!(similar(dfinal), dfinal, saved.last, saved.inverse, norm, gradients)
+	dh = zeros(Float32, width, tokens)
+	for (c, j) in enumerate(saved.outputs)
+		view(dh, :, j) .+= view(dlast, :, c)
+	end
+	negative = -saved.sines
+	dnormed = Matrix{Float32}(undef, width, tokens)
+	for l in length(layers):-1:1
+		layer, s = layers[l], saved.layers[l]
+		feed = size(s.gate, 1)
+		# the feed-forward layer: out = middle + downᵀ (silu(gate) .* up)
+		activated = Matrix{Float32}(undef, feed, tokens)
+		@inbounds @simd for i in eachindex(activated)
+			g = s.gate[i]
+			activated[i] = g / (1.0f0 + exp(-g)) * s.up[i]
+		end
+		dactivated = project_transposed_backward!(Matrix{Float32}(undef, feed, tokens), layer.down_weight, dh)
+		add_projection_gradient!(gradients, layer.down_weight, dh, activated)
+		dgate, dup = similar(dactivated), similar(dactivated)
+		@inbounds @simd for i in eachindex(dactivated)
+			g = s.gate[i]
+			σ = 1.0f0 / (1.0f0 + exp(-g))
+			dup[i] = dactivated[i] * g * σ
+			dgate[i] = dactivated[i] * s.up[i] * σ * (1.0f0 + g * (1.0f0 - σ))
+		end
+		project_transposed_backward!(dnormed, layer.gate_weight, dgate)
+		project_transposed_backward!(dnormed, layer.up_weight, dup; add = true)
+		add_projection_gradient!(gradients, layer.gate_weight, dgate, s.normed2)
+		add_projection_gradient!(gradients, layer.up_weight, dup, s.normed2)
+		# dh is now the gradient of `middle`: its own, and through the second normalisation
+		rms_norm_backward!(dh, dnormed, s.middle, s.inverse2, layer.post_norm, gradients; add = true)
+		# the attention: middle = input + oᵀ attention(q, k, v)
+		dattended = project_transposed_backward!(similar(s.heads), layer.o_weight, dh)
+		add_projection_gradient!(gradients, layer.o_weight, dh, s.heads)
+		dq, dk, dv = similar(s.q), similar(s.k), similar(s.v)
+		grouped_attention_backward!(dq, dk, dv, dattended, s.q, s.k, s.v, heads, kv_heads, head_size)
+		# the rotary turn undone on the gradients: turned back by the same angles
+		rotate_half!(dq, saved.cosines, negative, head_size)
+		rotate_half!(dk, saved.cosines, negative, head_size)
+		for (weight, bias, d) in ((layer.q_weight, decoder_bias(layer, :q_bias), dq), (layer.k_weight, decoder_bias(layer, :k_bias), dk),
+				(layer.v_weight, decoder_bias(layer, :v_bias), dv))
+			add_projection_gradient!(gradients, weight, d, s.normed)
+			bias === nothing || add_vector_gradient!(gradients, bias, vec(sum(d; dims = 2)))
+		end
+		project_transposed_backward!(dnormed, layer.q_weight, dq)
+		project_transposed_backward!(dnormed, layer.k_weight, dk; add = true)
+		project_transposed_backward!(dnormed, layer.v_weight, dv; add = true)
+		# dh becomes the gradient of the layer's input: its own, and through the first normalisation
+		rms_norm_backward!(dh, dnormed, s.input, s.inverse, layer.input_norm, gradients; add = true)
+	end
+	dh
+end
+
+"""
+	causal_decoder_gradient!(gradients, layers, x, cosines, sines, outputs, targets; scale = 1, smoothing = 0, kwargs...)
+		-> (loss, dx)
+
+The loss of a causal decoder of the Llama family on the embedded tokens `x`, the cross-entropy of the tokens
+`targets` (rows from 1, 0 for a place left out) at the columns `outputs` ([`token_cross_entropy!`](@ref)), and its
+gradients times `scale`: those of the parameters given to `gradients` ([`ParameterGradients`](@ref)), and that of
+`x`, returned. `kwargs` are those of [`causal_decoder_forward`](@ref): `heads`, `kv_heads`, `head_size`, `eps`,
+`norm` and `output_weight`.
+"""
+function causal_decoder_gradient!(gradients::ParameterGradients, layers::AbstractVector, x::AbstractMatrix{Float32},
+		cosines::AbstractMatrix{Float32}, sines::AbstractMatrix{Float32}, outputs::AbstractVector{Int},
+		targets::AbstractVector{<:Integer}; scale::Real = 1, smoothing::Real = 0, heads::Int, kv_heads::Int, head_size::Int,
+		eps::Float32, norm::AbstractVector{Float32}, output_weight::AbstractMatrix)
+	logits, saved = causal_decoder_forward(layers, x, cosines, sines, outputs; heads, kv_heads, head_size, eps, norm, output_weight)
+	loss = token_cross_entropy!(logits, targets; scale, smoothing)
+	loss, causal_decoder_backward!(gradients, logits, saved, layers; heads, kv_heads, head_size, norm, output_weight)
+end
+
+"""
+	causal_decoder_linear_layers(layers; prefix = "model.layers.") -> Vector
+
+The linear layers of the decoder's `layers` as [`lora`](@ref) takes them, `(name, weight, columns, true)`, the weight
+held (inputs, outputs), its columns the layer's outputs: the attention's `q_proj`, `k_proj`, `v_proj` and `o_proj`
+and the feed-forward layer's `gate_proj`, `up_proj` and `down_proj` of each layer, named as transformers names them
+after `prefix` and the layer's number from 0, as peft names its adapters. The weights adapted are those the network
+reads, in `Float32`.
+"""
+function causal_decoder_linear_layers(layers::AbstractVector; prefix::AbstractString = "model.layers.")
+	named = Tuple{String, Matrix{Float32}, UnitRange{Int}, Bool}[]
+	for (l, layer) in enumerate(layers)
+		for (part, field) in (("self_attn.q_proj", :q_weight), ("self_attn.k_proj", :k_weight), ("self_attn.v_proj", :v_weight),
+				("self_attn.o_proj", :o_weight), ("mlp.gate_proj", :gate_weight), ("mlp.up_proj", :up_weight), ("mlp.down_proj", :down_weight))
+			w = getproperty(layer, field)
+			w isa Matrix{Float32} || throw(ArgumentError("The weights of $(prefix)$(l - 1).$(part) are not Float32, which LoRA merges its adapters into."))
+			push!(named, ("$(prefix)$(l - 1).$(part)", w, 1:size(w, 2), true))
+		end
+	end
+	named
+end

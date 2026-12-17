@@ -51,3 +51,20 @@ encodes it, then the end of the text, which the model writes when it has done. G
 its end alone, not of the prompt's or the image's.
 """
 paddleocrvl_targets(model::PaddleOCRVLRecogniser, text::AbstractString) = [encode(model.tokenizer, text); model.network.eos]
+
+"""
+	paddleocrvl_decoder_gradient!(gradients, network, x, positions, outputs, targets; scale = 1) -> (loss, dx)
+
+The loss of PaddleOCR-VL's decoder on the embedded sequence `x` at `positions` ([`paddleocrvl_sequence`](@ref)), the
+cross-entropy of `targets` (rows from 1, as `paddleocrvl_targets(model, text) .+ 1`) at the columns `outputs`, and
+its gradients times `scale`, as [`causal_decoder_gradient!`](@ref) computes those of a decoder of the Llama family:
+the parameters' given to `gradients` ([`ParameterGradients`](@ref)), and that of `x`, returned, which goes on to the
+image's tokens.
+"""
+function paddleocrvl_decoder_gradient!(gradients::ParameterGradients, network::PaddleOCRVLNetwork, x::AbstractMatrix{Float32},
+		positions::AbstractMatrix{Int}, outputs::AbstractVector{Int}, targets::AbstractVector{<:Integer}; scale::Real = 1)
+	cosines, sines = paddleocrvl_angles(network, positions)
+	causal_decoder_gradient!(gradients, network.layers, x, cosines, sines, outputs, targets; scale, heads = network.heads,
+		kv_heads = network.kv_heads, head_size = network.head_size, eps = network.rms_eps, norm = network.norm,
+		output_weight = network.output_weight)
+end

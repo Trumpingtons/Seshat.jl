@@ -415,16 +415,8 @@ end
 The rotary cosines and sines of the decoder (size ÷ 2, places) for the `positions` (3, places) of time, row and
 column: frequency `i` turned by the position of its section (`network.sections`).
 """
-function paddleocrvl_angles(network::PaddleOCRVLNetwork, positions::AbstractMatrix{Int})
-	f = length(network.inv_freq)
-	a, b, _ = network.sections
-	angles = Matrix{Float32}(undef, f, size(positions, 2))
-	for j in axes(positions, 2), i in 1:f
-		section = i <= a ? 1 : i <= a + b ? 2 : 3
-		angles[i, j] = Float32(positions[section, j]) * network.inv_freq[i]
-	end
-	cos.(angles), sin.(angles)
-end
+paddleocrvl_angles(network::PaddleOCRVLNetwork, positions::AbstractMatrix{Int}) =
+	sectioned_rotary_angles(network.inv_freq, network.sections, positions)
 
 """
 The decoder of `network` on the embedded tokens `x` (width, tokens), of `positions` (3, tokens), after those of

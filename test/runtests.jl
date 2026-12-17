@@ -424,6 +424,66 @@ end
 		@test close == [true, true]
 	end
 
+	@testset "a causal decoder of the Llama family, its loss and gradients as PyTorch computes them, its weights in Float32 and bfloat16, and with peft's LoRA" begin
+		# test/data/causal_decoder: a tiny decoder of PaddleOCR-VL (transformers 5.27.1's PaddleOCRTextModel) with an output
+		# layer, of random weights rounded to bfloat16, on fourteen embedded tokens, three of text, six of an image of 2 by 3
+		# blocks and five of text; the summed cross-entropy of five tokens, the gradients of every weight and of the tokens by
+		# PyTorch 2.14.0, and those of peft 0.22.0's adapters, rank 4 and alpha 8 on every linear layer, their B drawn at
+		# random (~/Documents/KrakenPY/reference/causal_decoder/make_fixture.py)
+		norm = Seshat.LinearAlgebra.norm
+		folder = joinpath(DATA, "causal_decoder")
+		reference = JSON.parsefile(joinpath(folder, "reference.json"))
+		_, w = Seshat.read_safetensors(read(joinpath(folder, "weights.safetensors")), "weights")
+		_, want = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+		tensor(name) = reshape(copy(w[name].values), reverse(w[name].shape)...)
+		bits(x::Matrix{Float32}) = UInt16.(reinterpret.(UInt32, x) .>> 16)
+		function decoder(widen)
+			layers = map(0:1) do l
+				p = "model.layers.$(l)."
+				(input_norm = tensor(p * "input_layernorm.weight"), q_weight = widen(tensor(p * "self_attn.q_proj.weight")),
+					k_weight = widen(tensor(p * "self_attn.k_proj.weight")), v_weight = widen(tensor(p * "self_attn.v_proj.weight")),
+					o_weight = widen(tensor(p * "self_attn.o_proj.weight")), post_norm = tensor(p * "post_attention_layernorm.weight"),
+					gate_weight = widen(tensor(p * "mlp.gate_proj.weight")), up_weight = widen(tensor(p * "mlp.up_proj.weight")),
+					down_weight = widen(tensor(p * "mlp.down_proj.weight")))
+			end
+			layers, tensor("model.norm.weight"), widen(tensor("lm_head.weight"))
+		end
+		named(layers, final, output) = [[("model.layers.$(l - 1).$(n)", getproperty(layer, f)) for (l, layer) in enumerate(layers)
+			for (n, f) in (("input_layernorm", :input_norm), ("self_attn.q_proj", :q_weight), ("self_attn.k_proj", :k_weight),
+				("self_attn.v_proj", :v_weight), ("self_attn.o_proj", :o_weight), ("post_attention_layernorm", :post_norm),
+				("mlp.gate_proj", :gate_weight), ("mlp.up_proj", :up_weight), ("mlp.down_proj", :down_weight))];
+			("model.norm", final); ("lm_head", output)]
+		x = tensor("inputs")
+		positions = reduce(hcat, [Int.(p) for p in reference["positions"]])'
+		inv_freq = [1.0f0 / Float32(reference["rope_theta"])^(Float32(i) / 16) for i in 0:2:15]
+		cosines, sines = Seshat.sectioned_rotary_angles(inv_freq, Tuple(reference["sections"]), positions)
+		outputs, targets = Int.(reference["outputs"]), Int.(reference["targets"])
+		settings(final, output) = (heads = 4, kv_heads = 2, head_size = 16, eps = 1.0f-5, norm = final, output_weight = output)
+		relative(a, b) = norm(a .- b) / (norm(b) + 1.0f-6)
+		# every weight trained, held in Float32 and as bfloat16
+		full = map((identity, bits)) do widen
+			layers, final, output = decoder(widen)
+			parameters = named(layers, final, output)
+			arrays = IdDict{Any, Any}(p => zeros(Float32, size(p)) for (_, p) in parameters)
+			loss, dx = Seshat.causal_decoder_gradient!(Seshat.ParameterGradients(; arrays), layers, x, cosines, sines, outputs, targets;
+				settings(final, output)...)
+			worst = maximum(relative(vec(arrays[p]), want["grad.$(n).weight"].values) for (n, p) in parameters)
+			(abs(loss - reference["loss"]) < 1.0e-4, worst < 1.0e-4, relative(vec(dx), want["grad.inputs"].values) < 1.0e-4)
+		end
+		# peft's adapters on every linear layer, the output layer's among them
+		layers, final, output = decoder(identity)
+		linear = [Seshat.causal_decoder_linear_layers(layers); [("lm_head", output, 1:size(output, 2), true)]]
+		adapters = Seshat.lora(linear, [copy(l[2]) for l in linear]; rank = 4, alpha = 8)
+		Seshat.read_adapter!(adapters, Seshat.read_adapter(joinpath(folder, "lora"))[2])
+		_, lora_want = Seshat.read_safetensors(read(joinpath(folder, "lora", "reference.safetensors")), "reference")
+		loss, dx = Seshat.causal_decoder_gradient!(Seshat.ParameterGradients(; lora = adapters), layers, x, cosines, sines, outputs, targets;
+			settings(final, output)...)
+		worst = maximum(relative(vec(permutedims(g)), lora_want["grad." * Seshat.lora_tensor_name(a, part)].values)
+			for a in adapters.adapters for (g, part) in ((a.dA, "lora_A"), (a.dB, "lora_B")))
+		@test (full, abs(loss - reference["lora_loss"]) < 1.0e-4, length(adapters.adapters), worst < 1.0e-4,
+			relative(vec(dx), lora_want["grad.inputs"].values) < 1.0e-4) == (((true, true, true), (true, true, true)), true, 15, true, true)
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
