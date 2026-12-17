@@ -59,7 +59,9 @@ with biases of its queries, keys and values, a scale of the output of each block
 none for the others). Its positions as published are `table`, those of its square of `size` pixels; those it adds,
 `position`, are the same array when its image is that square, as TrOCR's, else the table interpolated to its image of
 `width` by `height` by `taps`, as transformers' `interpolate_pos_encoding` interpolates them (`nothing` when they are
-not interpolated).
+not interpolated). An encoder of DINOv3's has no table: its positions are rotary (`rope`, a [`ViTRope`](@ref), `nothing`
+for the others). Its tensors are named as ViT's, DINOv2's or DINOv3's (`kind`, `:vit`, `:dinov2` or `:dinov3`), and
+`dinov2` is true of DINOv2's and DINOv3's, whose image is prepared by their image processor.
 """
 struct TrOCRNetwork
 	size::Int
@@ -94,6 +96,8 @@ struct TrOCRNetwork
 	registers::Matrix{Float32}
 	table::Matrix{Float32}
 	taps::Union{Nothing, NTuple{2, Vector{Tuple{Vector{Int}, Vector{Float32}}}}}
+	kind::Symbol
+	rope::Union{Nothing, ViTRope}
 end
 
 """
@@ -221,13 +225,17 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	config = JSON.parse(read(joinpath(folder, "config.json"), String))
 	e, d = config["encoder"], config["decoder"]
 	kind = get(e, "model_type", "vit")
-	kind in ("vit", "dinov2", "dinov2_with_registers") || error("The encoder of $(folder) is a $(kind), which Seshat does not read.")
-	dinov2 = kind != "vit"
+	kind in ("vit", "dinov2", "dinov2_with_registers", "dinov3_vit") || error("The encoder of $(folder) is a $(kind), which Seshat does not read.")
+	dinov2, dinov3 = kind != "vit", kind == "dinov3_vit"
+	dinov3 && !(get(e, "proj_bias", true) && get(e, "mlp_bias", true)) &&
+		error("The encoder of $(folder) has layers without biases, which Seshat does not read.")
+	gated = dinov3 ? get(e, "use_gated_mlp", false) : get(e, "use_swiglu_ffn", false)
 	!dinov2 && get(e, "qkv_bias", true) && error("The encoder of $(folder) has biases of its queries, keys and values, which Seshat does not read.")
 	get(d, "scale_embedding", false) && error("The decoder of $(folder) scales its embeddings, which Seshat does not read.")
 	get(d, "use_learned_position_embeddings", true) || error("The decoder of $(folder) has sinusoidal positions, which Seshat does not read.")
-	get(e, "hidden_act", "gelu") == "gelu" && get(d, "activation_function", get(d, "hidden_act", "gelu")) == "gelu" ||
-		error("$(folder) has an activation other than GELU, which Seshat does not read.")
+	# GELU, or SiLU in the gated layers of DINOv3, as in DINOv2's SwiGLU
+	get(e, "hidden_act", "gelu") == (dinov3 && gated ? "silu" : "gelu") && get(d, "activation_function", get(d, "hidden_act", "gelu")) == "gelu" ||
+		error("$(folder) has an activation other than GELU, or SiLU in a gated layer, which Seshat does not read.")
 	roberta = get(d, "model_type", "trocr") == "roberta"
 	roberta && get(d, "position_embedding_type", "absolute") != "absolute" &&
 		error("The decoder of $(folder) has positions other than absolute ones, which Seshat does not read.")
@@ -249,44 +257,65 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	eps = Float32(get(e, "layer_norm_eps", 1e-12))
 	zero = zeros(Float32, width)
 	side = Int(e["image_size"])
-	patch = tensor("encoder.embeddings.patch_embeddings.projection.weight")
+	embeddings = dinov3 ? "encoder.embeddings.patch_embeddings" : "encoder.embeddings.patch_embeddings.projection"
+	patch = tensor("$(embeddings).weight")
 	p = patch.shape[end]
 	patch_weight = permutedims(reshape(patch.values, :, width))
-	input = dinov2 ? dinov2_input(folder) : (width = side, height = side, filter = :bilinear, mean = fill(0.5f0, 3), std = fill(0.5f0, 3))
-	table = reshape(copy(vector("encoder.embeddings.position_embeddings")), width, :)
-	# the positions of DINOv2's square interpolated to the image, with antialiasing in DINOv2 with registers
-	position, taps = dinov2 ? vit_positions(table, input.height ÷ p, input.width ÷ p; antialias = kind == "dinov2_with_registers") : (table, nothing)
-	registers = kind == "dinov2_with_registers" ? reshape(copy(vector("encoder.embeddings.register_tokens")), width, :) : zeros(Float32, width, 0)
-	# DINOv2's token of a masked patch, which reading does not use
+	input = dinov2 ? dinov2_input(folder; resample = dinov3 ? 2 : 3) : (width = side, height = side, filter = :bilinear, mean = fill(0.5f0, 3), std = fill(0.5f0, 3))
+	down, across = input.height ÷ p, input.width ÷ p
+	# DINOv3's positions are rotary, computed from the patches' places; the others' a table, that of DINOv2's square
+	# interpolated to the image, with antialiasing in DINOv2 with registers
+	table = dinov3 ? zeros(Float32, width, 0) : reshape(copy(vector("encoder.embeddings.position_embeddings")), width, :)
+	position, taps = dinov2 && !dinov3 ? vit_positions(table, down, across; antialias = kind == "dinov2_with_registers") : (table, nothing)
+	rope = dinov3 ? ViTRope(width ÷ heads, get(e, "rope_theta", 100.0), down, across; shift = get(e, "pos_embed_shift", nothing),
+		jitter = get(e, "pos_embed_jitter", nothing), rescale = get(e, "pos_embed_rescale", 2.0)) : nothing
+	registers = haskey(t, "encoder.embeddings.register_tokens") && get(e, "num_register_tokens", 0) > 0 ?
+		reshape(copy(vector("encoder.embeddings.register_tokens")), width, :) : zeros(Float32, width, 0)
+	# DINOv2's and DINOv3's token of a masked patch, which reading does not use
 	dinov2 && haskey(t, "encoder.embeddings.mask_token") && tensor("encoder.embeddings.mask_token")
-	swiglu = dinov2 && get(e, "use_swiglu_ffn", false)
-	swiglu && !haskey(t, "encoder.encoder.layer.0.mlp.weights_in.weight") &&
+	gated && !dinov3 && !haskey(t, "encoder.encoder.layer.0.mlp.weights_in.weight") &&
 		error("$(path) does not hold its SwiGLU layers as mlp.weights_in and mlp.weights_out, as DINOv2's files do.")
 	blocks = ViTBlock[]
+	none = zeros(Float32, 0, 0)
 	for i in 0:Int(e["num_hidden_layers"]) - 1
+		if dinov3
+			# DINOv3's block, the biases of its queries, keys and values as its configuration has them, its gated layer's
+			# gate, rest and output (`gate_proj`, `up_proj`, `down_proj`) or its two layers of GELU (`up_proj`, `down_proj`)
+			b = "encoder.layer.$(i)"
+			biases = (get(e, "query_bias", true), get(e, "key_bias", false), get(e, "value_bias", true))
+			bias(name, has) = has ? vector("$(b).attention.$(name).bias") : zero
+			attention = PARSeqAttention(matrix("$(b).attention.q_proj.weight"), bias("q_proj", biases[1]), matrix("$(b).attention.k_proj.weight"),
+				bias("k_proj", biases[2]), matrix("$(b).attention.v_proj.weight"), bias("v_proj", biases[3]), matrix("$(b).attention.o_proj.weight"),
+				vector("$(b).attention.o_proj.bias"), heads)
+			gate, gate_bias = gated ? (matrix("$(b).mlp.gate_proj.weight"), vector("$(b).mlp.gate_proj.bias")) : (none, Float32[])
+			push!(blocks, ViTBlock(norm("$(b).norm1", eps), attention, biases, copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
+				matrix("$(b).mlp.up_proj.weight"), vector("$(b).mlp.up_proj.bias"), matrix("$(b).mlp.down_proj.weight"),
+				vector("$(b).mlp.down_proj.bias"), copy(vector("$(b).layer_scale2.lambda1")), gated, gate, gate_bias))
+			continue
+		end
 		b = "encoder.encoder.layer.$(i)"
 		if dinov2
-			biases = get(e, "qkv_bias", true)
-			bias = name -> biases ? vector("$(b).attention.attention.$(name).bias") : zero
+			has = get(e, "qkv_bias", true)
+			bias = name -> has ? vector("$(b).attention.attention.$(name).bias") : zero
 			attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), bias("query"), matrix("$(b).attention.attention.key.weight"),
 				bias("key"), matrix("$(b).attention.attention.value.weight"), bias("value"), matrix("$(b).attention.output.dense.weight"),
 				vector("$(b).attention.output.dense.bias"), heads)
-			first, second = swiglu ? ("mlp.weights_in", "mlp.weights_out") : ("mlp.fc1", "mlp.fc2")
-			push!(blocks, ViTBlock(norm("$(b).norm1", eps), attention, biases, copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
+			first, second = gated ? ("mlp.weights_in", "mlp.weights_out") : ("mlp.fc1", "mlp.fc2")
+			push!(blocks, ViTBlock(norm("$(b).norm1", eps), attention, (has, has, has), copy(vector("$(b).layer_scale1.lambda1")), norm("$(b).norm2", eps),
 				matrix("$(b).$(first).weight"), vector("$(b).$(first).bias"), matrix("$(b).$(second).weight"), vector("$(b).$(second).bias"),
-				copy(vector("$(b).layer_scale2.lambda1")), swiglu))
+				copy(vector("$(b).layer_scale2.lambda1")), gated, none, Float32[]))
 			continue
 		end
 		attention = PARSeqAttention(matrix("$(b).attention.attention.query.weight"), zero, matrix("$(b).attention.attention.key.weight"), zero,
 			matrix("$(b).attention.attention.value.weight"), zero, matrix("$(b).attention.output.dense.weight"), vector("$(b).attention.output.dense.bias"), heads)
-		push!(blocks, ViTBlock(norm("$(b).layernorm_before", eps), attention, false, Float32[], norm("$(b).layernorm_after", eps),
+		push!(blocks, ViTBlock(norm("$(b).layernorm_before", eps), attention, (false, false, false), Float32[], norm("$(b).layernorm_after", eps),
 			matrix("$(b).intermediate.dense.weight"), vector("$(b).intermediate.dense.bias"), matrix("$(b).output.dense.weight"),
-			vector("$(b).output.dense.bias"), Float32[], false))
+			vector("$(b).output.dense.bias"), Float32[], false, none, Float32[]))
 	end
-	encoder = (side, p, patch_weight, vector("encoder.embeddings.patch_embeddings.projection.bias"),
-		copy(vector("encoder.embeddings.cls_token")), position, blocks, norm("encoder.layernorm", eps))
+	encoder = (side, p, patch_weight, vector("$(embeddings).bias"), copy(vector("encoder.embeddings.cls_token")), position, blocks,
+		norm(dinov3 ? "encoder.norm" : "encoder.layernorm", eps))
 	image = (input.width, input.height, input.filter, input.mean, input.std, dinov2)
-	vit = (registers, table, taps)
+	vit = (registers, table, taps, dinov3 ? :dinov3 : dinov2 ? :dinov2 : :vit, rope)
 	roberta && return roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; start, found, image, vit)
 	# the decoder's own width, wider than the encoder's in Microsoft's trocr-base, whose attention to the image reads
 	# the encoder's output as it is (`cross_attention_hidden_size`)
@@ -319,23 +348,25 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 end
 
 """
-The image the DINOv2 encoder of the model in `folder` reads, as the image processor of its `preprocessor_config.json`, or
-of its `processor_config.json` (`image_processor`), prepares it, as transformers' image processor of PIL: scaled to its
-`size` (`width` by `height`) by Pillow's filter of its `resample` (`filter`), not cropped, each value times 1/255, less
-its `image_mean` and over its `image_std` (`mean` and `std`, in `Float32`, one of each for red, green and blue).
+The image the DINOv2 or DINOv3 encoder of the model in `folder` reads, as the image processor of its
+`preprocessor_config.json`, or of its `processor_config.json` (`image_processor`), prepares it, as transformers' image
+processor of PIL: scaled to its `size` (`width` by `height`) by Pillow's filter of its `resample` (`filter`; `resample`
+when it has none, DINOv2's bicubic 3 or DINOv3's bilinear 2), not cropped, each value times 1/255, less its `image_mean`
+and over its `image_std` (`mean` and `std`, in `Float32`, one of each for red, green and blue). DINOv3's own processor
+scales the values from 0 to 1 by torchvision's antialiased filter; Seshat scales the image's bytes by Pillow's.
 """
-function dinov2_input(folder::AbstractString)
+function dinov2_input(folder::AbstractString; resample::Int = 3)
 	file = joinpath(folder, "preprocessor_config.json")
 	processor = isfile(file) ? JSON.parse(read(file, String)) :
 		get(JSON.parse(read(joinpath(folder, "processor_config.json"), String)), "image_processor", Dict{String, Any}())
 	filters = Dict(1 => :lanczos, 2 => :bilinear, 3 => :bicubic)
-	get(processor, "do_resize", true) && haskey(processor, "size") && haskey(filters, get(processor, "resample", 3)) ||
+	get(processor, "do_resize", true) && haskey(processor, "size") && haskey(filters, get(processor, "resample", resample)) ||
 		error("The image processor of $(folder) does not scale a line to a size by a filter of Pillow's that Seshat has.")
 	get(processor, "do_center_crop", false) && error("The image processor of $(folder) crops the line, which Seshat does not do.")
 	get(processor, "do_rescale", true) && get(processor, "rescale_factor", 1 / 255) ≈ 1 / 255 && get(processor, "do_normalize", true) ||
 		error("The image processor of $(folder) does not take a line's values from 0 to 1 and normalise them, as Seshat does.")
 	size = processor["size"]
-	(width = Int(size["width"]), height = Int(size["height"]), filter = filters[get(processor, "resample", 3)],
+	(width = Int(size["width"]), height = Int(size["height"]), filter = filters[get(processor, "resample", resample)],
 		mean = Float32.(processor["image_mean"]), std = Float32.(processor["image_std"]))
 end
 
@@ -625,7 +656,7 @@ function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
 	wide() = Matrix{Float32}(undef, width, places * lines)
 	TrOCREncoderBuffers(Matrix{Float32}(undef, p * p * 3, patches * lines), Matrix{Float32}(undef, width, patches * lines),
 		wide(), wide(), wide(), wide(), wide(), wide(), wide(),
-		Matrix{Float32}(undef, size(first(network.blocks).fc1_weight, 1), places * lines),
+		Matrix{Float32}(undef, vit_first_width(first(network.blocks)), places * lines),
 		Array{Float32}(undef, places, places, first(network.blocks).attention.heads))
 end
 
@@ -636,8 +667,9 @@ encoder's weights is one for all the lines, and attention within each line. Retu
 columns of `buffers.normed`, which the next encoding with the same `buffers` writes over.
 """
 function trocr_encode(network::TrOCRNetwork, xs::AbstractVector{Array{Float32, 3}};
-		buffers::TrOCREncoderBuffers = TrOCREncoderBuffers(network, length(xs)))
-	vit_encode(network, xs, buffers)
+		buffers::TrOCREncoderBuffers = TrOCREncoderBuffers(network, length(xs)),
+		rope = network.rope === nothing ? nothing : (network.rope.cos, network.rope.sin))
+	vit_encode(network, xs, buffers; rope)
 end
 
 """The image `x` (width, height, 3), as `trocr_input` prepares it, encoded by the Vision Transformer of `network` (width, places)."""
@@ -1258,7 +1290,8 @@ function trocr_specification(folder::AbstractString)
 	config = JSON.parse(read(joinpath(network_folder, "config.json"), String))
 	tokens, _ = trocr_tokens(ndl ? joinpath(folder, "decoder-roberta-v3", "tokenizer.json") : joinpath(folder, "tokenizer.json"))
 	side = Int(config["encoder"]["image_size"])
-	input = get(config["encoder"], "model_type", "vit") in ("dinov2", "dinov2_with_registers") ? dinov2_input(network_folder) : (width = side, height = side)
+	kind = get(config["encoder"], "model_type", "vit")
+	input = kind in ("dinov2", "dinov2_with_registers", "dinov3_vit") ? dinov2_input(network_folder; resample = kind == "dinov3_vit" ? 2 : 3) : (width = side, height = side)
 	(task = "recognition", architecture = "TrOCR", vgsl = "", height = input.height, channels = 3, layers = vgsl_layer.(SubString{String}[]),
 		alphabet = token_text.(tokens), normalisation = nothing, classes = Dict{String, Vector{String}}(),
 		class_mapping = Dict{String, Dict{String, Int}}(), topline = nothing, bounding_regions = String[], widths = [input.width])
@@ -1289,11 +1322,11 @@ function trocr_layers(model::TrOCRRecogniser)
 	push!(layers, Dict{String, Any}("kind" => "convolution", "name" => "encoder.embeddings", "kernel" => [n.patch, n.patch], "filters" => encoder_width,
 		"stride" => [n.patch, n.patch], "weights" => count("encoder.embeddings."), "output" => output(down, encoder_width, n.patch)))
 	for (i, b) in enumerate(n.blocks)
-		push!(layers, Dict{String, Any}("kind" => "transformer", "name" => "encoder.encoder.layer.$(i - 1)", "heads" => b.attention.heads,
-			"units" => encoder_width, "mlp" => vit_hidden(b), "weights" => count("encoder.encoder.layer.$(i - 1)."),
+		push!(layers, Dict{String, Any}("kind" => "transformer", "name" => vit_block_name(n, i), "heads" => b.attention.heads,
+			"units" => encoder_width, "mlp" => vit_hidden(b), "weights" => count(vit_block_name(n, i) * "."),
 			"output" => output(down, encoder_width, n.patch)))
 	end
-	push!(layers, Dict{String, Any}("kind" => "layernorm", "name" => "encoder.layernorm", "weights" => count("encoder.layernorm."),
+	push!(layers, Dict{String, Any}("kind" => "layernorm", "name" => vit_norm_name(n), "weights" => count(vit_norm_name(n) * "."),
 		"output" => output(down, encoder_width, n.patch)))
 	n.bridge === nothing || push!(layers, Dict{String, Any}("kind" => "linear", "name" => "enc_to_dec_proj", "outputs" => width,
 		"weights" => count("enc_to_dec_proj."), "output" => output(down, width, n.patch)))
@@ -1345,23 +1378,8 @@ function write_model_summary(path::AbstractString, model::TrOCRRecogniser; name:
 	path
 end
 
-"""
-The shape of each tensor of `network` that TrOCR's architecture implies, by its name, as PyTorch's, given its width,
-its blocks and layers, its input, its positions and `tokens`, its outputs, and the tokens its input embeddings hold:
-the feed-forward layers four times as wide as the width, as TrOCR's sizes have them, the positions those of its
-square before they are interpolated, and, of an encoder of DINOv2's, its token of a masked patch, its LayerScale, its
-register tokens and its SwiGLU layers (two thirds as wide, rounded up to a multiple of 8, the first two in one), the keys and values of the
-attention to the image as wide as the encoder, and the output layer only when its file has one. Of a RoBERTa decoder, as
-NDLkotenOCR's, `embedded` is the number of its token types, its width that of its input embeddings, its feed-forward
-layers as wide as that of its first layer, and the encoder's width that of its first token (`cls_token`), with the
-projection from the one to the other (`enc_to_dec_proj`) when they differ.
-"""
-function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
-	e = length(network.cls)
-	d = size(network.embedding, 1)
-	p = network.patch
-	patches = (network.size ÷ p)^2
-	positions = size(network.positions, 2)
+"""The shapes of the tensors of the encoder of `network`, ViT's or DINOv2's, `e` wide, of patches `p` pixels square, its square of `patches` (`trocr_expected`)."""
+function vit_expected(network::TrOCRNetwork, e::Int, p::Int, patches::Int)
 	shapes = Dict{String, Vector{Int}}("encoder.embeddings.cls_token" => [1, 1, e], "encoder.embeddings.patch_embeddings.projection.weight" => [e, 3, p, p],
 		"encoder.embeddings.patch_embeddings.projection.bias" => [e], "encoder.embeddings.position_embeddings" => [1, patches + 1, e],
 		"encoder.layernorm.weight" => [e], "encoder.layernorm.bias" => [e])
@@ -1391,6 +1409,53 @@ function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
 			"$(b).layernorm_after.weight" => [e], "$(b).layernorm_after.bias" => [e]))
 	end
 	network.dinov2 && any(t -> t.name == "encoder.embeddings.mask_token", network.tensors) && (shapes["encoder.embeddings.mask_token"] = [1, e])
+	shapes
+end
+
+"""
+The shapes of the tensors of the encoder of `network`, DINOv3's: its patches' embedding, cls token, token of a masked
+patch and registers, and of each block its queries, keys and values (their biases as its configuration has them), the
+output of its attention, its LayerScale, normalisations and feed-forward layer, as wide as its own (`trocr_expected`).
+"""
+function dinov3_expected(network::TrOCRNetwork)
+	e, p = length(network.cls), network.patch
+	shapes = Dict{String, Vector{Int}}("encoder.embeddings.cls_token" => [1, 1, e], "encoder.embeddings.patch_embeddings.weight" => [e, 3, p, p],
+		"encoder.embeddings.patch_embeddings.bias" => [e], "encoder.norm.weight" => [e], "encoder.norm.bias" => [e])
+	any(t -> t.name == "encoder.embeddings.mask_token", network.tensors) && (shapes["encoder.embeddings.mask_token"] = [1, 1, e])
+	for (i, block) in enumerate(network.blocks)
+		b = "encoder.layer.$(i - 1)"
+		for (name, has) in zip(("q_proj", "k_proj", "v_proj"), block.biases)
+			shapes["$(b).attention.$(name).weight"] = [e, e]
+			has && (shapes["$(b).attention.$(name).bias"] = [e])
+		end
+		hidden = vit_hidden(block)
+		merge!(shapes, Dict("$(b).attention.o_proj.weight" => [e, e], "$(b).attention.o_proj.bias" => [e], "$(b).mlp.up_proj.weight" => [hidden, e],
+			"$(b).mlp.up_proj.bias" => [hidden], "$(b).mlp.down_proj.weight" => [e, hidden], "$(b).mlp.down_proj.bias" => [e],
+			"$(b).norm1.weight" => [e], "$(b).norm1.bias" => [e], "$(b).norm2.weight" => [e], "$(b).norm2.bias" => [e],
+			"$(b).layer_scale1.lambda1" => [e], "$(b).layer_scale2.lambda1" => [e]))
+		block.swiglu && merge!(shapes, Dict("$(b).mlp.gate_proj.weight" => [hidden, e], "$(b).mlp.gate_proj.bias" => [hidden]))
+	end
+	shapes
+end
+
+"""
+The shape of each tensor of `network` that TrOCR's architecture implies, by its name, as PyTorch's, given its width,
+its blocks and layers, its input, its positions and `tokens`, its outputs, and the tokens its input embeddings hold:
+the feed-forward layers four times as wide as the width, as TrOCR's sizes have them, the positions those of its
+square before they are interpolated, and, of an encoder of DINOv2's, its token of a masked patch, its LayerScale, its
+register tokens and its SwiGLU layers (two thirds as wide, rounded up to a multiple of 8, the first two in one), the keys and values of the
+attention to the image as wide as the encoder, and the output layer only when its file has one. Of a RoBERTa decoder, as
+NDLkotenOCR's, `embedded` is the number of its token types, its width that of its input embeddings, its feed-forward
+layers as wide as that of its first layer, and the encoder's width that of its first token (`cls_token`), with the
+projection from the one to the other (`enc_to_dec_proj`) when they differ.
+"""
+function trocr_expected(network::TrOCRNetwork, tokens::Int, embedded::Int)
+	e = length(network.cls)
+	d = size(network.embedding, 1)
+	p = network.patch
+	patches = (network.size ÷ p)^2
+	positions = size(network.positions, 2)
+	shapes = network.kind == :dinov3 ? dinov3_expected(network) : vit_expected(network, e, p, patches)
 	isempty(network.registers) || (shapes["encoder.embeddings.register_tokens"] = [1, size(network.registers, 2), e])
 	network.head === nothing || return merge!(shapes, roberta_expected(network, tokens, embedded))
 	merge!(shapes, Dict("decoder.model.decoder.embed_tokens.weight" => [embedded, d], "decoder.model.decoder.embed_positions.weight" => [positions, d],

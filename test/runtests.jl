@@ -623,6 +623,39 @@ end
 			(true, true, Pair{String, Float32}[], 74, String[])
 	end
 
+	@testset "a Vision Transformer of DINOv3, its rotary positions, output, loss and gradients as transformers computes them" begin
+		# test/data/vit_dinov3_gelu and vit_dinov3_gated: VisionEncoderDecoderModels of random weights made by transformers
+		# 5.27.1, of DINOv3 (rotary positions of 3 by 7 patches, LayerScale, biases of its queries and values, 2 register
+		# tokens), its feed-forward layer of GELU in one and gated SiLU in the other, and TrOCR's decoder; the encoder's
+		# output, the loss and the gradient of each of their weights by transformers and PyTorch 2.14.0 on two random
+		# images, dropout off (~/Documents/KrakenPY/reference/vit/make_dinov3_fixture.py)
+		norm = Seshat.LinearAlgebra.norm
+		results = map(("vit_dinov3_gelu", "vit_dinov3_gated")) do name
+			folder = joinpath(DATA, name)
+			n = Seshat.trocr_network(folder)
+			_, r = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+			reference = JSON.parsefile(joinpath(folder, "reference.json"))
+			pixels = reshape(r["pixels"].values, 112, 48, 3, 2)
+			images = [pixels[:, :, :, l] for l in 1:2]
+			labels = [Int.(l) for l in reference["labels"]]
+			tokens = sum(length, labels)
+			encoded = cat(Seshat.trocr_encode(n, images)...; dims = 3)
+			g = Seshat.trocr_gradient_buffer(n)
+			loss = Seshat.trocr_gradient!(g, n, images, labels; scale = 1 / tokens)
+			differences = map(Seshat.trocr_named_parameters(g)) do p
+				want = r["grad." * p.name].values
+				p.name => norm(vec(p.transposed ? permutedims(p.array) : p.array) .- want) / (norm(want) + 1.0f-3)
+			end
+			# in training, the positions shifted, jittered and rescaled at random, as transformers does
+			shifted = Seshat.trocr_gradient!(Seshat.trocr_gradient_buffer(n), n, images, labels; scale = 1 / tokens, seed = UInt64(3), dropout = 0)
+			shapes = Seshat.trocr_expected(n, 20, 20)
+			(maximum(abs, encoded .- reshape(r["encoded"].values, 32, 24, 2)) < 1.0e-5, abs(loss / tokens - reference["loss"]) < 1.0e-5,
+				filter(d -> d.second > 1.0e-4, differences), length(differences), isfinite(shifted) && shifted != loss,
+				[t.name for t in n.tensors if startswith(t.name, "encoder.") && get(shapes, t.name, nothing) != t.shape])
+		end
+		@test results == ((true, true, Pair{String, Float32}[], 71, true, String[]), (true, true, Pair{String, Float32}[], 75, true, String[]))
+	end
+
 	@testset "the tokens of a new TrOCR model: a byte-level BPE trained and XLM-RoBERTa's read, as tokenizers 0.23.3 trains and reads them" begin
 		# test/data/trocr_tokens.json: BPEs of 300 and 420 tokens that tokenizers' BpeTrainer trains on 18 lines, as RoBERTa's
 		# tokenizer is made, and the tokens of 28 texts by XLM-RoBERTa's tokenizer, its normalisation, spaces and unknown

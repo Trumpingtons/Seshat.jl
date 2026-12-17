@@ -1,8 +1,9 @@
 # A Vision Transformer encoder, read and trained, one for the variants that differ only in their options: ViT
 # (models/vit/modeling_vit.py), TrOCR's encoder; DINOv2 (models/dinov2/modeling_dinov2.py), with biases of its queries,
-# keys and values, LayerScale, its positions interpolated to the image, and a feed-forward layer of GELU or SwiGLU; and
+# keys and values, LayerScale, its positions interpolated to the image, and a feed-forward layer of GELU or SwiGLU;
 # DINOv2 with registers (models/dinov2_with_registers/modeling_dinov2_with_registers.py), with its register tokens and
-# its positions interpolated with antialiasing. Ported from Hugging Face's transformers 5.27.1, Copyright 2018-2026 The
+# its positions interpolated with antialiasing; and DINOv3 (models/dinov3_vit/modeling_dinov3_vit.py), whose positions
+# are rotary (RoPE), the queries and keys of the patches rotated by angles of their place in the image. Ported from Hugging Face's transformers 5.27.1, Copyright 2018-2026 The
 # Hugging Face Team, Apache License 2.0; the bicubic interpolation of the positions, with and without antialiasing, from
 # PyTorch's `interpolate` (aten/src/ATen/native/UpSample.h and cpu/UpSampleKernel.cpp, Copyright Facebook, Inc. and its
 # affiliates, BSD-3-Clause); changed in being written in Julia: see NOTICE.md.
@@ -10,22 +11,25 @@
 # An encoder is any structure with the fields these functions read, as TrOCRNetwork has them: the side in pixels of a
 # patch (`patch`), the image's `width` and `height` in pixels, the patches' embedding (`patch_weight`, (width, 3 patch²),
 # and `patch_bias`), the `cls` token, the register tokens (`registers`, (width, count), none in ViT), the positions as
-# published (`table`, the cls token's then those of a square of patches, row by row) and as they are added (`position`,
-# the same array as `table` when the image is that square, else `table` interpolated by `taps`, those of the rows and of
-# the columns, `nothing` when it is not interpolated), the `blocks` ([`ViTBlock`](@ref)), the last `norm`, and whether
-# its tensors are named as DINOv2's (`dinov2`). A line's tokens are the cls token, the registers, then the patches.
+# published (`table`, the cls token's then those of a square of patches, row by row; none, (width, 0), of DINOv3) and as
+# they are added (`position`, the same array as `table` when the image is that square, else `table` interpolated by
+# `taps`, those of the rows and of the columns, `nothing` when it is not interpolated), its rotary positions (`rope`, a
+# [`ViTRope`](@ref), `nothing` but in DINOv3), the `blocks` ([`ViTBlock`](@ref)), the last `norm`, and how its tensors
+# are named (`kind`: `:vit`, `:dinov2` or `:dinov3`). A line's tokens are the cls token, the registers, then the patches.
 
 """
 A block of a Vision Transformer, normalised before each of its two parts. The attention: `norm1`, then `attention`, its
-queries, keys and values with biases of their own when `biases` (DINOv2's), else biases of zeros, which are not
-trained (ViT's). The feed-forward layer: `norm2`, then `fc1_weight` and `fc1_bias`, then GELU, or, with `swiglu`, SiLU
-of the first half of their outputs times the second half, then `fc2_weight` and `fc2_bias`. The output of each part,
-times its LayerScale (`scale1`, `scale2`, empty when it has none), is added to the part's input.
+queries, keys and values each with a bias of its own when `biases` says so (query, key, value: all of DINOv2's, the
+queries' and values' of DINOv3's), else a bias of zeros, which is not trained (ViT's). The feed-forward layer: `norm2`,
+then `fc1_weight` and `fc1_bias`, then GELU, or, with `swiglu`, SiLU of the gate times the rest, then `fc2_weight` and
+`fc2_bias`: the gate the first half of the outputs of `fc1_weight`, as DINOv2 holds SwiGLU's two layers in one, or,
+when `gate_weight` is not empty, as DINOv3 holds them, the outputs of `gate_weight` and `gate_bias`. The output of each
+part, times its LayerScale (`scale1`, `scale2`, empty when it has none), is added to the part's input.
 """
 struct ViTBlock
 	norm1::LayerNorm
 	attention::PARSeqAttention
-	biases::Bool
+	biases::NTuple{3, Bool}
 	scale1::Vector{Float32}
 	norm2::LayerNorm
 	fc1_weight::Matrix{Float32}
@@ -34,13 +38,128 @@ struct ViTBlock
 	fc2_bias::Vector{Float32}
 	scale2::Vector{Float32}
 	swiglu::Bool
+	gate_weight::Matrix{Float32}
+	gate_bias::Vector{Float32}
 end
 
-"""The tokens of a line in the output of `encoder`: the cls token, the registers and the patches."""
-vit_places(encoder) = size(encoder.position, 2) + size(encoder.registers, 2)
+"""
+DINOv3's rotary positions (RoPE), as transformers' `DINOv3ViTRotaryEmbedding` computes them: the `frequencies` (a quarter
+of the width of a head), the cosines and sines of the angles of the image's `down` by `across` patches (`cos`, `sin`,
+(width of a head, patches)), each patch's coordinates its centre's, from -1 to 1, and the ranges of the random shift,
+jitter and rescaling of those coordinates in training (`shift`, `jitter`, `rescale`, `nothing` for none).
+"""
+struct ViTRope
+	frequencies::Vector{Float32}
+	down::Int
+	across::Int
+	cos::Matrix{Float32}
+	sin::Matrix{Float32}
+	shift::Union{Nothing, Float32}
+	jitter::Union{Nothing, Float32}
+	rescale::Union{Nothing, Float32}
+end
 
-"""The width of the feed-forward layer of `b` after its activation: half the outputs of `fc1_weight` with SwiGLU."""
-vit_hidden(b::ViTBlock) = b.swiglu ? size(b.fc1_weight, 1) ÷ 2 : size(b.fc1_weight, 1)
+"""
+The rotary positions of an encoder of heads `head` wide, of base `theta`, for an image of `down` by `across` patches,
+with the ranges of their random changes in training.
+"""
+function ViTRope(head::Int, theta::Real, down::Int, across::Int; shift = nothing, jitter = nothing, rescale = nothing)
+	head % 4 == 0 || error("A head of $(head) values is not one of rotary positions, a multiple of 4.")
+	frequencies = [1.0f0 / Float32(theta)^Float32(i * (4 / head)) for i in 0:head ÷ 4 - 1]
+	f(x) = x === nothing ? nothing : Float32(x)
+	rope = ViTRope(frequencies, down, across, zeros(Float32, 0, 0), zeros(Float32, 0, 0), f(shift), f(jitter), f(rescale))
+	cos, sin = vit_rope_tables(rope)
+	ViTRope(frequencies, down, across, cos, sin, rope.shift, rope.jitter, rope.rescale)
+end
+
+"""
+The cosines and sines of `rope`'s angles, (width of a head, patches): of each patch, row by row, the angles of its row's
+coordinate times each frequency, then of its column's, twice over, each times 2π; with `rng`, as in training, the
+coordinates first shifted, jittered and rescaled at random, as transformers does in training mode, one draw for all
+the lines (`augment_patches_center_coordinates`).
+"""
+function vit_rope_tables(rope::ViTRope; rng = nothing)
+	down, across, f = rope.down, rope.across, rope.frequencies
+	quarter = length(f)
+	ys = [2.0f0 * ((Float32(y) + 0.5f0) / Float32(down)) - 1.0f0 for y in 0:down - 1]
+	xs = [2.0f0 * ((Float32(x) + 0.5f0) / Float32(across)) - 1.0f0 for x in 0:across - 1]
+	shift, stretch, scale = (0.0f0, 0.0f0), (1.0f0, 1.0f0), 1.0f0
+	if rng !== nothing
+		draw(r) = (2rand(rng, Float32) - 1) * r
+		rope.shift === nothing || (shift = (draw(rope.shift), draw(rope.shift)))
+		rope.jitter === nothing || (stretch = (exp(draw(log(rope.jitter))), exp(draw(log(rope.jitter)))))
+		rope.rescale === nothing || (scale = exp(draw(log(rope.rescale))))
+	end
+	cos, sin = Matrix{Float32}(undef, 4quarter, down * across), Matrix{Float32}(undef, 4quarter, down * across)
+	for y in 1:down, x in 1:across
+		patch = (y - 1) * across + x
+		cy = (ys[y] + shift[1]) * stretch[1] * scale
+		cx = (xs[x] + shift[2]) * stretch[2] * scale
+		for (k, c) in ((0, cy), (quarter, cx)), d in 1:quarter
+			angle = Float32(2π) * c * f[d]
+			for row in (k + d, 2quarter + k + d)
+				cos[row, patch], sin[row, patch] = Base.cos(angle), Base.sin(angle)
+			end
+		end
+	end
+	cos, sin
+end
+
+"""
+The queries or keys `x` (width, tokens of `lines` lines, each `places`, its patches after its first `prefix`), each
+head's of each patch rotated by `cos` and `sin`, in place, as transformers' `apply_rotary_pos_emb`: the first half of a
+head's values `a` and the second `b` become `a cos - b sin` and `b cos + a sin`; with `transpose`, rotated back, as the
+backward pass takes a gradient through the rotation.
+"""
+function vit_rotate!(x::AbstractMatrix{Float32}, heads::Int, lines::Int, places::Int, prefix::Int, cos::Matrix{Float32},
+		sin::Matrix{Float32}; transpose::Bool = false)
+	head = size(x, 1) ÷ heads
+	half = head ÷ 2
+	@inbounds for l in 1:lines, j in axes(cos, 2)
+		column = (l - 1) * places + prefix + j
+		for h in 0:heads - 1, d in 1:half
+			o = h * head
+			a, b = x[o + d, column], x[o + half + d, column]
+			c1, s1, c2, s2 = cos[d, j], sin[d, j], cos[half + d, j], sin[half + d, j]
+			if transpose
+				x[o + d, column] = a * c1 + b * s2
+				x[o + half + d, column] = b * c2 - a * s1
+			else
+				x[o + d, column] = a * c1 - b * s1
+				x[o + half + d, column] = b * c2 + a * s2
+			end
+		end
+	end
+	x
+end
+
+"""The patches of an image of `encoder`."""
+vit_patches(encoder) = (encoder.height ÷ encoder.patch) * (encoder.width ÷ encoder.patch)
+
+"""The tokens of a line in the output of `encoder`: the cls token, the registers and the patches."""
+vit_places(encoder) = 1 + size(encoder.registers, 2) + vit_patches(encoder)
+
+"""The width of the feed-forward layer of `b` after its activation: half the outputs of `fc1_weight` with SwiGLU in one layer."""
+vit_hidden(b::ViTBlock) = b.swiglu && isempty(b.gate_weight) ? size(b.fc1_weight, 1) ÷ 2 : size(b.fc1_weight, 1)
+
+"""The outputs of the first layer of the feed-forward layer of `b`: with SwiGLU, its gate's then the rest."""
+vit_first_width(b::ViTBlock) = b.swiglu ? 2vit_hidden(b) : vit_hidden(b)
+
+"""The first layer of the feed-forward layer of `b` on `x`, written into `hidden` (`vit_first_width(b)`, columns)."""
+function vit_first!(hidden::AbstractMatrix{Float32}, b::ViTBlock, x::AbstractMatrix{Float32})
+	if isempty(b.gate_weight)
+		LinearAlgebra.mul!(hidden, b.fc1_weight, x)
+		hidden .+= b.fc1_bias
+	else
+		n = size(b.fc1_weight, 1)
+		gate, rest = view(hidden, 1:n, :), view(hidden, n + 1:2n, :)
+		LinearAlgebra.mul!(gate, b.gate_weight, x)
+		gate .+= b.gate_bias
+		LinearAlgebra.mul!(rest, b.fc1_weight, x)
+		rest .+= b.fc1_bias
+	end
+	hidden
+end
 
 """SiLU, `x` times its sigmoid, computed as PyTorch's CPU kernel computes it, `x / (1 + exp(-x))`."""
 vit_silu(x::Float32) = x / (1.0f0 + exp(-x))
@@ -192,14 +311,15 @@ end
 
 """The tokens of `lines` lines, the patches' embeddings `embedded` among them, with their positions, written into `h` (width, tokens)."""
 function vit_embed!(h::AbstractMatrix{Float32}, embedded::AbstractMatrix{Float32}, encoder, lines::Int)
-	places, registers, n = vit_places(encoder), size(encoder.registers, 2), size(encoder.position, 2) - 1
+	places, registers, n = vit_places(encoder), size(encoder.registers, 2), vit_patches(encoder)
+	positions = !isempty(encoder.position)
 	for l in 1:lines
 		start = (l - 1) * places
 		h[:, start + 1] = encoder.cls
-		view(h, :, start + 1) .+= view(encoder.position, :, 1)
+		positions && (view(h, :, start + 1) .+= view(encoder.position, :, 1))
 		patches = view(h, :, start + registers + 2:start + places)
 		patches .= view(embedded, :, (l - 1) * n + 1:l * n)
-		patches .+= view(encoder.position, :, 2:n + 1)
+		positions && (patches .+= view(encoder.position, :, 2:n + 1))
 		registers > 0 && (view(h, :, start + 2:start + registers + 1) .= encoder.registers)
 	end
 	h
@@ -207,15 +327,17 @@ end
 
 """
 The images `xs` (width, height, 3) encoded by `encoder`, as in reading, in the arrays of `buffers`
-([`TrOCREncoderBuffers`](@ref)): each line's output (width, tokens), a view of them.
+([`TrOCREncoderBuffers`](@ref)): each line's output (width, tokens), a view of them. `rope`, the cosines and sines of
+rotary positions, those of reading by default ([`vit_rope_tables`](@ref)).
 """
-function vit_encode(encoder, xs::AbstractVector{Array{Float32, 3}}, buffers)
+function vit_encode(encoder, xs::AbstractVector{Array{Float32, 3}}, buffers;
+		rope = encoder.rope === nothing ? nothing : (encoder.rope.cos, encoder.rope.sin))
 	p = encoder.patch
 	across, down = encoder.width ÷ p, encoder.height ÷ p
 	n, places, lines = across * down, vit_places(encoder), length(xs)
 	first_columns(m, c) = view(m, :, 1:c)
 	patches, embedded = first_columns(buffers.patches, n * lines), first_columns(buffers.embedded, n * lines)
-	h, normed, q, k, v, heads, projected, hidden = (first_columns(m, places * lines) for m in (buffers.h, buffers.normed,
+	h, normed, q, k, v, heads, projected, all_hidden = (first_columns(m, places * lines) for m in (buffers.h, buffers.normed,
 		buffers.q, buffers.k, buffers.v, buffers.heads, buffers.projected, buffers.hidden))
 	for (l, x) in enumerate(xs)
 		# the patches row by row, as the convolution's output is flattened
@@ -232,6 +354,10 @@ function vit_encode(encoder, xs::AbstractVector{Array{Float32, 3}}, buffers)
 		project!(q, a.q_weight, a.q_bias, normed)
 		project!(k, a.k_weight, a.k_bias, normed)
 		project!(v, a.v_weight, a.v_bias, normed)
+		if rope !== nothing
+			vit_rotate!(q, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
+			vit_rotate!(k, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
+		end
 		for l in 1:lines
 			r = (l - 1) * places + 1:l * places
 			trocr_heads!(view(heads, :, r), a, view(q, :, r), view(k, :, r), view(v, :, r); buffers.scores)
@@ -239,7 +365,8 @@ function vit_encode(encoder, xs::AbstractVector{Array{Float32, 3}}, buffers)
 		project!(projected, a.out_weight, a.out_bias, heads)
 		isempty(b.scale1) ? (h .+= projected) : (h .+= b.scale1 .* projected)
 		layer_norm!(normed, b.norm2, h)
-		project!(hidden, b.fc1_weight, b.fc1_bias, normed)
+		hidden = view(all_hidden, 1:vit_first_width(b), :)
+		vit_first!(hidden, b, normed)
 		if b.swiglu
 			activated = vit_swiglu!(view(hidden, 1:vit_hidden(b), :), hidden)
 			project!(projected, b.fc2_weight, b.fc2_bias, activated)
@@ -257,11 +384,13 @@ The forward pass of `encoder` in training, on the images `xs` (width, height, 3)
 output (width, tokens of all lines), and what its backward pass ([`vit_backward!`](@ref)) needs: of each block, the
 normalised values of its normalisations, its queries, keys and values, the output of its heads, the input of its
 activation, and, of a part with LayerScale, the output it scales. The attention's probabilities, the activation and
-its derivative are computed again in the backward pass.
+its derivative are computed again in the backward pass. `rope`, the cosines and sines of rotary positions, those of
+reading by default.
 """
-function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace = nothing)
+function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace = nothing,
+		rope = encoder.rope === nothing ? nothing : (encoder.rope.cos, encoder.rope.sin))
 	lines, places = length(xs), vit_places(encoder)
-	n = size(encoder.position, 2) - 1
+	n = vit_patches(encoder)
 	width, columns = size(encoder.patch_weight, 1), places * lines
 	patches = trocr_patches!(kept_array(workspace, (size(encoder.patch_weight, 2), n * lines)), encoder, xs)
 	embedded = passed_array(workspace, 1, (width, n * lines))
@@ -282,6 +411,11 @@ function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace =
 			LinearAlgebra.mul!(y, weight, n1)
 			y .+= bias
 		end
+		# the queries and keys of the patches rotated, as the attention reads them and its backward pass keeps them
+		if rope !== nothing
+			vit_rotate!(q, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
+			vit_rotate!(k, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
+		end
 		Threads.@threads for l in 1:lines
 			r = span(l)
 			trocr_attention!(view(heads, :, r), view(q, :, r), view(k, :, r), view(v, :, r), a.heads, false, scores[l])
@@ -297,9 +431,7 @@ function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace =
 		n2 = passed_array(workspace, 3, (width, columns))
 		normed2 = kept_array(workspace, (width, columns))
 		_, _, inverse2 = layer_norm_forward(b.norm2, h; out = n2, normed = normed2)
-		hidden = kept_array(workspace, (size(b.fc1_weight, 1), columns))
-		LinearAlgebra.mul!(hidden, b.fc1_weight, n2)
-		hidden .+= b.fc1_bias
+		hidden = vit_first!(kept_array(workspace, (vit_first_width(b), columns)), b, n2)
 		activated = passed_array(workspace, 4, (vit_hidden(b), columns))
 		if b.swiglu
 			vit_swiglu!(activated, hidden)
@@ -319,7 +451,7 @@ function vit_forward(encoder, xs::AbstractVector{Array{Float32, 3}}; workspace =
 	end
 	out, normed = kept_array(workspace, (width, columns)), kept_array(workspace, (width, columns))
 	_, _, inverse = layer_norm_forward(encoder.norm, h; out, normed)
-	out, (patches = patches, blocks = saved, normed = normed, inverse = inverse, lines = lines, scores = scores)
+	out, (patches = patches, blocks = saved, normed = normed, inverse = inverse, lines = lines, scores = scores, rope = rope)
 end
 
 """
@@ -329,7 +461,7 @@ table (`g.table`), through the interpolation when they are interpolated.
 """
 function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace = nothing)
 	lines, places = s.lines, vit_places(encoder)
-	registers, n = size(encoder.registers, 2), size(encoder.position, 2) - 1
+	registers, n = size(encoder.registers, 2), vit_patches(encoder)
 	width, columns = size(dout)
 	span(l) = (l - 1) * places + 1:l * places
 	dscores = [kept_array(workspace, (places, places)) for _ in 1:lines]
@@ -352,9 +484,20 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 		dactivated = LinearAlgebra.mul!(activated, transpose(b.fc2_weight), dfed)
 		dhidden = b.swiglu ? vit_swiglu_backward!(passed_array(workspace, 7, size(t.hidden)), dactivated, t.hidden) : (dactivated .*= derivative)
 		n2 = renormed!(passed_array(workspace, 3, (width, columns)), b.norm2, t.normed2)
-		LinearAlgebra.mul!(gb.fc1_weight, dhidden, transpose(n2), 1.0f0, 1.0f0)
-		add_row_sums!(gb.fc1_bias, dhidden)
-		dn2 = LinearAlgebra.mul!(passed_array(workspace, 4, (width, columns)), transpose(b.fc1_weight), dhidden)
+		dn2 = passed_array(workspace, 4, (width, columns))
+		if isempty(b.gate_weight)
+			LinearAlgebra.mul!(gb.fc1_weight, dhidden, transpose(n2), 1.0f0, 1.0f0)
+			add_row_sums!(gb.fc1_bias, dhidden)
+			LinearAlgebra.mul!(dn2, transpose(b.fc1_weight), dhidden)
+		else
+			dgate, drest = view(dhidden, 1:inner, :), view(dhidden, inner + 1:2inner, :)
+			LinearAlgebra.mul!(gb.gate_weight, dgate, transpose(n2), 1.0f0, 1.0f0)
+			add_row_sums!(gb.gate_bias, dgate)
+			LinearAlgebra.mul!(gb.fc1_weight, drest, transpose(n2), 1.0f0, 1.0f0)
+			add_row_sums!(gb.fc1_bias, drest)
+			LinearAlgebra.mul!(dn2, transpose(b.gate_weight), dgate)
+			LinearAlgebra.mul!(dn2, transpose(b.fc1_weight), drest, 1.0f0, 1.0f0)
+		end
 		trocr_norm_backward!(dh, gb.norm2, b.norm2, t.normed2, t.inverse2, dn2; add = true)
 		# the attention, after the first normalisation, its probabilities computed again
 		a, ga = b.attention, gb.attention
@@ -373,11 +516,14 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 			trocr_attention_backward!(view(dq, :, r), view(dk, :, r), view(dv, :, r), view(dheads, :, r), view(t.q, :, r),
 				view(t.k, :, r), view(t.v, :, r), a.heads, false, s.scores[l], dscores[l])
 		end
-		if b.biases
-			add_row_sums!(ga.q_bias, dq)
-			add_row_sums!(ga.k_bias, dk)
-			add_row_sums!(ga.v_bias, dv)
+		# through the rotation of the queries and keys, back to their projections
+		if s.rope !== nothing
+			vit_rotate!(dq, a.heads, lines, places, 1 + registers, s.rope...; transpose = true)
+			vit_rotate!(dk, a.heads, lines, places, 1 + registers, s.rope...; transpose = true)
 		end
+		b.biases[1] && add_row_sums!(ga.q_bias, dq)
+		b.biases[2] && add_row_sums!(ga.k_bias, dk)
+		b.biases[3] && add_row_sums!(ga.v_bias, dv)
 		n1 = renormed!(passed_array(workspace, 2, (width, columns)), b.norm1, t.normed1)
 		LinearAlgebra.mul!(ga.q_weight, dq, transpose(n1), 1.0f0, 1.0f0)
 		LinearAlgebra.mul!(ga.k_weight, dk, transpose(n1), 1.0f0, 1.0f0)
@@ -389,15 +535,16 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 	end
 	# the cls token, the registers, the positions (into their table, through the interpolation when there is one) and
 	# the patches' embedding
+	positions = !isempty(encoder.position)
 	dposition = encoder.taps === nothing ? g.table : fill!(passed_array(workspace, 6, size(encoder.position)), 0.0f0)
 	dembedded = passed_array(workspace, 2, (width, n * lines))
 	for l in 1:lines
 		start = (l - 1) * places
 		g.cls .+= view(dh, :, start + 1)
-		view(dposition, :, 1) .+= view(dh, :, start + 1)
+		positions && (view(dposition, :, 1) .+= view(dh, :, start + 1))
 		registers > 0 && (g.registers .+= view(dh, :, start + 2:start + registers + 1))
 		patches = view(dh, :, start + registers + 2:start + places)
-		view(dposition, :, 2:n + 1) .+= patches
+		positions && (view(dposition, :, 2:n + 1) .+= patches)
 		view(dembedded, :, (l - 1) * n + 1:l * n) .= patches
 	end
 	encoder.taps === nothing || vit_positions_backward!(g.table, dposition, encoder.taps)
@@ -410,33 +557,45 @@ end
 The weights of `encoder` that training changes, each given to `add!(name, array, transposed)` with its name in
 transformers' file of the model, after `prefix` (`"encoder."` in a `VisionEncoderDecoderModel`), and whether it is
 held as the transpose of the file's tensor: the patches' embedding, the cls token, the registers, the table of
-positions, and of each block its normalisations, its queries, keys and values (their biases when it has them), the
-output of its attention, its LayerScale and its feed-forward layer (`mlp.weights_in` and `mlp.weights_out` of SwiGLU),
-named as ViT's or DINOv2's; and the last normalisation.
+positions, and of each block its normalisations, its queries, keys and values (with the biases it has), the output of
+its attention, its LayerScale and its feed-forward layer (of SwiGLU, `mlp.weights_in` and `mlp.weights_out` in DINOv2,
+`mlp.gate_proj`, `mlp.up_proj` and `mlp.down_proj` in DINOv3), named as ViT's, DINOv2's or DINOv3's (`encoder.kind`); and
+the last normalisation.
 """
 function vit_named_parameters!(add!, encoder; prefix::AbstractString = "encoder.")
 	linear!(name, weight, bias) = (add!("$(name).weight", weight, true); add!("$(name).bias", bias, false))
 	norm!(name, n::LayerNorm) = (add!("$(name).weight", n.weight, false); add!("$(name).bias", n.bias, false))
-	dinov2 = encoder.dinov2
-	add!("$(prefix)embeddings.patch_embeddings.projection.weight", encoder.patch_weight, true)
-	add!("$(prefix)embeddings.patch_embeddings.projection.bias", encoder.patch_bias, false)
+	kind = encoder.kind
+	linear!(kind == :dinov3 ? "$(prefix)embeddings.patch_embeddings" : "$(prefix)embeddings.patch_embeddings.projection",
+		encoder.patch_weight, encoder.patch_bias)
 	add!("$(prefix)embeddings.cls_token", encoder.cls, false)
 	isempty(encoder.registers) || add!("$(prefix)embeddings.register_tokens", encoder.registers, false)
-	add!("$(prefix)embeddings.position_embeddings", encoder.table, false)
+	isempty(encoder.table) || add!("$(prefix)embeddings.position_embeddings", encoder.table, false)
 	for (i, b) in enumerate(encoder.blocks)
-		e, a = "$(prefix)encoder.layer.$(i - 1)", b.attention
-		norm!(dinov2 ? "$(e).norm1" : "$(e).layernorm_before", b.norm1)
-		for (part, weight, bias) in (("query", a.q_weight, a.q_bias), ("key", a.k_weight, a.k_bias), ("value", a.v_weight, a.v_bias))
-			add!("$(e).attention.attention.$(part).weight", weight, true)
-			b.biases && add!("$(e).attention.attention.$(part).bias", bias, false)
+		e, a = vit_block_name(encoder, i; prefix), b.attention
+		norm!(kind == :vit ? "$(e).layernorm_before" : "$(e).norm1", b.norm1)
+		parts = kind == :dinov3 ? ("attention.q_proj", "attention.k_proj", "attention.v_proj") :
+			("attention.attention.query", "attention.attention.key", "attention.attention.value")
+		for (part, weight, bias, has) in zip(parts, (a.q_weight, a.k_weight, a.v_weight), (a.q_bias, a.k_bias, a.v_bias), b.biases)
+			add!("$(e).$(part).weight", weight, true)
+			has && add!("$(e).$(part).bias", bias, false)
 		end
-		linear!("$(e).attention.output.dense", a.out_weight, a.out_bias)
+		linear!(kind == :dinov3 ? "$(e).attention.o_proj" : "$(e).attention.output.dense", a.out_weight, a.out_bias)
 		isempty(b.scale1) || add!("$(e).layer_scale1.lambda1", b.scale1, false)
-		norm!(dinov2 ? "$(e).norm2" : "$(e).layernorm_after", b.norm2)
-		first, second = b.swiglu ? ("mlp.weights_in", "mlp.weights_out") : dinov2 ? ("mlp.fc1", "mlp.fc2") : ("intermediate.dense", "output.dense")
+		norm!(kind == :vit ? "$(e).layernorm_after" : "$(e).norm2", b.norm2)
+		isempty(b.gate_weight) || linear!("$(e).mlp.gate_proj", b.gate_weight, b.gate_bias)
+		first, second = kind == :dinov3 ? ("mlp.up_proj", "mlp.down_proj") : b.swiglu ? ("mlp.weights_in", "mlp.weights_out") :
+			kind == :dinov2 ? ("mlp.fc1", "mlp.fc2") : ("intermediate.dense", "output.dense")
 		linear!("$(e).$(first)", b.fc1_weight, b.fc1_bias)
 		linear!("$(e).$(second)", b.fc2_weight, b.fc2_bias)
 		isempty(b.scale2) || add!("$(e).layer_scale2.lambda1", b.scale2, false)
 	end
-	norm!("$(prefix)layernorm", encoder.norm)
+	norm!(vit_norm_name(encoder; prefix), encoder.norm)
 end
+
+"""The name of block `i` of `encoder` in its file, after `prefix`: `encoder.layer.i - 1`, or `layer.i - 1` in DINOv3."""
+vit_block_name(encoder, i::Int; prefix::AbstractString = "encoder.") =
+	encoder.kind == :dinov3 ? "$(prefix)layer.$(i - 1)" : "$(prefix)encoder.layer.$(i - 1)"
+
+"""The name of the last normalisation of `encoder` in its file, after `prefix`: `layernorm`, or `norm` in DINOv3."""
+vit_norm_name(encoder; prefix::AbstractString = "encoder.") = encoder.kind == :dinov3 ? "$(prefix)norm" : "$(prefix)layernorm"

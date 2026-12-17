@@ -120,7 +120,7 @@ function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true)
 		z(network.embedding_norm), map(z, network.layers), trocr_tied(network) ? none(network.output_weight) : z(network.output_weight),
 		z(network.output_bias), network.start, network.eos, network.pad, network.tensors, z(network.bridge), z(network.head), network.padding_token,
 		network.width, network.height, network.filter, network.mean, network.std, network.dinov2, z(network.token_type), network.tied,
-		e(network.registers), table, network.taps)
+		e(network.registers), table, network.taps, network.kind, network.rope)
 end
 
 """
@@ -568,7 +568,8 @@ trocr_teacher(network::TrOCRNetwork, labels::AbstractVector{Int}) = (inputs = [n
 The gradient of the loss of `network` on the lines `images` (each (width, height, 3), as [`trocr_input`](@ref) prepares
 it), whose texts are the tokens `labels` ([`encode`](@ref)), added to `g` ([`trocr_gradient_buffer`](@ref)), times
 `scale`: the sum of the cross-entropy of each token written, the decoder given the tokens before it (teacher forcing),
-with a dropout of `dropout` in the decoder drawn from `seed` (none without one). The lines are read together, side by
+with a dropout of `dropout` in the decoder drawn from `seed` (none without one), and, of an encoder of DINOv3's, its
+patches' coordinates shifted, jittered and rescaled at random from `seed`, as transformers does in training mode. The lines are read together, side by
 side, in the arrays of `workspace` ([`TrainingWorkspace`](@ref)), used again from call to call. Without `encoder`, the
 encoder is not trained: its output is computed as in reading (in `encoder_buffers`, a [`TrOCREncoderBuffers`](@ref)
 for as many lines, when given), and the gradient stops there. Returns the loss, the sum over the tokens.
@@ -578,10 +579,13 @@ function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::Abstrac
 		workspace = nothing, encoder_buffers = nothing)
 	workspace === nothing || (workspace.next = 1)
 	places = vit_places(network)
+	# DINOv3's rotary positions, their coordinates changed at random from the seed, as transformers does in training
+	rope = network.rope === nothing ? nothing : seed === nothing ? (network.rope.cos, network.rope.sin) :
+		vit_rope_tables(network.rope; rng = Random.Xoshiro(hash(seed, UInt(0x726f7065))))
 	if encoder
-		memory, saved = vit_forward(network, images; workspace)
+		memory, saved = vit_forward(network, images; workspace, rope)
 	else
-		encoded = encoder_buffers === nothing ? trocr_encode(network, images) : trocr_encode(network, images; buffers = encoder_buffers)
+		encoded = encoder_buffers === nothing ? trocr_encode(network, images; rope) : trocr_encode(network, images; buffers = encoder_buffers, rope)
 		memory = kept_array(workspace, (size(first(encoded), 1), places * length(images)))
 		for (l, e) in enumerate(encoded)
 			copyto!(view(memory, :, (l - 1) * places + 1:l * places), e)

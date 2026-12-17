@@ -266,12 +266,14 @@ National Diet Library's, under the same licence.
 
 `src/vit.jl` is a port to Julia of the encoders of Hugging Face's [transformers](https://github.com/huggingface/transformers)
 5.27.1, in reading and training: ViT (`models/vit/modeling_vit.py`), DINOv2 (`models/dinov2/modeling_dinov2.py`, its
-LayerScale and its SwiGLU feed-forward layer) and DINOv2 with registers
-(`models/dinov2_with_registers/modeling_dinov2_with_registers.py`), Copyright 2018–2026 The Hugging Face Team, under the
+LayerScale and its SwiGLU feed-forward layer), DINOv2 with registers
+(`models/dinov2_with_registers/modeling_dinov2_with_registers.py`) and DINOv3 (`models/dinov3_vit/modeling_dinov3_vit.py`,
+its rotary positions and gated feed-forward layer), Copyright 2018–2026 The Hugging Face Team, under the
 Apache License 2.0, and of the bicubic interpolation of PyTorch's `interpolate`, with and without antialiasing
 (`aten/src/ATen/native/UpSample.h`, `aten/src/ATen/native/cpu/UpSampleKernel.cpp`), under the BSD 3-Clause licence, changed
-in being written in another language. The files of `test/data/vit_registers`, a model of random weights and its
-gradients, were made by transformers 5.27.1 and PyTorch 2.14.0.
+in being written in another language. The files of `test/data/vit_registers`, `test/data/vit_dinov3_gelu` and
+`test/data/vit_dinov3_gated`, models of random weights and their gradients, were made by transformers 5.27.1 and PyTorch
+2.14.0.
 
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path

@@ -2453,27 +2453,42 @@ beam search, and the model of the lowest character error rate is returned. \fn{s
 transformers and Seshat read: the weights in the file's own names, the configuration with the token its texts start
 from and its beam search, and where it comes from.
 
-\subsection{Encoders: ViT and DINOv2}
-Seshat reads and trains the encoders of TrOCR models as one Vision Transformer, whose variants differ only in five
+\subsection{Encoders: ViT, DINOv2 and DINOv3}
+Seshat reads and trains the encoders of TrOCR models as one Vision Transformer, whose variants differ only in six
 options, each with its forward and backward pass:
-\begin{valuetable}{@{}L L L@{}}
-Option & ViT (TrOCR) & DINOv2 \\ \midrule
-Biases of the queries, keys and values & None & Trained \\
-LayerScale of the output of the attention and the feed-forward layer & None & Trained \\
-Positions learnt on a square, interpolated to the image by PyTorch's bicubic \fn{interpolate} & Not interpolated & Interpolated; with antialiasing in DINOv2 with registers \\
-Register tokens, after the cls token & None & In DINOv2 with registers \\
-Feed-forward layer & GELU & GELU, or SwiGLU (\texttt{use\_swiglu\_ffn}) \\
+\begin{valuetable}{@{}L L L L@{}}
+Option & ViT (TrOCR) & DINOv2 & DINOv3 \\ \midrule
+Biases of the queries, keys and values & None & Trained & As its configuration has them: of the queries and values \\
+LayerScale of the output of the attention and the feed-forward layer & None & Trained & Trained \\
+Positions added, learnt on a square, interpolated to the image by PyTorch's bicubic \fn{interpolate} & Not interpolated & Interpolated; with antialiasing in DINOv2 with registers & None \\
+Rotary positions of the queries and keys & None & None & Rotated \\
+Register tokens, after the cls token & None & In DINOv2 with registers & As its configuration has them \\
+Feed-forward layer & GELU & GELU, or SwiGLU (\texttt{use\_swiglu\_ffn}) & GELU, or gated SiLU (\texttt{use\_gated\_mlp}) \\
 \end{valuetable}
+\noindent DINOv3's (\nmcite{simeoni2025}{Siméoni et al., 2025}) positions are rotary (\nmcite{su2024}{Su et al., 2024}): each patch's row and column, as coordinates from $-1$ to
+$1$, turn the pairs of values of its queries and keys in each head through angles of $2\pi$ times the coordinate times
+frequencies of $1/\theta^{4k/d}$, $\theta$ the configuration's \texttt{rope\_theta} and $d$ the head's width, half of
+them by the row and half by the column; the cls and register tokens are not turned. The backward pass turns the
+gradients of the queries and keys back through the same angles. In training, as transformers does, the coordinates
+are rescaled, and shifted and jittered when the configuration asks for it, at random for each step, a draw that the
+step's seed makes again. DINOv3's image processor resizes with torchvision's antialiased bilinear filter; Seshat
+resizes with Pillow's, whose values differ slightly.
 \noindent The gradient of the interpolated positions goes back through the interpolation to the table the model
 publishes, which is trained and saved as it is published; the positions added are interpolated again after each step.
 The tensors are named as in transformers' files, those of SwiGLU as \texttt{mlp.weights\_in}, its two layers in one,
-and \texttt{mlp.weights\_out}. Against transformers 5.27.1 and PyTorch 2.14.0 in Float32, dropout off:
+and \texttt{mlp.weights\_out}, and those of DINOv3's gated layer as \texttt{mlp.gate\_proj}, \texttt{mlp.up\_proj} and
+\texttt{mlp.down\_proj}. Against transformers 5.27.1 and PyTorch 2.14.0 in Float32, dropout off:
 \begin{itemize}
 \item a model of random weights made by transformers, of DINOv2 with registers (SwiGLU, LayerScale, biases of its
   queries, keys and values, 3 register tokens, its positions of 5 by 5 patches interpolated with antialiasing to 3 by 7)
   and TrOCR's decoder, on two random images: the encoder's output within 1.8e-6, the loss 3.2912251 (3.2912254), and the
   gradients of its 74 tensors within 4.5e-6 of transformers', measured as above; this model and transformers' values
   are among Seshat's tests;
+\item two models of random weights made by transformers, of DINOv3 (rotary positions of 3 by 7 patches, LayerScale,
+  biases of its queries and values, 2 register tokens), the feed-forward layer of one GELU and of the other gated SiLU,
+  and TrOCR's decoder, on two random images: the encoder's output within 1.8e-6 and 2.4e-6, the losses 2.9794254
+  (2.9794254) and 3.5274161 (3.5274162), and the gradients of their 71 and 75 tensors within 6.3e-6 and 1.7e-5 of
+  transformers'; these models and transformers' values are among Seshat's tests;
 \item cyrillic-large-handwritten, encoder and decoder, on the first two lines of Pushkin's autograph with their texts:
   the loss 1.6953188 (1.6953248), and the gradients of its 760 tensors by a median of 2.3e-5 and at most 2.7e-3, the
   largest those of the queries of the first of its 24 blocks;
@@ -4217,11 +4232,13 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{saxe2014}{Saxe, A. M., McClelland, J. L. and Ganguli, S. (2014). Exact solutions to the nonlinear dynamics of learning in deep linear neural networks. \emph{International Conference on Learning Representations (ICLR 2014)}. \href{https://arxiv.org/abs/1312.6120}{\color{pblue}arXiv:1312.6120}}
 \nmref{sennrich2016}{Sennrich, R., Haddow, B. and Birch, A. (2016). Neural machine translation of rare words with subword units. \emph{Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)}, 1715--1725. \nmdoi{10.18653/v1/P16-1162}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
+\nmref{simeoni2025}{Siméoni, O., Vo, H. V., Seitzer, M., Baldassarre, F., Oquab, M., Jose, C., Khalidov, V., Szafraniec, M., Yi, S., Ramamonjisoa, M. et al. (2025). DINOv3. arXiv:2508.10104. \nmdoi{10.48550/arXiv.2508.10104}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}
 \nmref{stoklbenezra2021}{Stökl Ben Ezra, D., Brown-DeVost, B., Jablonski, P., Lapin, H., Kiessling, B. and Lolli, E. (2021). BiblIA -- a General Model for Medieval Hebrew Manuscripts and an Open Annotated Dataset. In \emph{The 6th International Workshop on Historical Document Imaging and Processing}, 61--66. ACM. \nmdoi{10.1145/3476887.3476896}}
 \nmref{stolcke2002}{Stolcke, A. (2002). SRILM -- an extensible language modeling toolkit. \emph{7th International Conference on Spoken Language Processing (ICSLP 2002)}, 901--904. \nmdoi{10.21437/ICSLP.2002-303}}
 \nmref{su2022}{Su, J., Murtadha, A., Pan, S., Hou, J., Sun, J., Huang, W., Wen, B. and Liu, Y. (2022). Global Pointer: novel efficient span-based approach for named entity recognition. arXiv:2208.03054. \nmdoi{10.48550/arXiv.2208.03054}}
+\nmref{su2024}{Su, J., Ahmed, M., Lu, Y., Pan, S., Bo, W. and Liu, Y. (2024). RoFormer: enhanced transformer with rotary position embedding. \emph{Neurocomputing}, 568, 127063. \nmdoi{10.1016/j.neucom.2023.127063}}
 \nmref{tarride2024}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C. (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 14808, 387--404. arXiv:2404.18722. \href{https://doi.org/10.48550/arXiv.2404.18722}{\color{pblue}doi:10.48550/arXiv.2404.18722}}
 \nmref{tesseract2018}{Tesseract OCR (2018). langdata\_lstm: data used for LSTM model training. Apache License 2.0. GitHub. \href{https://github.com/tesseract-ocr/langdata_lstm}{\color{pblue}github.com/tesseract-ocr/langdata\_lstm}}
 \nmref{torresaguilar2024}{Torres Aguilar, S. (2024). Handwritten text recognition for historical documents using visual language models and GANs. Preprint, HAL hal-04716654. \href{https://hal.science/hal-04716654}{\color{pblue}hal.science/hal-04716654}}

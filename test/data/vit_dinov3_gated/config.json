@@ -1,0 +1,80 @@
+{
+  "architectures": [
+    "VisionEncoderDecoderModel"
+  ],
+  "decoder": {
+    "activation_dropout": 0.0,
+    "activation_function": "gelu",
+    "add_cross_attention": true,
+    "attention_dropout": 0.0,
+    "bos_token_id": 0,
+    "cross_attention_hidden_size": 32,
+    "d_model": 16,
+    "decoder_attention_heads": 2,
+    "decoder_ffn_dim": 64,
+    "decoder_layerdrop": 0.0,
+    "decoder_layers": 1,
+    "decoder_start_token_id": 2,
+    "dropout": 0.0,
+    "eos_token_id": 2,
+    "init_std": 0.02,
+    "is_decoder": true,
+    "layernorm_embedding": true,
+    "max_position_embeddings": 32,
+    "model_type": "trocr",
+    "pad_token_id": 1,
+    "scale_embedding": false,
+    "tie_word_embeddings": false,
+    "use_cache": true,
+    "use_learned_position_embeddings": true,
+    "vocab_size": 20
+  },
+  "decoder_start_token_id": 2,
+  "dtype": "float32",
+  "encoder": {
+    "apply_layernorm": true,
+    "attention_dropout": 0.0,
+    "drop_path_rate": 0.0,
+    "hidden_act": "silu",
+    "hidden_size": 32,
+    "image_size": 64,
+    "initializer_range": 0.02,
+    "intermediate_size": 48,
+    "key_bias": false,
+    "layer_norm_eps": 1e-05,
+    "layerscale_value": 1.0,
+    "mlp_bias": true,
+    "model_type": "dinov3_vit",
+    "num_attention_heads": 2,
+    "num_channels": 3,
+    "num_hidden_layers": 2,
+    "num_register_tokens": 2,
+    "out_features": [
+      "stage2"
+    ],
+    "out_indices": [
+      2
+    ],
+    "patch_size": 16,
+    "pos_embed_jitter": null,
+    "pos_embed_rescale": 2.0,
+    "pos_embed_shift": null,
+    "proj_bias": true,
+    "query_bias": true,
+    "reshape_hidden_states": true,
+    "rope_theta": 100.0,
+    "stage_names": [
+      "stem",
+      "stage1",
+      "stage2"
+    ],
+    "use_gated_mlp": true,
+    "value_bias": true
+  },
+  "eos_token_id": 2,
+  "is_encoder_decoder": true,
+  "model_type": "vision-encoder-decoder",
+  "pad_token_id": 1,
+  "tie_word_embeddings": false,
+  "transformers_version": "5.27.1"
+}
