@@ -549,6 +549,33 @@ end
 		@test_throws ArgumentError new_model(PPOCRRecogniser, "abc"; variant = "tiny")
 	end
 
+	@testset "a TrOCR model with random weights, of TrOCR Medieval Base's configuration and tokens, drawn as transformers draws them" begin
+		# a model of 1.3 GB, written to a folder; the configuration, tokenizer and header of the weights read from the
+		# installed TrOCR Medieval Base or from where it was published
+		page = joinpath(DATA, "page.alto.xml")
+		folder = joinpath(mktempdir(), "trocr")
+		model = new_model(TrOCRRecogniser, folder; rng = Xoshiro(1))
+		n = model.network
+		deviation(w) = sqrt(sum(abs2, w) / length(w))
+		files = sort(readdir(folder))
+		again = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); rng = Xoshiro(1))
+		tuned, report = fine_tune(model, [page]; validation = [page], epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		saved = load_trocr(save_model(joinpath(mktempdir(), "tuned"), tuned))
+		# the embedding of the padding token (1, the second column) is 0
+		@test (length(model.tokens), n.start, n.eos, n.pad, all(iszero, n.embedding[:, 2]), count(iszero, n.embedding),
+				isapprox(deviation(n.cls), 0.02; rtol = 0.15), isapprox(deviation(n.patch_weight), 0.02; rtol = 0.05),
+				isapprox(deviation(n.output_weight), 0.02; rtol = 0.05), unique(n.norm.weight), unique(n.norm.bias), unique(n.patch_bias),
+				unique(n.layers[1].self_norm.weight), unique(n.layers[1].fc1_bias), model.metadata["seshat"]["label"], files,
+				again.network.embedding == n.embedding && again.network.patch_weight == n.patch_weight, length(report.epochs),
+				saved.network.output_weight == tuned.network.output_weight) ==
+			(50265, 2, 2, 1, true, 1024, true, true, true, [1.0f0], [0.0f0], [0.0f0], [1.0f0], [0.0f0], "new",
+				["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json"], true, 1, true)
+		# a model of another folder already made, and a base of a DINOv2 encoder and a RoBERTa decoder, are refused
+		@test_throws ArgumentError new_model(TrOCRRecogniser, folder)
+		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :cyrillic_large)
+		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :ppocr_medium)
+	end
+
 	@testset "lines chosen by hand for training, validation and testing" begin
 		page = joinpath(DATA, "page.alto.xml")
 		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])
