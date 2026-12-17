@@ -289,6 +289,86 @@ function weight_groups(layers)
 end
 
 """
+The weights of `layers`, the network of `model`, that low-rank adapters can be beside ([`lora`](@ref)), each with its
+name, as the model's file names its tensor, without `.weight`; the weights as a matrix of the layer's outputs and
+inputs, a convolution's inputs times its kernel, as peft adapts a convolution (`matrix`, the same values); whether that
+matrix is (inputs, outputs) (`transposed`, as Julia holds a convolution); and its place in [`weights`](@ref)
+(`index`). Every weight of two or more dimensions but those of the output layer, the last, and those an adapter of
+`rank` would be no smaller than (a depthwise convolution's), as Kraken's LSTMs' input and recurrent weights, its
+convolutions and linear layers, PyLaia's, and PP-OCRv6's convolutions, attention and feed-forward layers.
+"""
+function lora_candidates(model::AbstractRecogniser, layers, rank::Int)
+	out = NamedTuple{(:name, :matrix, :transposed, :index), Tuple{String, Matrix{Float32}, Bool, Int}}[]
+	index = 0
+	last = length(layers)
+	blocks = model isa LineRecogniser ? vgsl_blocks(model.vgsl, "the model") : nothing
+	conv_block, lstm_block = 0, 0
+	function add(name, matrix, transposed, k)
+		m, n = size(matrix)
+		k < last && rank * (m + n) < m * n && push!(out, (name = name, matrix = matrix, transposed = transposed, index = index))
+	end
+	for (k, layer) in enumerate(layers)
+		prefix = blocks === nothing ? "" : "nn.$(blocks[k].name)."
+		if layer isa Convolution || layer isa Linear
+			index += 1
+			layer isa Convolution ? add(prefix * "co", reshape(layer.weight, :, size(layer.weight, 4)), true, k) :
+				add(prefix * "lin", layer.weight, false, k)
+			index += 1
+		elseif layer isa GroupNorm
+			index += 2
+		elseif layer isa BidirectionalLSTM
+			for (d, suffix) in ((layer.forward, ""), (layer.backward, "_reverse"))
+				names = blocks === nothing ? ("rnn.weight_ih_l$(lstm_block)$(suffix)", "rnn.weight_hh_l$(lstm_block)$(suffix)") :
+					(prefix * "layer.weight_ih_l0$(suffix)", prefix * "layer.weight_hh_l0$(suffix)")
+				index += 1; add(names[1], d.input, false, k)
+				index += 1; add(names[2], d.recurrent, false, k)
+				index += 1
+			end
+			lstm_block += 1
+		elseif layer isa PyLaiaConvolution
+			index += 1
+			add("conv.$(conv_block).conv", reshape(layer.weight, :, size(layer.weight, 4)), true, k)
+			index += layer.norm === nothing ? 1 : 2
+			conv_block += 1
+		elseif layer isa PPOCRBody
+			for p in ppocr_parameters(layer)
+				p.trainable || continue
+				index += 1
+				length(p.shape) >= 2 || continue
+				name = replace(p.name, r"\.weight$" => "")
+				# an array whose values are in PyTorch's order holds the matrix the other way round, (inputs, outputs)
+				p.transposed ? add(name, reshape(p.array, p.shape[1], :), false, k) : add(name, reshape(p.array, :, p.shape[1]), true, k)
+			end
+			layer.decoder === nothing || (index += length(decoder_weights(layer.decoder)))
+		end
+	end
+	out
+end
+
+"""
+    load_adapter(model::AbstractRecogniser, folder) -> model
+
+`model`, a model of Kraken's, PyLaia's or PP-OCRv6, with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained
+on it with `lora` and [`save_adapter`](@ref) saved, merged into a copy of its weights: each layer adapted, named as
+[`lora_candidates`](@ref) names it, its weights plus its adapter's `scale * B * A`. A layer the model does not have is
+an error. An adapter holds only its layers' A and B: of a training that changed the model's labels, whose output
+layer was trained in full, the model `fine_tune` returned is the one to keep.
+"""
+function load_adapter(model::AbstractRecogniser, folder::AbstractString)
+	config, tensors = read_adapter(folder)
+	names = Set(lora_layer_names(tensors))
+	tuned = deepcopy(model)
+	layers = network_layers(tuned)
+	chosen = [c for c in lora_candidates(tuned, Tuple(layers), 0) if c.name in names]
+	unknown = setdiff(names, [c.name for c in chosen])
+	isempty(unknown) || throw(ArgumentError("$(folder)'s adapter adapts layers the model does not have: $(join(sort!(collect(unknown)), ", "))."))
+	adapters = lora([(c.name, c.matrix, 1:size(c.matrix, c.transposed ? 2 : 1), c.transposed) for c in chosen], [copy(c.matrix) for c in chosen];
+		rank = Int(config["r"]), alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
+	read_adapter!(adapters, tensors)
+	with_layers(tuned, copy(layers), labels(tuned))
+end
+
+"""
 	KrakenMuon(eta = 5e-4; weight_decay = 0.01, momentum = 0.95)
 
 Kraken's optimiser of PP-OCRv6 (`AdamW+Muon`, `MuonWithAuxAdam`), the learning rate `eta`: PyTorch's Muon for the
@@ -431,14 +511,19 @@ of its batch, and lines of different heights below to the highest, as PyLaia val
 """
 function read_lines(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
 	layers = Tuple(network_layers(model))
+	# each batch padded to its widest line as the network reads it, which PP-OCRv6 scales to its height first
+	inputs = Vector{Any}(undef, length(lines))
+	Threads.@threads :dynamic for i in eachindex(lines)
+		inputs[i] = network_input(model, lines[i].image)
+	end
 	widths, heights = zeros(Int, length(lines)), zeros(Int, length(lines))
 	for batch in Iterators.partition(eachindex(lines), batch_size)
-		widths[batch] .= maximum(image_width(lines[i].image) for i in batch)
-		heights[batch] .= maximum(image_height(lines[i].image) for i in batch)
+		widths[batch] .= maximum(input_width(inputs[i]) for i in batch)
+		heights[batch] .= maximum(inputs[i] isa AbstractMatrix ? size(inputs[i], 1) : 0 for i in batch)
 	end
 	texts = Vector{String}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
-		x = network_input(model, lines[i].image)
+		x = inputs[i]
 		padded = x isa AbstractMatrix ? padded_line(x, widths[i], heights[i]) : padded_line(x, widths[i])
 		logits, _ = training_logits(layers, padded, input_width(x))
 		texts[i] = transcription(model, decode(model, NNlib.softmax(logits; dims = 1)))
@@ -656,6 +741,17 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
 - `on_epoch = nothing`: a function called after each epoch with the report so far, as `report` below, and the model of
   the best epoch when that epoch is the best so far, else `nothing`: `on_epoch(report, best)`. With it, a training run
   in another process can write its progress, and save the best model so far, so that stopping the process keeps it.
+- `lora = nothing`: a rank, to train low-rank adapters ([`lora`](@ref), Hu et al., 2022) in place of the weights:
+  beside each weight matrix `lora_targets = :all_linear` chooses ([`lora_target`](@ref), names as
+  [`lora_candidates`](@ref) gives them: the LSTMs' input and recurrent weights, the convolutions, as matrices of their
+  outputs by their inputs times their kernel, and the linear layers, but the output layer and those an adapter would be
+  no smaller than), two matrices A and B, their product times `lora_alpha` (8) over the rank (over its square root with
+  `lora_rslora = true`) added to the weights; only A and B are trained, with the decoder of guided training and, when
+  the labels change (`resize`), the output layer, in full. The other weights, biases and normalisations keep their
+  values. The gradients of the weights are computed as without LoRA, and those of A and B from them, so that LoRA spares
+  the optimiser's state of the weights, not their gradients. The model returned has the adapters of the best epoch
+  merged into its weights; `report.lora` holds them, which [`save_adapter`](@ref) saves and [`load_adapter`](@ref)
+  merges into the model again. A learning rate of 1e-4 to 1e-3 is usual, higher than for every weight.
 - `label = "fine-tuned"` and `languages = ""`: where the model comes from, kept in its metadata as the entry `seshat`, of
   Seshat's own, which [`model_record`](@ref) reads: its label, that of `model` followed by `:` and `label`, as
   `catmus-medieval-1.6.2:czech`; the label of `model`, its base model; the folders of `pages` (or of the pages of its lines), its training data;
@@ -663,7 +759,8 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
 
 `report` gives the epochs (each with its mean loss per line, character and word accuracies, seconds, the learning
 rate of its last step and, with `gtc = true`, the mean loss of the decoder over its batches, else `nothing`), the best of
-them, the number of training and validation lines, the lines left out and the characters added and removed.
+them, the number of training and validation lines, the lines left out, the characters added and removed, and the
+adapters of LoRA (`lora`, else `nothing`).
 """
 function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
 		batch_size::Union{Int, Symbol} = default_batch_size(model), lines_at_once::Union{Int, Symbol} = :auto, optimiser::Optimisers.AbstractRule = default_optimiser(model),
@@ -675,7 +772,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		base_direction::Union{Nothing, Symbol} = nothing, separator::Union{Nothing, AbstractString} = token_separator(model),
 		resize::Symbol = :fail, augment::Bool = false,
 		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, gtc::Bool = false,
-		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(), label::AbstractString = "fine-tuned", languages::AbstractString = "")
+		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(), label::AbstractString = "fine-tuned", languages::AbstractString = "",
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
 	batch_size isa Int && batch_size >= 1 ||
 		throw(ArgumentError("batch_size is a number of lines (1 or more) or :auto, not $(repr(batch_size))."))
@@ -778,10 +876,28 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	# the gradients of the lines differentiated at a time, and the arrays of their passes, used again from batch to batch
 	buffers = typeof(layers)[]
 	workspaces = TrainingWorkspace[]
-	state = Optimiser(optimiser, parameters, weight_groups(layers))
 	# the weights of the output layer, the last, which alone are trained while the backbone is frozen, with the decoder's
 	output = length(weights(Base.front(layers))) + 1:length(parameters)
 	guided = output.start - decoder_count:output.start - 1
+	# LoRA: adapters beside the weights chosen, trained in their place, and in full only the decoder of guided training
+	# and the output layer when its labels changed, as peft's modules_to_save; the other weights kept as they are
+	adapters, adapted, trained = nothing, Int[], parameters
+	if lora !== nothing
+		chosen = [c for c in lora_candidates(tuned, layers, lora) if lora_target(c.name, lora_targets)]
+		isempty(chosen) && throw(ArgumentError("No layer of the model is one of the layers of LoRA, $(repr(lora_targets))."))
+		adapters = Seshat.lora([(c.name, c.matrix, 1:size(c.matrix, c.transposed ? 2 : 1), c.transposed) for c in chosen],
+			[copy(c.matrix) for c in chosen]; rank = lora, alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
+		adapted = [c.index for c in chosen]
+		relabelled = !isempty(missing_characters) || !isempty(removed_characters) || resize === :reset
+		full = vcat(collect(guided), relabelled ? collect(output) : Int[])
+		trained = vcat([(w, 1) for w in lora_parameters(adapters)], parameters[full])
+		groups = vcat(fill(:decay, 2 * length(adapters.adapters)), weight_groups(layers)[full])
+		# while the backbone is frozen, only the weights trained in full
+		guided, output = 2 * length(adapters.adapters) + 1:length(trained), 1:0
+		state = Optimiser(optimiser, trained, groups)
+	else
+		state = Optimiser(optimiser, parameters, weight_groups(layers))
+	end
 	# Kraken's count of steps (Lightning's global step), the learning rate (and the momentum of a 1cycle) of the next
 	# step, the steps of the schedule, and the best accuracy and the epochs without it of a reduce-on-plateau
 	steps, rate, momentum, scheduler_steps, plateau_best, plateau_bad = 0, base, nothing, 0, -Inf, 0
@@ -790,6 +906,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	history = NamedTuple{(:epoch, :loss, :accuracy, :word_accuracy, :seconds, :learning_rate, :gtc_loss),
 		Tuple{Int, Float64, Float64, Float64, Float64, Union{Nothing, Float64}, Union{Nothing, Float64}}}[]
 	best, best_layers, best_score = 0, deepcopy(network_layers(tuned)), -Inf
+	best_adapters = adapters === nothing ? nothing : lora_state(adapters)
 	# Lightning's early stopping on the accuracy: once it calls for a stop, training stops when `min_epochs` are done
 	score_to_beat, waiting, stopping = -Inf, 0, false
 	verbose && println("Training on ", length(train), " lines, validating on ", length(valid), " lines",
@@ -820,12 +937,21 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1
 			gradients = [g for (g, _) in weights(gradient; like = layers)]
-			active = frozen ? vcat(guided, output) : eachindex(parameters)
+			if adapters !== nothing
+				# the gradients of each adapter's A and B, from that of its layer's weights
+				lora_zero!(adapters)
+				for (a, i) in zip(adapters.adapters, adapted)
+					lora_project!(a, reshape(gradients[i], size(a.weight)))
+				end
+				gradients = vcat(lora_gradients(adapters), gradients[full])
+			end
+			active = frozen ? vcat(guided, output) : eachindex(trained)
 			scheduled && (rate = Float64(schedule(steps + 1)))
 			muon && (rate = base * muon_factor(schedule, warmup, total_steps, Float64(cosine_minimum) / base, steps))
 			used = rate
-			limit === nothing || clip!(gradients[active], parameters[active], limit)
-			step!(state, parameters, gradients; rule = step_rule(optimiser, base, rate, momentum), active)
+			limit === nothing || clip!(gradients[active], trained[active], limit)
+			step!(state, trained, gradients; rule = step_rule(optimiser, base, rate, momentum), active)
+			adapters === nothing || lora_merge!(adapters)
 			# Kraken's warmup sets the learning rate of the next step after each step
 			!muon && warmup > 0 && steps < warmup && (rate = min(1.0, (steps + 1) / warmup) * base)
 			steps += 1
@@ -863,9 +989,10 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		improved = score > best_score
 		if improved
 			best, best_layers, best_score = epoch, deepcopy(network_layers(tuned)), score
+			adapters === nothing || (best_adapters = lora_state(adapters))
 		end
-		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped, missing_characters, removed_characters),
-			improved ? trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages) : nothing)
+		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters),
+			improved ? lora_record(trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages), adapters) : nothing)
 		epochs === nothing || continue
 		# a stop at an accuracy of 1, or after `lag` epochs without a better one
 		if score >= 1
@@ -878,8 +1005,18 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		end
 		stopping && epoch >= min_epochs && break
 	end
-	trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages),
-		training_report(history, best, train, valid, skipped, missing_characters, removed_characters)
+	# the adapters of the best epoch, which its layers hold merged
+	adapters === nothing || lora_restore!(adapters, best_adapters)
+	lora_record(trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages), adapters),
+		training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters)
+end
+
+"""`model`, trained with the adapters `lora`, with their rank, alpha and number of layers in where it comes from (its metadata's `seshat`)."""
+function lora_record(model, lora)
+	(lora === nothing || !hasproperty(model, :metadata) || !haskey(model.metadata, "seshat")) && return model
+	model.metadata["seshat"]["lora"] = Dict{String, Any}("rank" => lora.rank, "alpha" => lora.alpha, "rslora" => lora.rslora,
+		"layers" => length(lora.adapters))
+	model
 end
 
 """The model `tuned` with the layers of its best epoch, its training recorded and where it comes from (`model`, `pages`, `label`, `languages`)."""
@@ -900,7 +1037,7 @@ a layout model, each epoch's mean IU, pixel accuracy, frequency-weighted IU and 
 pages trained and validated on, and its classes, with those added and removed; for PP-DocLayoutV4, each epoch's
 mean average precision, validation loss and its parts, the pages trained and validated on, and its kinds, with those added),
 with the state `training`; and, when the epoch is the best so far, its model, saved as `best.safetensors` (a PyLaia
-model, PP-DocLayoutV4 or a TrOCR model as the folder `best`, [`saved_name`](@ref)), and, of a TrOCR model trained with
+model, PP-DocLayoutV4 or a TrOCR model as the folder `best`, [`saved_name`](@ref)), and, of a model trained with
 LoRA, its adapters as the folder `best-adapter` ([`save_adapter`](@ref)). Stopping the
 training keeps the model of the best epoch so far. Each file is written under another name, then put in place, so
 that it is never read half written. Once `fine_tune` returns, `progress(report, nothing; state = "finished")` marks the
@@ -923,7 +1060,7 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 		part = joinpath(progress.folder, "." * saved_name(best, "best"))
 		save_model(part, best)
 		mv(part, joinpath(progress.folder, saved_name(best, "best")); force = true)
-		# a TrOCR model trained with LoRA: its adapters, those of this epoch, as peft saves them
+		# a model trained with LoRA: its adapters, those of this epoch, as peft saves them
 		adapters = report !== nothing && hasproperty(report, :lora) ? report.lora : nothing
 		if adapters !== nothing
 			part = joinpath(progress.folder, ".best-adapter")
@@ -971,9 +1108,9 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 end
 
 """The report of [`fine_tune`](@ref) of its epochs so far."""
-training_report(history, best, train, valid, skipped, added, removed) =
+training_report(history, best, train, valid, skipped, added, removed, lora = nothing) =
 	(epochs = copy(history), best = best, training_lines = length(train), validation_lines = length(valid),
-		skipped_lines = skipped, added_characters = added, removed_characters = removed)
+		skipped_lines = skipped, added_characters = added, removed_characters = removed, lora = lora)
 
 """
 Kraken's metadata of a model it has trained, from that of `model`, the model it loaded: the validation metrics of the

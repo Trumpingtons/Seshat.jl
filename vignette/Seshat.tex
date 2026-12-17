@@ -2629,7 +2629,9 @@ reading are those of any model. Its backward pass gives the gradient of each lay
 for a layer adapted, adds the gradients of $A$ and $B$ in its place: with $u = Ax$, $sd\,u^\top$ to $B$'s and
 $s(B^\top d)x^\top$ to $A$'s, $d$ the gradient of the layer's output. The gradient of $W$ is never computed, and has no
 array. A model of another kind uses LoRA by naming its linear layers and calling that function where its backward pass
-computes their weights' gradients.
+computes their weights' gradients; or, of a model whose backward pass computes the gradient $G$ of each weight
+matrix, as Kraken's, PyLaia's and PP-OCRv6 do, by computing those of $A$ and $B$ from it ($sGA^\top$ and
+$sB^\top G$).
 
 \subsection{The layers adapted}
 The layers are chosen as peft's \texttt{target\_modules} chooses them, by the names of their modules in transformers
@@ -2717,6 +2719,34 @@ the backward pass, which LoRA leaves as they are. Kraken's and Tesseract's model
 model needs 6 to 10 GB to train every weight and 1.6 to 2.6 GB with LoRA: on a computer of 16 GB, LoRA is what makes
 it trainable beside its other work. Of a small model, the adapters restrict each layer's change to the rank chosen,
 and save the computer little in return.
+
+\subsection{Models of Kraken, PyLaia and PP-OCRv6}
+\fn{fine\_tune} of a model of Kraken's, PyLaia's or PP-OCRv6 takes the same keywords, \texttt{lora},
+\texttt{lora\_alpha}, \texttt{lora\_rslora} and \texttt{lora\_targets}. Its layers are named as the model's file
+names their tensors, without \texttt{.weight}: of a model in Kraken's format \texttt{nn.C\_0.co} (a convolution),
+\texttt{nn.L\_5.layer.weight\_ih\_l0} and \texttt{weight\_hh\_l0} (an LSTM's input and recurrent weights, with
+\texttt{\_reverse} for its backward direction) and \texttt{nn.O\_7.lin}; of PyLaia's \texttt{conv.1.conv} and
+\texttt{rnn.weight\_ih\_l0}; of PP-OCRv6 \texttt{backbone.blocks3.0.token\_mixer.dw\_conv.conv} or
+\texttt{neck.svtr\_block.1.mlp.fc2}. \texttt{:all\_linear} adapts every weight matrix but the output layer's: the LSTMs',
+the convolutions', each as a matrix of its outputs by its inputs times its kernel, as peft adapts a convolution, and the
+linear layers', but those an adapter would be no smaller than, as a depthwise convolution of a few channels. Their
+backward passes compute the gradient $G$ of each weight matrix, as without LoRA; the gradients of its adapter come from
+it, $sGA^\top$ to $B$'s and $sB^\top G$ to $A$'s, and the optimiser steps on $A$ and $B$ alone. When the training
+changes the model's labels (\texttt{resize}), its output layer is trained in full, as peft's \texttt{modules\_to\_save}
+trains a layer beside the adapters, and so is the decoder of guided training. \fn{load\_adapter} merges an adapter
+saved by \fn{save\_adapter} into the model again; of a training that changed the labels, the adapter does not hold
+the output layer, and the model \fn{fine\_tune} returns is the one to keep.
+{\small\begin{verbatim}
+model = load_model(:catmus_medieval)
+tuned, report = fine_tune(model, drawn.training; validation = drawn.validation, lora = 8, learning_rate = 1e-3)
+\end{verbatim}}
+\noindent Checked by finite differences, the loss of two lines of the test page computed with each adapter's $A$ or $B$
+moved a little each way, against the gradients of $A$ and $B$, for CATMuS Medieval 1.6.2, Himanis and
+PP-OCRv6\_medium\_rec: they agree within 3\% where the derivative is not near 0, as PP-OCRv6's
+\texttt{blocks5.2.channel\_mixer.compress} ($-19.37$ by both), \texttt{blocks3.0.token\_mixer.dw\_conv} (15.43 and
+15.44) and Himanis's \texttt{rnn.weight\_ih\_l0} ($-2.698$ and $-2.691$). And trained for an epoch with adapters of rank 8, CATMuS Medieval's 16 matrices change and its 12
+other weights do not, Himanis's 15 and 17, PP-OCRv6\_medium\_rec's 69 and 122. As these models' gradients of their
+weights are computed, LoRA spares them AdamW's two averages, 8 bytes a weight, not the 12 of the table above.
 
 \part{Models of other kinds}
 \section{The interface of a model}

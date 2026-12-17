@@ -210,7 +210,10 @@ const TROCR_KEYWORDS = (:learning_rate, :weight_decay, :clip, :schedule, :warmup
 	:lora, :lora_alpha, :lora_rslora, :lora_targets)
 
 """The keywords of [`fine_tune`](@ref) that only a TrOCR model is trained with."""
-const TROCR_ONLY_KEYWORDS = (:encoder, :lines_at_once, :dropout, :lora, :lora_alpha, :lora_rslora, :lora_targets)
+const TROCR_ONLY_KEYWORDS = (:encoder, :dropout)
+
+"""The keywords of [`fine_tune`](@ref) of LoRA, which a Tesseract model is not trained with."""
+const LORA_KEYWORDS = (:lora, :lora_alpha, :lora_rslora, :lora_targets)
 
 """
 	training_keywords(base, keywords) -> Dict{Symbol, Any}
@@ -218,8 +221,9 @@ const TROCR_ONLY_KEYWORDS = (:encoder, :lines_at_once, :dropout, :lora, :lora_al
 The settings `keywords` of a training of the model of `base`, a file or folder, kept to those its [`fine_tune`](@ref)
 takes, as the Fine-Tune a Recognition Model panel gives one set of settings to every kind of model: of a TrOCR model,
 transformers' Trainer's (the schedule `:linear` or `:constant`) and LoRA's, without the characters' (`resize`) or
-Kraken's optimisers, schedules and options; of the others, without the TrOCR model's own (the encoder, LoRA) and its
-`:linear` schedule. Prints those left out, but the characters' of a TrOCR model, which the panel always gives.
+Kraken's optimisers, schedules and options; of the others, without the TrOCR model's own (the encoder, its dropout)
+and its `:linear` schedule, and of a Tesseract model without LoRA's. Prints those left out, but the characters' of a
+TrOCR model, which the panel always gives.
 """
 function training_keywords(base::AbstractString, keywords)
 	kept = Dict{Symbol, Any}(pairs(keywords))
@@ -242,6 +246,11 @@ function training_keywords(base::AbstractString, keywords)
 		end
 		get(kept, :schedule, nothing) === :linear && (push!(left, :schedule); delete!(kept, :schedule))
 		isempty(left) || println("Left out, as they are for TrOCR models: ", join(left, ", "), ".")
+		if endswith(lowercase(base), ".traineddata")
+			lora = [key for key in LORA_KEYWORDS if haskey(kept, key)]
+			foreach(key -> delete!(kept, key), lora)
+			isempty(lora) || println("Left out, as a Tesseract model is trained without LoRA: ", join(lora, ", "), ".")
+		end
 	end
 	kept
 end
@@ -256,7 +265,7 @@ a Julia process of its own, of the active project, with `threads` threads, so th
 are `fine_tune`'s (`epochs`, `lag`, `learning_rate`, `resize`, `merge`, `lora`...), kept to those of the kind of model
 ([`training_keywords`](@ref)). Its progress is kept in `folder` ([`training_progress`](@ref)): `progress.json` after
 each epoch and `best.safetensors` (the folder `best` for a PyLaia or TrOCR model, [`best_model_path`](@ref), and
-`best-adapter`, the adapters of a TrOCR model trained with LoRA), the model of the best epoch so
+`best-adapter`, the adapters of a model trained with LoRA), the model of the best epoch so
 far; what it prints goes to `training.log` there, which [`show_training`](@ref) shows. Those files of an earlier
 training in `folder` are removed first; a training still running there is an error. [`stop_training`](@ref) stops it.
 

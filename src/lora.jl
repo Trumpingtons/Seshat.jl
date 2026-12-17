@@ -16,7 +16,10 @@
 The low-rank adapter of one linear layer of a network: `name`, its module's name in transformers; `weight`, the array
 the network reads, whose rows `rows` are the layer's (outputs, inputs), kept equal to `base + scale * B * A` there
 ([`lora_merge!`](@ref)); `base`, the layer's own weights, of the size of `weight`, not trained; `A` (rank, inputs) and
-`B` (outputs, rank), which are, with `dA` and `dB` their gradients; and `scale`, by which `B * A` is multiplied.
+`B` (outputs, rank), which are, with `dA` and `dB` their gradients; `scale`, by which `B * A` is multiplied; and
+`transposed`, true when `weight` holds the layer's weights the other way round (inputs, outputs), its columns `rows`
+the layer's, as Julia holds a convolution's (its inputs times its kernel, by its outputs), the adapter's product then
+added as its transpose.
 """
 struct LoRAAdapter
 	name::String
@@ -28,6 +31,7 @@ struct LoRAAdapter
 	scale::Float32
 	dA::Matrix{Float32}
 	dB::Matrix{Float32}
+	transposed::Bool
 end
 
 """
@@ -63,7 +67,8 @@ lora_target(name::AbstractString, targets::Function) = targets(name)::Bool
     lora(layers, bases; rank = 8, alpha = 8, rslora = false, targets = :all_linear, rng = Random.default_rng()) -> LoRA
 
 Low-rank adapters of the linear layers `layers` that `targets` chooses ([`lora_target`](@ref)), each `(name, weight,
-rows)`, `weight` the array the network reads and `rows` those of it that are the layer's, with `bases` the arrays of
+rows)`, `weight` the array the network reads and `rows` those of it that are the layer's, or `(name, weight, rows,
+transposed)`, `weight` (inputs, outputs) and `rows` its columns when `transposed` ([`LoRAAdapter`](@ref)), with `bases` the arrays of
 the layers' own weights, in the same order (the same arrays, or copies, as when the network trained is a copy of the
 one read): A drawn as peft draws it, PyTorch's `kaiming_uniform_` with `a` √5, each value uniform within ±1/√inputs,
 and B 0, so that the network is at first the network read. peft's defaults: a rank of 8, an alpha of 8.
@@ -74,14 +79,16 @@ function lora(layers::AbstractVector, bases::AbstractVector; rank::Int = 8, alph
 	length(layers) == length(bases) || throw(ArgumentError("$(length(layers)) layers and $(length(bases)) weights of their own."))
 	scale = Float32(rslora ? alpha / sqrt(rank) : alpha / rank)
 	adapters = LoRAAdapter[]
-	for ((name, weight, rows), base) in zip(layers, bases)
+	for (layer, base) in zip(layers, bases)
+		name, weight, rows = layer
+		transposed = length(layer) > 3 && layer[4]
 		lora_target(name, targets) || continue
 		size(base) == size(weight) || throw(ArgumentError("$(name) has weights of $(size(weight)) and of its own $(size(base))."))
-		inputs = size(weight, 2)
+		inputs = size(weight, transposed ? 1 : 2)
 		bound = 1.0f0 / sqrt(Float32(inputs))
 		A = (2.0f0 .* rand(rng, Float32, rank, inputs) .- 1.0f0) .* bound
 		push!(adapters, LoRAAdapter(name, weight, rows, base, A, zeros(Float32, length(rows), rank), scale,
-			zeros(Float32, rank, inputs), zeros(Float32, length(rows), rank)))
+			zeros(Float32, rank, inputs), zeros(Float32, length(rows), rank), transposed))
 	end
 	isempty(adapters) && throw(ArgumentError("No linear layer is one of the layers of LoRA, $(repr(targets))."))
 	lora_merge!(LoRA(adapters, rank, Float64(alpha), rslora, targets, IdDict{Any, Vector{LoRAAdapter}}()))
@@ -93,9 +100,45 @@ as peft's `merge_and_unload` merges them; done after each step of training.
 """
 function lora_merge!(lora::LoRA)
 	for a in lora.adapters
-		w = view(a.weight, a.rows, :)
-		copyto!(w, view(a.base, a.rows, :))
-		LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
+		if a.transposed
+			w = view(a.weight, :, a.rows)
+			copyto!(w, view(a.base, :, a.rows))
+			LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, 1.0f0)
+		else
+			w = view(a.weight, a.rows, :)
+			copyto!(w, view(a.base, a.rows, :))
+			LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
+		end
+	end
+	lora
+end
+
+"""
+The gradients of the A and B of `adapter` from `g`, the gradient of the weights its network reads (of the size of its
+`weight`), added to `dA` and `dB`: with G its layer's rows of `g` (outputs, inputs), dB += s G Aᵀ and dA += s Bᵀ G,
+the gradients of A and B of the product added to the weights. For a network whose backward pass computes the gradient
+of the weights, as those of Kraken's, PyLaia's and PP-OCRv6's models do; a network that does not
+uses [`add_weight_gradient!`](@ref).
+"""
+function lora_project!(adapter::LoRAAdapter, g::AbstractMatrix{Float32})
+	s = adapter.scale
+	if adapter.transposed
+		G = view(g, :, adapter.rows)
+		LinearAlgebra.mul!(adapter.dB, transpose(G), transpose(adapter.A), s, 1.0f0)
+		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), transpose(G), s, 1.0f0)
+	else
+		G = view(g, adapter.rows, :)
+		LinearAlgebra.mul!(adapter.dB, G, transpose(adapter.A), s, 1.0f0)
+		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), G, s, 1.0f0)
+	end
+	adapter
+end
+
+"""The gradients of the A and B of every adapter of `lora` set to zero."""
+function lora_zero!(lora::LoRA)
+	for a in lora.adapters
+		fill!(a.dA, 0.0f0)
+		fill!(a.dB, 0.0f0)
 	end
 	lora
 end

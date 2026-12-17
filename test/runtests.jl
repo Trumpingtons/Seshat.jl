@@ -388,6 +388,24 @@ end
 				changed, typeof(tuned)) == (true, nothing, true, PPOCRRecogniser)
 	end
 
+	@testset "LoRA on models of Kraken, PyLaia and PP-OCRv6: only the weights adapted change, and the adapter saved and merged again gives them" begin
+		page = joinpath(DATA, "page.alto.xml")
+		results = map((load_model(:catmus_medieval), new_model(PyLaiaRecogniser, "In principio"; rng = Xoshiro(1)), load_model(:ppocr_medium))) do model
+			# the PyLaia model of random weights given the page's characters, its output layer then trained in full
+			resize = model isa PyLaiaRecogniser ? :new : :fail
+			tuned, report = fine_tune(model, [page]; validation = [page], lora = 4, resize, epochs = 1, batch_size = 2, warmup = 0,
+				learning_rate = 1e-3, verbose = false, rng = Xoshiro(1))
+			adapted = Set(c.index for c in Seshat.lora_candidates(model, Tuple(Seshat.network_layers(model)), 4))
+			before, after = Seshat.weights(Tuple(Seshat.network_layers(model))), Seshat.weights(Tuple(Seshat.network_layers(tuned)))
+			output = length(before) - 1:length(before)
+			changed = [i for i in eachindex(before) if size(before[i][1]) != size(after[i][1]) || before[i][1] != after[i][1]]
+			again = resize === :fail ? load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora)) : nothing
+			(length(report.lora.adapters) == length(adapted), Set(changed) == (resize === :fail ? adapted : union(adapted, output)),
+				again === nothing || all(first(a) == first(b) for (a, b) in zip(Seshat.weights(Tuple(Seshat.network_layers(again))), after)))
+		end
+		@test results == ((true, true, true), (true, true, true), (true, true, true))
+	end
+
 	@testset "the learning rate of each step of Kraken's AdamW+Muon, as its LambdaLR gives it" begin
 		# 10 steps, 4 of warmup, down to 1e-6 from 5e-4: the factors of PyTorch's LambdaLR with Kraken's lr_lambda
 		cosine = [Seshat.muon_factor(:cosine, 4, 10, 1e-6 / 5e-4, t) for t in 0:9]
