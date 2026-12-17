@@ -455,6 +455,41 @@ end
 		@test_throws ArgumentError with_token_separator(DrawnRecogniser(), " ")
 	end
 
+	@testset "models of Kraken's format with random weights, drawn as Kraken draws a new recognition model and PyTorch a new segmentation model" begin
+		page = joinpath(DATA, "page.alto.xml")
+		I = Seshat.LinearAlgebra.I
+		orthogonal(w) = maximum(abs, (size(w, 1) <= size(w, 2) ? w * transpose(w) : transpose(w) * w) - I) < 1e-5
+		model = new_model(LineRecogniser, "In principio"; rng = Xoshiro(1))
+		lstms = filter(l -> l isa Seshat.BidirectionalLSTM, model.layers)
+		convolutions = filter(l -> l isa Seshat.Convolution, model.layers)
+		ih, hh = model.biases["nn.L_12.layer.bias_ih_l0"]
+		output = model.layers[end]
+		saved = load_model(save_model(joinpath(mktempdir(), "new.safetensors"), model))
+		tuned, report = fine_tune(model, [page]; validation = [page], resize = :new, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		tokens = new_model(LineRecogniser, ["clef-G2", "barline", "clef-G2"]; separator = " ", rng = Xoshiro(1))
+		@test (model.codec, last(split(model.vgsl, ' ')), all(maximum(abs, c.weight) <= 0.1 && maximum(abs, c.bias) <= 0.1 for c in convolutions),
+				all(orthogonal(w) for l in lstms for d in (l.forward, l.backward) for w in (d.input, d.recurrent)),
+				all(==(1), ih[201:400]), all(==(1), hh[201:400]), maximum(abs, vcat(ih[1:200], ih[401:800])) <= 1 / sqrt(200),
+				all(iszero, output.bias), maximum(abs, output.weight) <= sqrt(6 / (400 + 9)),
+				new_model(LineRecogniser, "In principio"; rng = Xoshiro(1)).layers[1].weight == convolutions[1].weight,
+				saved.codec == model.codec && all(a.weight == b.weight for (a, b) in zip(saved.layers, model.layers) if hasproperty(a, :weight)),
+				length(report.epochs), sort(report.added_characters), tokens.codec, token_separator(tokens)) ==
+			(["", "I", "n", " ", "p", "r", "i", "c", "o"], "O1c9]", true, true, true, true, true, true, true, true, true, 1,
+				["a", "b", "d", "e", "m", "s", "t", "u", "v"], ["", "clef-G2", "barline"], " ")
+		# a small segmentation network, its classes those of the page's lines, trained one epoch
+		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
+		norm = segmenter.layers[2]
+		reloaded = load_segmenter(save_model(joinpath(mktempdir(), "new.safetensors"), segmenter))
+		_, layout = fine_tune(segmenter, [page]; validation = [page], epochs = 1, verbose = false, rng = Xoshiro(1))
+		@test (segmenter.class_mapping, segmenter.vgsl, maximum(abs, segmenter.layers[1].weight) <= 1 / sqrt(27),
+				(all(==(1), norm.weight), all(iszero, norm.bias)), reloaded.class_mapping == segmenter.class_mapping,
+				reloaded.layers[1].weight == segmenter.layers[1].weight, length(layout.epochs)) ==
+			(Dict("aux" => Dict("_start_separator" => 0, "_end_separator" => 1), "baselines" => Dict("default" => 2),
+				"regions" => Dict{String, Int}()), "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8 O2l3]", true, (true, true), true, true, 1)
+		@test_throws ArgumentError new_model(LineRecogniser, ["a", ""])
+		@test_throws ArgumentError new_model(BaselineSegmenter; baselines = String[])
+	end
+
 	@testset "lines chosen by hand for training, validation and testing" begin
 		page = joinpath(DATA, "page.alto.xml")
 		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])
