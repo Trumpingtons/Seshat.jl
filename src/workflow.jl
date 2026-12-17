@@ -186,8 +186,8 @@ function analyse(doc::Document; model::Union{Symbol, AbstractString} = :pp_docla
 end
 
 """
-	segment(doc::Document; model = :default_segmentation, formats = (:alto,)) -> (pages, files, segmentations)
-	segment(doc::Document, layout; by_region = false, model = :default_segmentation, formats = (:alto,))
+	segment(doc::Document; model = :default_segmentation, formats = (:alto,), device = :auto) -> (pages, files, segmentations)
+	segment(doc::Document, layout; by_region = false, model = :default_segmentation, formats = (:alto,), device = :auto)
 
 Step 3: the lines of each page of `doc` found by the segmentation model `model`, a published model by its name or a
 model file (.mlmodel or .safetensors): the model is read, its weights checked against its layers, the lines found on
@@ -197,13 +197,14 @@ of its baseline and the lines are put in the reading order of the regions ([`ord
 `by_region = true`, the lines are found region by region ([`segment_regions`](@ref)), at the cost of a run of the model
 for each region; the lines files then hold the regions with their kinds. Returns the pages with their lines, as they
 are in memory, which [`recognise`](@ref) reads; the lines files of each page, in ALTO when it is among `formats`, else
-in PAGE XML, or `nothing` when none is written; and the lines and regions of each page.
+in PAGE XML, or `nothing` when none is written; and the lines and regions of each page. `device` is the device the
+model is held and run on, as [`load_segmenter`](@ref) takes it.
 """
 segment(doc::Document, layout::NamedTuple; by_region::Bool = false, model::Union{Symbol, AbstractString} = :default_segmentation,
-	formats = (:alto,)) = segment(doc; model, formats, regions = layout.regions, by_region)
+	formats = (:alto,), device = :auto) = segment(doc; model, formats, regions = layout.regions, by_region, device)
 
 function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_segmentation, formats = (:alto,),
-		regions = nothing, by_region::Bool = false)
+		regions = nothing, by_region::Bool = false, device = :auto)
 	formats = Symbol.(collect(formats))
 	unknown = setdiff(formats, (:alto, :page))
 	isempty(unknown) || throw(ArgumentError("The formats of the lines files are :alto and :page, not $(join(repr.(unknown), ", "))."))
@@ -213,7 +214,7 @@ function segment(doc::Document; model::Union{Symbol, AbstractString} = :default_
 		file = model_file(model)
 		specification = model_specification(file)
 		show_model_source(model, specification.task)
-		segmenter = load_segmenter(file)
+		segmenter = load_segmenter(file; device)
 		show_checks(check_model(segmenter, specification.vgsl; source = file, architecture = file))
 		segmentations = segment_pages(segmenter, doc.images, doc.page_images; text_direction = doc.text_direction, regions,
 			by_region)
@@ -234,8 +235,8 @@ found_pages(images, segmentations) =
 	[Page(abspath(joinpath(dirname(image), s.image)), s.width, s.height, s.lines) for (image, s) in zip(images, segmentations)]
 
 """
-	recognise(doc::Document, lines; model = :catmus_medieval) -> (pages, predictions, lines, model, segmentations)
-	recognise(doc::Document; model = :catmus_medieval)
+	recognise(doc::Document, lines; model = :catmus_medieval, device = :auto) -> (pages, predictions, lines, model, segmentations)
+	recognise(doc::Document; model = :catmus_medieval, device = :auto)
 
 Step 4: the text of the lines of `doc` read by the recognition model `model`, a published model by its name or a model
 file: the lines found by [`segment`](@ref) (`lines`), taken from memory, whether or not their files were written, or,
@@ -243,19 +244,20 @@ without `lines`, those of the document's benchmark, read from its files (recogni
 the document holds; the lines are read, and the text written by [`write_transcription`](@ref) in the folder
 `transcription` beside the pages: each page in ALTO and PAGE XML, and the whole document in hOCR, plain text and LaTeX,
 named after its folder or file. Returns the pages, the
-text read on each line, which lines they are (`:found` or `:benchmark`), the model and the segmentations.
+text read on each line, which lines they are (`:found` or `:benchmark`), the model and the segmentations. `device` is
+the device the model is held and read on, as [`load_model`](@ref) takes it.
 """
-function recognise(doc::Document, lines::NamedTuple; model::Union{Symbol, AbstractString} = :catmus_medieval)
+function recognise(doc::Document, lines::NamedTuple; model::Union{Symbol, AbstractString} = :catmus_medieval, device = :auto)
 	run_step("Step 4: Recognition") do
-		read_document(doc, lines.files, model, :found, lines.segmentations, lines.pages)
+		read_document(doc, lines.files, model, :found, lines.segmentations, lines.pages; device)
 	end
 end
 
-function recognise(doc::Document; model::Union{Symbol, AbstractString} = :catmus_medieval)
+function recognise(doc::Document; model::Union{Symbol, AbstractString} = :catmus_medieval, device = :auto)
 	doc.benchmark === nothing &&
 		throw(ArgumentError("The document has no benchmark, whose lines recognise(doc) reads: find its lines first, recognise(doc, segment(doc))."))
 	run_step("Step 4: Recognition, on the benchmark's lines") do
-		read_document(doc, layout_files(doc.benchmark), model, :benchmark, nothing)
+		read_document(doc, layout_files(doc.benchmark), model, :benchmark, nothing; device)
 	end
 end
 
@@ -274,10 +276,10 @@ The lines of `doc` read by `model` and written, as [`recognise`](@ref) gives the
 are in memory, or, when there are none, those the lines files `files` hold. `files`, when given, lend their layout to the
 transcription's ALTO or PAGE files.
 """
-function read_document(doc::Document, files, model, lines::Symbol, segmentations, pages = nothing)
+function read_document(doc::Document, files, model, lines::Symbol, segmentations, pages = nothing; device = :auto)
 	file = model_file(model)
 	show_model_source(model, "recognition")
-	recogniser = load_model(file)
+	recogniser = load_model(file; device)
 	show_checks(recognition_checks(recogniser, file, doc.characters))
 	# the lines Step 3 found, as they are in memory; or those of the files, the benchmark's
 	pages === nothing && (pages = read_pages(files))
@@ -532,7 +534,7 @@ end
 
 """
 	fine_tune(source; model = :catmus_medieval, validation = 0.1, held_out = 0.1, seed = 1, sets = nothing,
-		preset = :few_pages, resize = :union, folder, output = joinpath(folder, "fine-tuning"), top = 10, kwargs...) -> FineTuning
+		preset = :few_pages, resize = :union, folder, output = joinpath(folder, "fine-tuning"), top = 10, device = :auto, kwargs...) -> FineTuning
 	fine_tune(name::Symbol; ...)
 
 Fine-tuning in one call, as the Fine-Tune a Recognition Model panel runs it: the recognition model `model` (a published model by its
@@ -540,7 +542,7 @@ name, a model file, or the folder of a PaddlePaddle or PyLaia model) trained fur
 such file), or of the example document `name` (`:leipzig_ms758`, downloaded into `folder` the first time with its
 authoritative transcription), then tested against the model it started from.
 
-- Step 1: the base model, read.
+- Step 1: the base model, read and held on the device `device`, as [`load_model`](@ref) takes it, where it is trained.
 - Step 2: the transcribed lines of the pages, drawn at random by [`draw_lines`](@ref) with `seed` (or `rng`) into a
   share `validation` that measures the accuracy after each epoch, a share `held_out` kept out of the training for the
   test, and the rest, to train on, the lines of all the pages drawn together; then cut for the model. The characters
@@ -576,7 +578,7 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 		folder::AbstractString = source isa Symbol ? string(source) : pages_folder(expanduser(source)),
 		validation::Real = 0.1, held_out::Real = 0.1, seed::Integer = 1, rng = Random.Xoshiro(seed), sets::Union{NamedTuple, Nothing} = nothing,
 		preset::Symbol = :few_pages,
-		resize::Symbol = :union, output::AbstractString = joinpath(folder, "fine-tuning"), top::Integer = 10, kwargs...)
+		resize::Symbol = :union, output::AbstractString = joinpath(folder, "fine-tuning"), top::Integer = 10, device = :auto, kwargs...)
 	preset in FINE_TUNE_PRESETS || throw(ArgumentError("The preset is :few_pages or :kraken, not $(repr(preset))."))
 	if source isa Symbol
 		example_document(source, folder)
@@ -589,7 +591,7 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 	drawn = sets === nothing ? draw_lines(pages; validation, held_out, rng) : choose_lines(pages; sets...)
 	base = run_step("Step 1: Base model") do
 		show_model_source(model, "recognition")
-		loaded = load_model(model isa Symbol ? model : model_file(model))
+		loaded = load_model(model isa Symbol ? model : model_file(model); device)
 		println(length(labels(loaded)), " labels")
 		loaded
 	end
@@ -622,7 +624,7 @@ function fine_tune(source::Union{AbstractString, Symbol}; model::Union{Symbol, A
 		merge!(settings, Dict{Symbol, Any}(kwargs))
 		progress = training_progress(output)
 		result = try
-			fine_tune(base, lines.training; validation = lines.validation, rng, resize, on_epoch = progress, settings...)
+			fine_tune(base, lines.training; validation = lines.validation, rng, resize, on_epoch = progress, device, settings...)
 		catch error
 			progress(nothing, nothing; state = "failed", message = sprint(showerror, error))
 			rethrow()

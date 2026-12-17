@@ -1,0 +1,154 @@
+# The devices a model can be held and run on: the CPU, and the GPUs and accelerators of the packages MLDataDevices.jl
+# knows (CUDA.jl, AMDGPU.jl, oneAPI.jl, Metal.jl, OpenCL.jl, Reactant.jl), named by a symbol, as `device = :metal`. A
+# model is moved to a device by Adapt.jl, its layers rebuilt with the types of the device's arrays as their parameters.
+
+using MLDataDevices: AbstractDevice, CPUDevice, CUDADevice, AMDGPUDevice, oneAPIDevice, MetalDevice, OpenCLDevice,
+	ReactantDevice, cpu_device
+
+"""
+The devices other than the CPU, each with its symbol, its type in MLDataDevices.jl and the package that makes it work.
+"""
+const DEVICE_KINDS = (
+	(device = :cuda, type = CUDADevice, package = "CUDA"),
+	(device = :rocm, type = AMDGPUDevice, package = "AMDGPU"),
+	(device = :oneapi, type = oneAPIDevice, package = "oneAPI"),
+	(device = :metal, type = MetalDevice, package = "Metal"),
+	(device = :opencl, type = OpenCLDevice, package = "OpenCL"),
+	(device = :reactant, type = ReactantDevice, package = "Reactant"))
+
+"""
+	seshat_device(device) -> MLDataDevices.AbstractDevice
+
+The device `device` names: `:auto`, the CPU, until Seshat measures which device is fastest for a model; `:cpu`;
+`:cuda`, `:rocm`, `:oneapi`, `:metal`, `:opencl` or `:reactant`, the device of CUDA.jl, AMDGPU.jl, oneAPI.jl, Metal.jl,
+OpenCL.jl or Reactant.jl, a package loaded beforehand (`using Metal`); or a device of MLDataDevices.jl, as it is.
+"""
+seshat_device(device::AbstractDevice) = device
+
+function seshat_device(device::Symbol)
+	device in (:auto, :cpu) && return cpu_device()
+	kind = findfirst(k -> k.device === device, DEVICE_KINDS)
+	kind === nothing &&
+		throw(ArgumentError("device is :auto, :cpu, $(join((repr(k.device) for k in DEVICE_KINDS), ", ")), not $(repr(device))."))
+	kind = DEVICE_KINDS[kind]
+	MLDataDevices.loaded(kind.type) ||
+		throw(ArgumentError("device = $(repr(device)) runs on $(kind.package).jl: load it first, with using $(kind.package)."))
+	MLDataDevices.functional(kind.type) ||
+		throw(ArgumentError("$(kind.package).jl finds no device to run on in this computer."))
+	kind.type()
+end
+
+"""
+	device_name(device) -> String
+
+The name of the device `device`: the CPU's model for the CPU, else the name of its package's backend. The extension of
+each backend's package gives the name of its device.
+"""
+device_name(::CPUDevice) = String(strip(Sys.cpu_info()[1].model))
+device_name(device::AbstractDevice) = string(DEVICE_KINDS[findfirst(k -> device isa k.type, DEVICE_KINDS)].package)
+
+"""
+	device_memory(device) -> Union{Int, Missing}
+
+The memory of the device `device`, in bytes: the computer's for the CPU; `missing` where its package's extension does
+not give it.
+"""
+device_memory(::CPUDevice) = Int(Sys.total_memory())
+device_memory(::AbstractDevice) = missing
+
+"""
+	Seshat.devices() -> Vector{NamedTuple}
+
+The devices Seshat can hold a model on, each with its symbol (`device`, as the keyword `device` of [`load_model`](@ref),
+[`load_segmenter`](@ref), [`segment`](@ref), [`recognise`](@ref) and [`fine_tune`](@ref) takes it), its name and its
+memory in bytes: the CPU first, then the device of each package of a GPU or accelerator that is loaded (`using Metal`,
+`using CUDA`...) and finds one it can run on.
+
+```julia
+using Metal, Seshat
+Seshat.devices()
+```
+"""
+function devices()
+	found = [(device = :cpu, name = device_name(cpu_device()), memory = device_memory(cpu_device()))]
+	for kind in DEVICE_KINDS
+		MLDataDevices.loaded(kind.type) && MLDataDevices.functional(kind.type) || continue
+		device = kind.type()
+		push!(found, (device = kind.device, name = device_name(device), memory = device_memory(device)))
+	end
+	found
+end
+
+"""
+The structs a device can hold. Their fields whose declared types name one of the struct's parameters (the element
+type, the types of its arrays) are moved; the others, such as the tables that prepare an image on the CPU, stay.
+"""
+const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCRDecoderLayer, TrOCRNetwork, TrOCRRecogniser,
+	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser}
+
+# moved whole by Adapt, not field by field by Functors
+MLDataDevices.isleaf(::DeviceStructs) = true
+
+function Adapt.adapt_structure(to, x::DeviceStructs)
+	S = typeof(x)
+	declared = Base.unwrap_unionall(Base.typename(S).wrapper)
+	fields = ntuple(fieldcount(S)) do i
+		value = getfield(x, i)
+		Base.has_free_typevars(fieldtype(declared, i)) ? adapt_field(to, value) : value
+	end
+	Base.typename(S).wrapper{map(P -> adapt_type(to, P), Tuple(S.parameters))...}(fields...)
+end
+
+# a vector of layers moved layer by layer, a vector of numbers as one array
+adapt_field(to, value::AbstractVector{<:DeviceStructs}) = map(layer -> Adapt.adapt(to, layer), value)
+adapt_field(to, value) = Adapt.adapt(to, value)
+
+"""
+	adapt_type(to, P)
+
+The parameter `P` of a struct moved to `to`: the type an array of type `P` becomes there, each member of a union of
+types of arrays, a struct's type with its parameters adapted, and an element type as it is.
+"""
+function adapt_type(to, P)
+	# a union first, which is also a subtype of AbstractArray when its members are
+	P isa Union && return Union{map(Q -> adapt_type(to, Q), Base.uniontypes(P))...}
+	# an empty array of the type, moved as the fields of that type are
+	if P isa Type && P <: AbstractArray
+		dims = ntuple(Returns(0), ndims(P))
+		return typeof(Adapt.adapt(to, applicable(P, undef, dims...) ? P(undef, dims...) : Array{eltype(P)}(undef, dims...)))
+	end
+	P isa Type && P <: DeviceStructs && return Base.typename(P).wrapper{map(Q -> adapt_type(to, Q), Tuple(P.parameters))...}
+	P
+end
+
+"""
+	runs_on(model, device, task::Symbol) -> Bool
+
+Whether `model` runs `task` (`:reading` or `:training`) on `device`. Every model runs on the CPU; a model family runs on
+another device once its forward and backward passes are written for one.
+"""
+runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice
+
+"""
+	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
+
+The device `device` names (as [`seshat_device`](@ref) names it), when `model` runs `task` (`:reading` or `:training`)
+there; an error otherwise.
+"""
+function check_device(model, device, task::Symbol)
+	device = seshat_device(device)
+	runs_on(model, device, task) ||
+		throw(ArgumentError("$(nameof(typeof(model))) $(task === :training ? "is trained" : "reads") only on the CPU in this version of Seshat; use device = :cpu."))
+	device
+end
+
+"""
+	on_device(model, device; task = :reading)
+
+`model` on the device `device`: `model` itself on the CPU, else its arrays moved to the device's, for a model that runs
+`task` there ([`check_device`](@ref)).
+"""
+function on_device(model, device; task::Symbol = :reading)
+	device = check_device(model, device, task)
+	device isa CPUDevice ? model : device(model)
+end

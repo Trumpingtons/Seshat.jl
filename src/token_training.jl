@@ -63,6 +63,7 @@ rank, low-rank adapters of the layers `lora_targets` chooses are trained in plac
 with `encoder`. The model given is not changed: the model returned is that of the epoch of the lowest character error
 rate, with where it comes from in its metadata (`seshat`): its label, that of `base_label` (by default that of the
 published model it is, else `unknown`) followed by `:` and `label`, the folders of the training pages and `languages`.
+`device` is the device the model is trained on, as [`fine_tune`](@ref) takes it.
 """
 function token_fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
 		learning_rate::Real, weight_decay::Real = 0.0, clip::Union{Nothing, Real} = 1.0, schedule::Symbol = :linear,
@@ -70,7 +71,8 @@ function token_fine_tune(model::AbstractRecogniser, pages::AbstractVector; valid
 		encoder::Bool = true, epochs::Int = 10, lag::Union{Nothing, Int} = 3, min_epochs::Int = 0, partition::Real = 0.9,
 		normalisation = nothing, normalization = normalisation, label::AbstractString = "fine-tuned", languages::AbstractString = "",
 		base_label::AbstractString = "", lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false,
-		lora_targets = :all_linear, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing)
+		lora_targets = :all_linear, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, device = :auto)
+	check_device(model, device, :training)
 	epochs >= 1 && (lag === nothing || lag >= 1) && batch_size >= 1 && lines_at_once >= 1 && warmup >= 0 ||
 		throw(ArgumentError("epochs, lag, batch_size and lines_at_once are 1 or more, and warmup 0 or more."))
 	schedule in (:linear, :cosine, :constant) || throw(ArgumentError("schedule is :linear, :cosine or :constant, not $(repr(schedule))."))

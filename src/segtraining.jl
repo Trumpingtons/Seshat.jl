@@ -605,6 +605,7 @@ Keywords, Kraken's defaults first:
 - `rng = Random.default_rng()`: the order of the pages, the validation pages drawn and the outputs added.
 - `verbose = true`: a line for each epoch; `on_epoch = nothing`: called after each epoch as `on_epoch(report, best)`,
   `best` the model of the epoch when it is the best so far, else `nothing`, as [`training_progress`](@ref) keeps them.
+- `device = :auto`: the device the model is trained on, as [`load_segmenter`](@ref) takes it.
 - `lora = nothing`: a rank, to train low-rank adapters in place of the weights, with `lora_alpha`, `lora_rslora` and
   `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside the convolutions and the LSTMs'
   weights, named as Kraken names them (`nn.C_0.co`, `nn.L_10.layer.weight_ih_l0`), but the output layer, which is
@@ -626,7 +627,9 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 		merge::AbstractDict = Dict{String, Any}(), resize::Symbol = :fail, line_width::Int = 8, dice_weight::Real = 0.5,
 		tolerance::Real = 10.0, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
 		label::AbstractString = "fine-tuned", languages::AbstractString = "", base_label::AbstractString = "",
-		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear,
+		device = :auto)
+	check_device(model, device, :training)
 	resize in (:fail, :union, :new) || throw(ArgumentError("resize is :fail, :union or :new, not $(repr(resize))."))
 	epochs === nothing && lag === nothing && (lag = 10)
 	(epochs === nothing || epochs >= 1) && (lag === nothing || lag >= 1) ||

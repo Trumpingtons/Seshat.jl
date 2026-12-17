@@ -36,7 +36,7 @@ function Base.show(io::IO, model::BaselineSegmenter)
 end
 
 """
-	load_segmenter(path) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
+	load_segmenter(path; device = :auto) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
 
 The segmentation model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), such
 as blla.mlmodel, the file of BLLA, or a safetensors file (.safetensors), whose segmentation model, the only one of the
@@ -44,9 +44,16 @@ file, is built from its VGSL specification. Its layers are read as `load_model` 
 Kraken's metadata. An ONNX file (.onnx) that Seshat wrote of a segmentation model in Kraken's format ([`save_onnx`](@ref)) is read
 as the model it was written from, and another as an RTMDet network, with [`load_rtmdet`](@ref) and its defaults. A
 folder of PaddlePaddle's safetensors repository, or its `model.safetensors`, is read as PP-DocLayoutV4 with
-[`load_doclayout`](@ref), or as PP-OCRv6's detection model with [`load_paddledet`](@ref), with their defaults.
+[`load_doclayout`](@ref), or as PP-OCRv6's detection model with [`load_paddledet`](@ref), with their defaults. `device` is the device the model is held and run on: `:auto` or `:cpu`, the CPU, or another of
+[`Seshat.devices`](@ref), for a model that runs there.
 """
-function load_segmenter(path::AbstractString)
+function load_segmenter(path::AbstractString; device = :auto)
+	device = seshat_device(device)
+	on_device(read_segmenter_file(path), device)
+end
+
+# the segmentation model saved at path, on the CPU
+function read_segmenter_file(path::AbstractString)
 	# a model in Kraken's format Seshat wrote as ONNX, or else an RTMDet network
 	endswith(lowercase(path), ".onnx") && return kraken_onnx_task(path) == "segmentation" ? load_kraken_onnx(path) : load_rtmdet(path)
 	# a folder of PaddlePaddle's PP-DocLayoutV4, or its model.safetensors

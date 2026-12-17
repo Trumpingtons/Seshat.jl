@@ -170,7 +170,7 @@ function input_shape(vgsl::AbstractString, path::AbstractString)
 end
 
 """
-	load_model(path) -> LineRecogniser
+	load_model(path; device = :auto) -> LineRecogniser
 
 The recognition model in Kraken's format saved at `path`, in either of the formats Kraken saves: a Core ML file (.mlmodel), with
 its VGSL specification, codec and metadata, or a safetensors file (.safetensors, Kraken 7.2's default), whose
@@ -184,9 +184,16 @@ TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
 a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
 the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it, and an ONNX file
 Seshat wrote of a PyLaia model, of a recognition model in Kraken's format or of a PP-OCRv6 model ([`save_onnx`](@ref)) as the model it was
-written from.
+written from. `device` is the device the model is held and read on: `:auto` or `:cpu`, the CPU, or another of
+[`Seshat.devices`](@ref), for a model that runs there.
 """
-function load_model(path::AbstractString)
+function load_model(path::AbstractString; device = :auto)
+	device = seshat_device(device)
+	on_device(read_model_file(path), device)
+end
+
+# the recognition model saved at path, on the CPU
+function read_model_file(path::AbstractString)
 	# A model of Tesseract, which Tesseract reads and runs
 	endswith(lowercase(path), ".traineddata") && return load_tesseract(path)
 	# A PP-OCRv6 recognition model of PaddlePaddle's: its folder, the model.safetensors of the folder, or a file Seshat

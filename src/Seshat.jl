@@ -14,6 +14,7 @@ processors under Linux and Windows, or with the environment variable `SESHAT_BLA
 module Seshat
 
 import ADTypes
+import Adapt
 using BFloat16s: BFloat16
 import ColorTypes
 import Dates
@@ -27,6 +28,7 @@ import ImageIO
 import JSON
 import LibGEOS
 import LinearAlgebra
+import MLDataDevices
 import Mmap
 import NNlib
 import Optimisers
@@ -187,6 +189,7 @@ include("doclayout_training.jl")
 include("doclayout_eval.jl")
 include("doclayout_finetune.jl")
 include("identify.jl")
+include("devices.jl")
 include("workflow.jl")
 include("finetuning_steps.jl")
 include("networks.jl")

@@ -1162,7 +1162,7 @@ function install_folder_model(folder::AbstractString, source::AbstractString)
 end
 
 """
-	load_model(name::Symbol) -> Union{LineRecogniser, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser, PaddleOCRVLRecogniser}
+	load_model(name::Symbol; device = :auto) -> Union{LineRecogniser, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser, TrOCRRecogniser, PyLaiaRecogniser, PaddleOCRVLRecogniser}
 
 The published recognition model `name`, `:catmus_medieval`, `:catmus_print_large`, `:biblia` (BiblIA_01, Daniel
 Stökl Ben Ezra's general model of medieval Hebrew manuscripts in square script), `:generic_old_cyrillic` (Generic Old
@@ -1212,19 +1212,20 @@ characters published with Himanis is `CharacterLanguageModel(model_path(:himanis
 `CharacterLanguageModel(model_path(:casia_hwdb2_language_model))`, and NewsEye Austrian's, which Seshat estimated from the
 text of its training lines, `CharacterLanguageModel(model_path(:newseye_austrian_language_model))`.
 """
-function load_model(name::Symbol)
+function load_model(name::Symbol; device = :auto)
+	device = seshat_device(device)
 	# A PyLaia model by its published name, not by the folder of its artifact
 	published = get(MODEL_ALIASES, name, name)
 	# CASIA-HWDB2's network pools the height of a line, and reads it at the 128 rows it was trained on
 	published in (:himanis, :newseye_austrian, :casia_hwdb2) &&
-		return load_pylaia(model_path(name); name = MODEL_NAMES[published], height = published == :casia_hwdb2 ? 128 : nothing)
+		return on_device(load_pylaia(model_path(name); name = MODEL_NAMES[published], height = published == :casia_hwdb2 ? 128 : nothing), device)
 	# Achim Rabus's CRNN, by its published name
-	published === :crnn_church_slavonic && return load_crnn(model_path(name); name = MODEL_NAMES[published])
-	load_model(model_path(name))
+	published === :crnn_church_slavonic && return on_device(load_crnn(model_path(name); name = MODEL_NAMES[published]), device)
+	load_model(model_path(name); device)
 end
 
 """
-	load_segmenter(name::Symbol) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
+	load_segmenter(name::Symbol; device = :auto) -> Union{BaselineSegmenter, RTMDetSegmenter, PaddleDetSegmenter, DocLayoutSegmenter}
 
 The published segmentation model `name` (`:default_segmentation`, the default segmentation model; `:biblialong02`,
 BiblIAlong02, Daniel Stökl Ben Ezra's model of medieval Hebrew manuscripts from the repository of Sofer Mahir, under
@@ -1234,4 +1235,4 @@ PaddlePaddle's PP-OCRv6_medium_det, a [`PaddleDetSegmenter`](@ref); or `:pp_docl
 PP-DocLayoutV4, which finds regions, not lines, a [`DocLayoutSegmenter`](@ref)), installed with Seshat but BiblIAlong02, downloaded the first time into Seshat's folder
 of models ([`models_folder`](@ref)), its licence printed.
 """
-load_segmenter(name::Symbol) = load_segmenter(model_path(name))
+load_segmenter(name::Symbol; device = :auto) = load_segmenter(model_path(name); device)

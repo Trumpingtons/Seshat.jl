@@ -774,6 +774,8 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
 - `on_epoch = nothing`: a function called after each epoch with the report so far, as `report` below, and the model of
   the best epoch when that epoch is the best so far, else `nothing`: `on_epoch(report, best)`. With it, a training run
   in another process can write its progress, and save the best model so far, so that stopping the process keeps it.
+- `device = :auto`: the device the model is trained on, as [`load_model`](@ref) takes it: `:auto` or `:cpu`, the
+  CPU, or another of [`Seshat.devices`](@ref), for a model trained there.
 - `lora = nothing`: a rank, to train low-rank adapters ([`lora`](@ref), Hu et al., 2022) in place of the weights:
   beside each weight matrix `lora_targets = :all_linear` chooses ([`lora_target`](@ref), names as
   [`lora_candidates`](@ref) gives them: the LSTMs' input and recurrent weights, the convolutions, as matrices of their
@@ -806,7 +808,9 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		resize::Symbol = :fail, augment::Bool = false,
 		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, gtc::Bool = false,
 		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(), label::AbstractString = "fine-tuned", languages::AbstractString = "",
-		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear,
+		device = :auto)
+	check_device(model, device, :training)
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
 	batch_size isa Int && batch_size >= 1 ||
 		throw(ArgumentError("batch_size is a number of lines (1 or more) or :auto, not $(repr(batch_size))."))

@@ -13,6 +13,7 @@
 # the example in workflow.jl. The kernels' types and allocations are tested in performance/runtests.jl, in an environment
 # of its own.
 using Seshat, Test, JSON, Random
+using JLArrays: JLArray
 
 const BACKENDS = get(ENV, "SESHAT_TEST_BACKENDS", "false") == "true"
 if BACKENDS
@@ -571,6 +572,36 @@ end
 		@test (length(report.lora.adapters), changed == adapted, merged < 1.0f-6, read_back, kept, saved.metadata["seshat"]["label"],
 			all(n -> startswith(n, "model.layers.") || n in ("model.norm.weight", "lm_head.weight"), decoder), length(decoder)) ==
 			(28, true, true, true, true, "unknown:fine-tuned", true, 2 * 9 + 2)
+	end
+
+	@testset "Devices: the CPU listed first, a device of a package not loaded refused, and a TrOCR network and a PaddleOCR-VL model moved to a GPU's arrays and back" begin
+		# JLArrays, arrays held as a GPU holds them, on the CPU; Metal, CUDA and the others are not loaded
+		errors(f) = try f(); "" catch e; sprint(showerror, e) end
+		function leaves(x)
+			x isa AbstractArray{<:Number} && return Any[x]
+			x isa Union{AbstractArray, Tuple} && return reduce(vcat, map(leaves, collect(x)); init = Any[])
+			parentmodule(typeof(x)) === Seshat || return Any[]
+			reduce(vcat, (leaves(getfield(x, f)) for f in fieldnames(typeof(x))); init = Any[])
+		end
+		folder = joinpath(DATA, "paddleocrvl_training")
+		vit, paddle = Seshat.trocr_network(joinpath(DATA, "vit_dinov3_gated")), load_model(folder; device = :cpu)
+		results = map((vit, paddle)) do model
+			moved = Seshat.Adapt.adapt(JLArray, model)
+			back = Seshat.Adapt.adapt(Array, moved)
+			on = leaves(moved)
+			(any(a -> a isa JLArray, on), typeof(back) == typeof(model),
+				all(Array(a) == b for (a, b) in zip(on, leaves(model))), all(a == b for (a, b) in zip(leaves(back), leaves(model))))
+		end
+		moved = Seshat.Adapt.adapt(JLArray, paddle).network
+		@test (first(Seshat.devices()).device, results, moved.embedding isa JLArray{Seshat.BFloat16}, moved.inv_freq isa Vector{Float32},
+			Seshat.seshat_device(:auto) isa Seshat.CPUDevice, errors(() -> load_model(folder; device = :metal)),
+			errors(() -> Seshat.seshat_device(:tpu)), errors(() -> Seshat.check_device(paddle, Seshat.MetalDevice(), :reading)),
+			errors(() -> fine_tune(paddle, String[]; device = Seshat.MetalDevice()))) ==
+			(:cpu, ((true, true, true, true), (true, true, true, true)), true, true, true,
+				"ArgumentError: device = :metal runs on Metal.jl: load it first, with using Metal.",
+				"ArgumentError: device is :auto, :cpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
+				"ArgumentError: PaddleOCRVLRecogniser reads only on the CPU in this version of Seshat; use device = :cpu.",
+				"ArgumentError: PaddleOCRVLRecogniser is trained only on the CPU in this version of Seshat; use device = :cpu.")
 	end
 
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin

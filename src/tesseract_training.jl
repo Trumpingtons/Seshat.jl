@@ -1205,6 +1205,7 @@ characters of tessdata_best) and cleaned as Tesseract cleans it.
   the weights differ from Tesseract's in the last digits of single precision; `exact = true` sums them in Tesseract's
   own order, in its arithmetic, so that each step gives Tesseract's weights to the bit, and slower.
 - `on_epoch` and `verbose` are those of [`fine_tune`](@ref).
+- `device = :auto`: the device the model is trained on, as [`fine_tune`](@ref) of a recognition model takes it.
 - `lora = nothing`: a rank, to train low-rank adapters in place of the weights, with `lora_alpha`, `lora_rslora` and
   `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside each matrix of weights
   ([`tess_named_weights`](@ref): the LSTMs' gates, as `Lfx96.GI`, and the fully connected layers), its bias, its last
@@ -1223,7 +1224,9 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		learning_rate::Union{Nothing, Real} = nothing, momentum::Union{Nothing, Real} = nothing,
 		adam_beta::Union{Nothing, Real} = nothing, normalisation = :NFC, normalization = normalisation,
 		resize::Symbol = :fail, exact::Bool = false, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
-		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear,
+		device = :auto)
+	check_device(model, device, :training)
 	resize in (:fail, :union) || throw(ArgumentError("resize is :fail or :union for a model of Tesseract, not $(repr(resize))."))
 	length(model.models) == 1 || throw(ArgumentError("fine_tune trains a model of one language, not of $(join(model.languages, '+'))."))
 	form = normalization === nothing ? nothing : Symbol(normalization)

@@ -347,6 +347,7 @@ Keywords, PaddleDetection's settings of PP-DocLayoutV3 first:
 - `order_layers = :last`: the decoder layers whose reading order is scored ([`layout_loss`](@ref)).
 - `cache = tempdir()`: the folder in which what the decoder reads of the pages is kept while the training runs, in a
   folder of its own, removed at the end.
+- `device = :auto`: the device the model is trained on, as [`load_segmenter`](@ref) takes it.
 - `lora = nothing`: a rank, to train low-rank adapters in place of the decoder's weights, with `lora_alpha`,
   `lora_rslora` and `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside its linear layers
   ([`layout_linear_layers`](@ref), named as the Transformers port names them, as
@@ -373,7 +374,8 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 		order_layers::Symbol = :last, cache::AbstractString = tempdir(), label::AbstractString = "fine-tuned",
 		languages::AbstractString = "", base_label::AbstractString = "", rng = Random.default_rng(), verbose::Bool = true,
 		on_epoch = nothing, lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false,
-		lora_targets = :all_linear)
+		lora_targets = :all_linear, device = :auto)
+	check_device(model, device, :training)
 	epochs >= 1 && (lag === nothing || lag >= 1) && batch_size >= 1 && warmup >= 0 ||
 		throw(ArgumentError("epochs, lag and batch_size are 1 or more, and warmup 0 or more."))
 	order_layers in (:last, :all) || throw(ArgumentError("order_layers is :last or :all, not $(repr(order_layers))."))
