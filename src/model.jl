@@ -311,6 +311,21 @@ end
 """The text of the decoded `characters`."""
 transcription(characters::Vector{Character}) = join(c.text for c in characters)
 
+"""The text `model` reads as the decoded `characters`: joined by its token separator ([`token_separator`](@ref)), when it has one."""
+function transcription(model::AbstractRecogniser, characters::Vector{Character})
+	separator = token_separator(model)
+	separator === nothing ? transcription(characters) : join((c.text for c in characters), separator)
+end
+
+token_separator(model::LineRecogniser) = get(model.metadata, "token_separator", nothing)
+
+function with_token_separator(model::LineRecogniser, separator::Union{Nothing, AbstractString})
+	separator === nothing || !isempty(separator) || throw(ArgumentError("A token separator is a text of one character or more, not \"\"."))
+	metadata = copy(model.metadata)
+	separator === nothing ? delete!(metadata, "token_separator") : (metadata["token_separator"] = String(separator))
+	LineRecogniser(model.layers, model.codec, model.height, model.channels, model.vgsl, metadata, model.file, model.prefix, model.biases)
+end
+
 # LineRecogniser's methods of the interface of a recognition model (see AbstractRecogniser)
 
 """

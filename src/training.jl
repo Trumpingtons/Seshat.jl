@@ -37,34 +37,35 @@ function training_text(text::AbstractString, form; reorder::Bool = true, base_di
 end
 
 """
-	missing_characters(model, pages; normalisation) -> Vector{String}
+	missing_characters(model, pages; normalisation, separator) -> Vector{String}
 
 The characters of the transcriptions of `pages` (ALTO or PAGE files, or the (page, line) pairs of [`draw_lines`](@ref)) that `model` has no label for, each once, in
 sorted order, as [`fine_tune`](@ref) finds them: the texts in the model's Unicode form (`normalisation`, or
 `normalization`, as `fine_tune` takes it). `fine_tune` stops on them unless `resize` is `:union` or `:new`. Only the
-transcriptions are read, not the images.
+transcriptions are read, not the images. With a token separator (`separator`, by default the model's,
+[`token_separator`](@ref)), the tokens the model has no label for.
 """
 function missing_characters(model::AbstractRecogniser, pages::AbstractVector{<:AbstractString};
-		normalisation = default_normalisation(model), normalization = normalisation)
+		normalisation = default_normalisation(model), normalization = normalisation, separator = token_separator(model))
 	texts = (line.text for path in pages for line in read_page(path).lines)
-	missing_characters(model, texts, normalization)
+	missing_characters(model, texts, normalization, separator)
 end
 
 function missing_characters(model::AbstractRecogniser, lines::AbstractVector{<:Tuple{AbstractString, Integer}};
-		normalisation = default_normalisation(model), normalization = normalisation)
+		normalisation = default_normalisation(model), normalization = normalisation, separator = token_separator(model))
 	numbers = Dict{String, Vector{Int}}()
 	for (page, number) in lines
 		push!(get!(numbers, String(page), Int[]), number)
 	end
 	texts = (read_page(page).lines[n].text for (page, chosen) in numbers for n in chosen)
-	missing_characters(model, texts, normalization)
+	missing_characters(model, texts, normalization, separator)
 end
 
-function missing_characters(model::AbstractRecogniser, texts, normalization)
+function missing_characters(model::AbstractRecogniser, texts, normalization, separator = token_separator(model))
 	form = normalization === nothing ? nothing : Symbol(normalization)
 	codes = Set(labels(model))
 	found = Set{String}()
-	for text in texts, c in training_text(text, form; reorder = false)
+	for text in texts, c in text_tokens(training_text(text, form; reorder = false), separator)
 		string(c) in codes || push!(found, string(c))
 	end
 	sort!(collect(found))
@@ -440,7 +441,7 @@ function read_lines(model::AbstractRecogniser, lines::Vector{TrainingLine}, batc
 		x = network_input(model, lines[i].image)
 		padded = x isa AbstractMatrix ? padded_line(x, widths[i], heights[i]) : padded_line(x, widths[i])
 		logits, _ = training_logits(layers, padded, input_width(x))
-		texts[i] = transcription(decode(model, NNlib.softmax(logits; dims = 1)))
+		texts[i] = transcription(model, decode(model, NNlib.softmax(logits; dims = 1)))
 	end
 	texts
 end
@@ -448,11 +449,13 @@ end
 """
 The character and word accuracies of `model` on `lines`, read in batches of `batch_size` as Kraken validates
 (`read_lines`): 1 less the edit distance of the text read from each line's text, summed, over the number of characters
-of the texts, and the same of their words (split at whitespace).
+of the texts, and the same of their words (split at whitespace). For a model with a token separator, the first is that
+of the tokens ([`token_separator`](@ref)).
 """
 function accuracy(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
 	texts = read_lines(model, lines, batch_size)
-	1 - sum(edit_distance(read, line.text) for (read, line) in zip(texts, lines)) / sum(length(line.text) for line in lines),
+	units = text -> text_tokens(model, text)
+	1 - sum(edit_distance(units(read), units(line.text)) for (read, line) in zip(texts, lines)) / sum(length(units(line.text)) for line in lines),
 		1 - sum(edit_distance(split(read), split(line.text)) for (read, line) in zip(texts, lines)) /
 			sum(length(split(line.text)) for line in lines)
 end
@@ -487,9 +490,14 @@ training_fits(model::AbstractRecogniser, image, target::AbstractVector{Int}) = t
 
 """
 The labels of a validation line's `text`, for [`training_fits`](@ref): those of the codec of `model`, or, for a text it
-cannot encode, one for each character, as Kraken adds labels for the characters of the validation lines it lacks.
+cannot encode, one for each character, as Kraken adds labels for the characters of the validation lines it lacks (for a
+model with a token separator, one for each token, the same for the same token).
 """
-validation_labels(model::AbstractRecogniser, text::AbstractString) = can_encode(model, text) ? encode(model, text) : Int.(collect(text))
+function validation_labels(model::AbstractRecogniser, text::AbstractString)
+	can_encode(model, text) && return encode(model, text)
+	units = text_tokens(model, text)
+	units isa AbstractString ? Int.(collect(units)) : indexin(units, unique(units))
+end
 
 """
 The factor of the learning rate of the step after `t` steps of Kraken's AdamW+Muon, its `lr_lambda` of `t`: with
@@ -619,6 +627,11 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
   left-to-right script alone is the same in both orders. `base_direction` is the direction of a line where its
   characters do not settle it (ketos's `--base-dir`): `:L`, `:R`, or `nothing`, ketos's `auto`, that of its first
   strong character. The validation compares the text read with the texts in display order, as Kraken's does.
+- `separator = token_separator(model)`: the text that separates the tokens of the texts, each token one label in
+  place of each character, as the symbols of a score are written (`" "` for `"clef-G2 note-C4_quarter"`), or `nothing`,
+  the labels characters, as Kraken trains. The tuned model keeps it ([`token_separator`](@ref)) and reads its tokens
+  joined by it; with a separator the texts are not reordered, `resize` adds and removes tokens, and the character
+  accuracy of the report is that of the tokens. Only a model in Kraken's format takes one.
 - `resize = :fail`: a character of the texts the model has no label for is an error; `:union` adds a label for each
   (ketos's `--resize union`); `:new` keeps only the labels of the characters of the training texts, removing the
   model's others and their rows of the output layer, and adds a label for each character it has none for, in the order
@@ -659,7 +672,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		plateau_patience::Int = 5, freeze_backbone::Int = 0, epochs::Union{Nothing, Int} = default_epochs(model), lag::Int = default_lag(model), min_epochs::Int = 0, partition::Real = 0.9,
 		loss::Symbol = loss_reduction(model), clip::Union{Nothing, Real} = gradient_limit(model),
 		normalisation = default_normalisation(model), normalization = normalisation, reorder::Bool = true,
-		base_direction::Union{Nothing, Symbol} = nothing, resize::Symbol = :fail, augment::Bool = false,
+		base_direction::Union{Nothing, Symbol} = nothing, separator::Union{Nothing, AbstractString} = token_separator(model),
+		resize::Symbol = :fail, augment::Bool = false,
 		rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing, gtc::Bool = false,
 		backend::ADTypes.AbstractADType = ADTypes.NoAutoDiff(), label::AbstractString = "fine-tuned", languages::AbstractString = "")
 	batch_size === :auto && (batch_size = Sys.CPU_THREADS)
@@ -701,6 +715,9 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		throw(ArgumentError("gtc = true trains with Seshat's own backward pass (backend = NoAutoDiff())."))
 	# normalization, the name of the keyword spelt with a z, read in place of normalisation when it is given
 	form = normalization === nothing ? nothing : Symbol(normalization)
+	# the model whose labels are tokens, when there is a separator, and whose texts are then kept in their order
+	tuned = with_token_separator(deepcopy(model), separator)
+	separator === nothing || (reorder = false)
 	train, skipped = training_set(model, pages, form; reorder, base_direction)
 	if isempty(validation)
 		order = Random.randperm(rng, length(train))
@@ -714,16 +731,16 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	isempty(valid) && throw(ArgumentError("No lines to validate on."))
 	# the characters the model has no label for, as Kraken finds them when a text cannot be encoded
 	codes = Set(labels(model))
-	failing = [line.text for line in train if !can_encode(model, line.text)]
-	missing_characters = sort(unique(string(c) for text in failing for c in text if !(string(c) in codes)))
+	units = text -> text_tokens(text, separator)
+	failing = [line.text for line in train if !can_encode(tuned, line.text)]
+	missing_characters = sort(unique(string(c) for text in failing for c in units(text) if !(string(c) in codes)))
 	removed_characters = String[]
 	resize === :fail && !isempty(failing) && throw(ArgumentError("The training texts have characters the model has no " *
 		"label for: " * join(missing_characters, " ") * ". Use resize = :union, :new or :reset to add them."))
-	tuned = deepcopy(model)
 	if resize === :new
 		# Kraken's merge of the model's codec with that of the training texts: the model's labels of their characters
 		# (and the blank) kept in order, then the characters it has none for, in their order of first appearance
-		alphabet = unique(string(c) for line in train for c in line.text)
+		alphabet = unique(string(c) for line in train for c in units(line.text))
 		characters = Set(alphabet)
 		keep = [label for (label, code) in enumerate(labels(model)) if isempty(code) || code in characters]
 		removed_characters = [code for code in labels(model) if !isempty(code) && !(code in characters)]
@@ -732,13 +749,13 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	elseif resize === :reset
 		# PyLaia's pretraining with a new alphabet: the characters of the training texts, in their order of first
 		# appearance, and an output layer drawn anew
-		alphabet = unique(string(c) for line in train for c in line.text)
+		alphabet = unique(string(c) for line in train for c in units(line.text))
 		characters = Set(alphabet)
 		removed_characters = [code for code in labels(model) if !isempty(code) && !(code in characters)]
 		missing_characters = [c for c in alphabet if !(c in codes)]
 		tuned = reset_labels(tuned, alphabet, rng)
 	elseif !isempty(failing)
-		missing_characters = sort([c for c in Set(string(c) for line in train for c in line.text) if !(c in codes)])
+		missing_characters = sort([c for c in Set(string(c) for line in train for c in units(line.text)) if !(c in codes)])
 	end
 	resize === :reset || (tuned = add_labels(tuned, missing_characters, rng))
 	# the steps of KrakenMuon's cosine, Lightning's estimate: the epochs times the batches of an epoch, of all the lines,

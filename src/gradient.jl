@@ -12,10 +12,13 @@
 
 The labels of `text` in the codec of `model`, as Kraken's codec encodes a training text: at each place the longest
 text of the codec of more than one character that starts there, else the character alone. A character the codec does
-not have is an error.
+not have is an error. For a model with a token separator ([`token_separator`](@ref)), the label of each token.
 """
 function encode(model::AbstractRecogniser, text::AbstractString)
 	labels = Dict(code => label - 1 for (label, code) in enumerate(Seshat.labels(model)) if !isempty(code))
+	separator = token_separator(model)
+	separator === nothing || return [get(() -> throw(ArgumentError("The token $(repr(token)) of $(repr(text)) is not in the codec of the model.")),
+		labels, token) for token in text_tokens(text, separator)]
 	longer = sort([code for code in keys(labels) if length(code) > 1]; by = length, rev = true)
 	out = Int[]
 	i = firstindex(text)

@@ -435,6 +435,26 @@ end
 				report.epochs[1].accuracy, report.epochs[1].loss, report.epochs[1].accuracy, DATA, DATA)
 	end
 
+	@testset "fine_tune on tokens separated by spaces, each token one label, and the tokens read joined by a space" begin
+		model = load_model(:catmus_medieval)
+		texts = Dict("l1" => "clef-G2 note-C4_quarter", "l2" => "note-C4_quarter barline", "l3" => "barline", "l4" => "barline")
+		written = write_texts(joinpath(DATA, "page.alto.xml"), joinpath(mktempdir(), "page.alto.xml"), texts;
+			image = joinpath(DATA, "page.png"))
+		tokens = ["barline", "clef-G2", "note-C4_quarter"]
+		tuned, report = fine_tune(model, [written]; validation = [written], separator = " ", resize = :new, epochs = 1,
+			batch_size = 2, verbose = false, rng = Xoshiro(1))
+		code(token) = findfirst(==(token), tuned.codec) - 1
+		read = [Character(t, 0, 0, 1.0f0) for t in ("clef-G2", "note-C4_quarter")]
+		saved = load_model(save_model(joinpath(mktempdir(), "tokens.safetensors"), tuned))
+		@test (missing_characters(model, [written]; separator = " "), token_separator(model), token_separator(tuned),
+				sort(filter(!isempty, tuned.codec)), Seshat.encode(tuned, "clef-G2  note-C4_quarter"), transcription(tuned, read),
+				transcription(read), token_separator(saved), report.added_characters, length(report.epochs)) ==
+			(tokens, nothing, " ", tokens, [code("clef-G2"), code("note-C4_quarter")], "clef-G2 note-C4_quarter",
+				"clef-G2note-C4_quarter", " ", ["clef-G2", "note-C4_quarter", "barline"], 1)
+		@test_throws ArgumentError Seshat.encode(tuned, "clef-F4")
+		@test_throws ArgumentError with_token_separator(DrawnRecogniser(), " ")
+	end
+
 	@testset "lines chosen by hand for training, validation and testing" begin
 		page = joinpath(DATA, "page.alto.xml")
 		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])

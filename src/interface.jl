@@ -124,6 +124,32 @@ default `nothing`.
 default_normalisation(model::AbstractRecogniser) = nothing
 
 """
+	token_separator(model::AbstractRecogniser) -> Union{String, Nothing}
+
+The text that separates the tokens of the texts of `model`, each token one label of its codec, as the symbols of a
+score are written (`"clef-G2 note-C4_quarter"`), or `nothing`, a text whose labels are its characters, as Kraken's
+codec encodes it: by default `nothing`. A model with a separator reads its tokens joined by it.
+"""
+token_separator(model::AbstractRecogniser) = nothing
+
+"""
+	with_token_separator(model::AbstractRecogniser, separator) -> AbstractRecogniser
+
+`model` with the token separator `separator` ([`token_separator`](@ref)), or with none for `nothing`. Only a model in
+Kraken's format takes one; for the others, `nothing` gives `model` as it is.
+"""
+with_token_separator(model::AbstractRecogniser, separator::Union{Nothing, AbstractString}) = separator === nothing ? model :
+	throw(ArgumentError("A token separator is for a model in Kraken's format (LineRecogniser), not $(typeof(model))."))
+
+"""
+The units of `text` that are the labels of a model with the token separator `separator`: the text itself, its
+characters, for `nothing`, else its tokens, the parts between separators, those left empty dropped.
+"""
+text_tokens(text::AbstractString, separator::Nothing) = text
+text_tokens(text::AbstractString, separator::AbstractString) = String.(split(text, separator; keepempty = false))
+text_tokens(model::AbstractRecogniser, text::AbstractString) = text_tokens(text, token_separator(model))
+
+"""
 	segment_output(model::AbstractSegmenter, output, prepared, image; path = "", text_direction = "horizontal-lr")
 		-> Segmentation
 

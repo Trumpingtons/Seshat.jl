@@ -14,10 +14,10 @@ function reading_view(reading::Reading, search::Union{Nothing, LexiconSearch})
 		end
 		cut, steps = reading.cuts[i], size(output, 2)
 		characters = search === nothing ? decode(model, output) : lexicon_beam_search(search, output)
-		reading.reorder && (characters = logical_order(characters, reading.base_direction))
+		reading.reorder && token_separator(model) === nothing && (characters = logical_order(characters, reading.base_direction))
 		inks = reading.colours ? word_colours(model, cut, steps, characters; red_share = reading.red_share) : fill(:none, length(characters))
 		positions = [(step_position(model, cut, steps, c.first), step_position(model, cut, steps, c.last)) for c in characters]
-		predictions[i] = Prediction(reading.ids[i], transcription(characters), characters, inks, positions, steps, decoding)
+		predictions[i] = Prediction(reading.ids[i], transcription(model, characters), characters, inks, positions, steps, decoding)
 	end
 	predictions
 end
