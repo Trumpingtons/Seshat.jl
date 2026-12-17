@@ -208,7 +208,7 @@ end
 
 """
 	align_text(model, image, lines, transcription; equivalents, restore = "", exclude = nothing, max_cer = 0.15,
-	           split_words = false)
+	           split_words = false, hyphens_rejoined = false)
 	align_text(model, page::Page, transcription; ...)
 	    -> Vector{AlignedLine}
 
@@ -227,11 +227,16 @@ transcription writes their equivalent.
 A line is left out of the authoritative transcription (its `ground_truth` is `""`, which `fine_tune` skips) when the model reads
 nothing in it, when the transcription does not have it (a running head, a catchword, a signature, a letter of a
 diagram), when its text matches the regular expression `exclude` (marks of the transcription the page does not print),
-when it starts or ends inside a word of the transcription (unless `split_words`), or when its text differs from its
+when it starts or ends inside a word of the transcription (unless `split_words`; a space, a hyphen, an en dash or an em
+dash is the edge of a word), or when its text differs from its
 reading by more than `max_cer` of its characters, in the transcription's forms.
 
 With `split_words`, a line may start or end inside a word: books that break words at the end of a line without a
 hyphen, as Sanskrit printed in Devanagari breaks its compounds, have their lines kept where the alignment cuts them.
+
+With `hyphens_rejoined`, the transcription writes a word broken at the end of a line whole, without the hyphen the
+page prints, as Wikisource does ([`proofread_text`](@ref)): a line whose reading ends in a hyphen and whose part of the
+transcription ends inside a word gets the hyphen the model reads, and the next line may start inside that word.
 
 ```julia
 model = load_model("catmus-print-fondue-large.mlmodel")
@@ -242,15 +247,19 @@ write_texts("p024.alto.xml", "p024.gt.xml", aligned)
 """
 function align_text(model::AbstractRecogniser, image, lines::Vector{TextLine}, transcription::AbstractString;
 		equivalents = PRINT_EQUIVALENTS, restore = "", exclude::Union{Nothing, Regex} = nothing, max_cer::Real = 0.15,
-		split_words::Bool = false)
+		split_words::Bool = false, hyphens_rejoined::Bool = false)
 	readings = [p.text for p in recognise(model, image, lines)]
 	a = collect(collapsed(transcription))
 	n = length(a)
 	b, joins, spans = joined_readings(readings, equivalents)
 	bounds = aligned_boundaries(a, b, joins; split_words)
-	starts_word(k) = k == 0 || a[k] == ' ' || a[k] == '-' || a[k + 1] == ' '
-	ends_word(k) = k == n || a[k + 1] == ' ' || a[k] == '-' || a[k] == ' '
+	# a space, a hyphen, an en dash or an em dash ("fingers,—a groan") is the edge of a word
+	edge(c) = c == ' ' || c == '-' || c == '–' || c == '—'
+	starts_word(k) = k == 0 || edge(a[k]) || edge(a[k + 1])
+	ends_word(k) = k == n || edge(a[k + 1]) || edge(a[k])
 	out = AlignedLine[]
+	# whether the line before ends in a word broken with a hyphen the transcription leaves out
+	broken = false
 	for (line, reading, span) in zip(lines, readings, spans)
 		text = ""
 		inside = false
@@ -258,10 +267,14 @@ function align_text(model::AbstractRecogniser, image, lines::Vector{TextLine}, t
 			# the line starts at the boundary before its first character (after the joining space) and ends after its last
 			start = join_boundary(a, bounds[first(span)])
 			stop = join_boundary(a, bounds[last(span) + 1])
+			printed = collapsed(reading)
+			breaks = hyphens_rejoined && stop > start && last(printed) in LINE_HYPHENS && !ends_word(stop)
 			if stop > start
 				text = String(strip(String(a[start + 1:stop])))
-				inside = !split_words && (!starts_word(start) || !ends_word(stop))
+				breaks && (text *= string(last(printed)))
+				inside = !split_words && (!(starts_word(start) || broken) || !(ends_word(stop) || breaks))
 			end
+			broken = breaks
 		end
 		r = folded(collapsed(reading), equivalents)
 		cer = isempty(text) ? nothing : edit_distance(collect(text), r) / length(text)

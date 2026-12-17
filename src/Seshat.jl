@@ -47,6 +47,7 @@ export model_artifact, download_models, install_model
 export word_colours, ink_colour, cut_columns, ink_colours
 export load_segmenter, Segmentation, Region, segment, write_alto, write_page_xml, nlbin
 export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
+export ProofreadPage, proofread_page, proofread_pages, proofread_text, download_scan, align_wikisource
 export new_model, KRAKEN_RECOGNITION_SPEC, KRAKEN_SEGMENTATION_SPEC, TESSERACT_SPEC
 export save_adapter, load_adapter
 export ctc_loss, ctc_gradient, fine_tune, token_separator, with_token_separator, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
@@ -105,6 +106,7 @@ include("unicode_scripts.jl")
 include("recognise.jl")
 include("colours.jl")
 include("alignment.jl")
+include("wikisource.jl")
 include("words.jl")
 include("line_words.jl")
 include("baselines.jl")

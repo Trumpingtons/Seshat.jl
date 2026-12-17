@@ -1592,6 +1592,95 @@ write_texts("p024.alto.xml", "p024.gt.xml", aligned)
 \end{verbatim}
 }
 
+\section{Wikisource as a training ground}
+The Wikisources, one for each of many languages, hold scanned books together with their text, page by page.
+Each page of a book's scan has its own text, which the wiki's editors type or correct and then proofread. The wiki
+records how far a page is done: without text (level 0), not proofread (1), problematic (2), proofread (3) or validated,
+that is proofread a second time by another editor (4). Proofread and validated pages are a large store of authoritative
+transcriptions, of printed books in many scripts and languages. They lack one thing a model needs to train: the
+text is not cut into the lines of the page. Seshat fetches the pages, finds their lines and cuts the text into them with
+\fn{align\_text}, ready for \fn{fine\_tune}:
+\begin{itemize}
+\item \textbf{The pages.} \fn{proofread\_pages} lists the pages of a book from its index page (\texttt{Index:} followed
+  by the scanned file's name), in the book's order, keeping those proofread or validated (\texttt{levels = 3:4}).
+  \fn{proofread\_page} fetches one page by its title. Each comes back as a \fn{ProofreadPage}: its wiki, title,
+  revision, level, wikitext, scanned file with the file's SHA-1, and the address of the page's image.
+\item \textbf{A pinned revision.} Editors keep changing the pages. \fn{proofread\_page} with \texttt{revision} gives the
+  page's text as it was at that revision, whatever was changed later, and the SHA-1 shows whether the scan has been
+  replaced since.
+\item \textbf{The scan.} Wikimedia serves the image of a page only at certain widths: 960, 1,280, 1,920 and 3,840
+  pixels, among smaller ones. Seshat takes the widest that is not wider than the scanned file, and 960 pixels at least.
+\item \textbf{The text the page prints.} \fn{proofread\_text} turns the wikitext into the text the page prints. It leaves out the
+  header and footer, which hold the running head and the page number. Each template becomes the text it shows, apart
+  from those that print no text (a gap, a rule) and the arguments that give a language or a size. Links become
+  the text they show, and images and categories are dropped. Tables become their cells. Tags, the marks of bold and
+  italic and HTML entities are removed or replaced by their characters.
+\item \textbf{Lines, and their text.} \fn{align\_wikisource} downloads the scan of each page into a folder, finds its
+  lines with a segmenter, writes them to an ALTO file beside the image, and cuts the page's text into them with
+  \fn{align\_text}, using a reading model's readings of the lines. Each line kept gets its part of the text as its
+  authoritative transcription. A line the text does not have, such as the running head or the page number, gets
+  none, and so does a line whose text differs from the model's reading in more than \texttt{max\_cer} of its characters.
+\item \textbf{A record.} The folder also gets \texttt{wikisource.toml}. For each page it records the wiki, title,
+  revision, level, scanned file and its SHA-1, the image and the ALTO file, and the number of lines found and kept.
+  For the lines left out it gives how many there were for each reason. With the title and revision,
+  \fn{proofread\_page} gives the same text again.
+\end{itemize}
+Three habits of Wikisource stand between its text and the page's lines, and Seshat deals with each:
+\begin{itemize}
+\item \textbf{Words broken at the end of a line.} Wikisource writes a word that the page breaks at the end of a line
+  whole, without the hyphen. With \texttt{hyphens\_rejoined = true}, which \fn{align\_wikisource} sets, \fn{align\_text}
+  gives the line its hyphen back, the one the model reads there, and lets the next line start inside the word. Without
+  that, both lines would be left out as starting or ending inside a word. A word broken across two pages is written
+  with templates (\texttt{\{\{hws|ex|example\}\}} on the first page, \texttt{\{\{hwe|ample|example\}\}} on the next):
+  \fn{proofread\_text} gives the first part with its hyphen and the second part alone, as each page prints them.
+\item \textbf{Footnotes.} The wikitext keeps a footnote (\texttt{<ref>...</ref>}) where it is called, while the page
+  prints it at the foot. \fn{proofread\_text} moves the footnotes to the end of the text (\texttt{footnotes = true}),
+  or leaves them out. The mark of a footnote in the text is not there: the wiki numbers the notes itself. A line that
+  prints a mark therefore differs from its text by that mark, which the bound \texttt{max\_cer} allows.
+\item \textbf{The header and footer.} They are left out of the text, so the lines of the running head and the page
+  number find no text and are left out, as \texttt{absent}.
+\end{itemize}
+The transcription is Wikisource's, with its conventions: English Wikisource, for instance, writes straight quotation
+marks where the page prints curly ones. A model trained on it learns those conventions too.
+{\small\begin{verbatim}
+pages = proofread_pages("en.wikisource.org",
+    "Index:Frankenstein, or the Modern Prometheus (Revised Edition, 1831).djvu")
+segmenter = load_segmenter(:default_segmentation)
+model = load_model(:catmus_print_large)
+files = align_wikisource(segmenter, model, pages[1:20], "frankenstein")
+tuned, report = fine_tune(model, files)
+\end{verbatim}
+}
+English Wikisource has the 1831 edition of Mary Shelley's \emph{Frankenstein}: of its 220 scanned pages, 213 are
+validated and 7 have no text. \fn{proofread\_pages} listed the 213 in 4 seconds. Pages 30 to 34 of the scan were then
+lined up with BLLA and CATMuS-Print [Large] on an Apple M4 with 16 GB of memory.
+Downloading, finding the lines and lining up took 40.5 seconds for the five pages, with the models already loaded.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X*{6}{>{\raggedleft\arraybackslash}p{15mm}}@{}}
+\toprule
+\textbf{Page of the scan} & \textbf{Lines found} & \textbf{Kept} & \textbf{Absent} & \textbf{Above \texttt{max\_cer}} & \textbf{Inside a word} & \textbf{Kept without hyphens back} \\
+\midrule
+30 & 42 & 40 & 2 & 0 & 0 & 34 \\
+31 & 41 & 36 & 2 & 2 & 1 & 30 \\
+32 & 41 & 38 & 2 & 1 & 0 & 30 \\
+33 & 42 & 40 & 2 & 0 & 0 & 33 \\
+34 & 42 & 39 & 2 & 1 & 0 & 35 \\
+\midrule
+All five & 208 & 193 & 10 & 4 & 1 & 162 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Of the 208 lines found, 193 got an authoritative transcription, 10,211 characters in all. The model's readings of these
+lines differ from it by 0.58\% of their characters on average, and 165 of them match it exactly. The ten lines absent
+are the running head and the page number of each page. The four above \texttt{max\_cer} are lines the model misread:
+\texttt{ce Yes.} for \texttt{"Yes."}, \texttt{August 13th,4} for \texttt{August 13th, 17—.}, \texttt{fashion ?}
+for \texttt{fashion?"}, and \texttt{Maing music.} for \texttt{duing music.}, the end of \emph{soul-subduing}, broken
+at the line before. The line inside a word ends in \texttt{mine.}, where the text has \texttt{mine."}, with a
+closing quotation mark the model did not read: cutting the text before the mark would have given the line a text the
+page does not print. Without the hyphens given back, 31 more lines would have been left out, each ending or starting
+inside a word Wikisource writes whole. A line break at an en or em dash between two words (\texttt{fingers,—a groan})
+is at the edge of a word, as at a space or a hyphen.
+
 \part{Training further}
 \section{Fine-tuning}
 A model trained on many manuscripts reads a new one fairly well; trained a little further on a few transcribed pages of
