@@ -2124,9 +2124,12 @@ Tesseract, drawn by Tesseract's own generator, has the very weights \texttt{lstm
 was checked}). A new TrOCR model of TrOCR Medieval Base's size needs many transcribed lines to learn to read. The
 models of PARSeq, PaddleOCR-VL and PP-DocLayoutV4, large Transformers published already trained, are fine-tuned only.
 
-\textbf{The tokens of a new TrOCR model.} TrOCR writes a text as a sequence of tokens, pieces of words from a fixed
-list, and has one output for each. The list is chosen when the model is made, and three are offered
-(\texttt{tokens}):
+\textbf{The tokens of a new TrOCR model.} A model that reads lines has a list of what it can write, and one output for
+each item of it. A model of Kraken's or PyLaia's writes characters: a new one takes its list from the characters of
+the transcriptions it is given, one output for each character. TrOCR writes a text as a sequence of tokens, pieces of
+text from a single byte or letter to a whole word such as `` the'', from a fixed list kept in its
+\texttt{tokenizer.json}, its last layer one output for each. The list is chosen when the model is made, and three are
+offered (\texttt{tokens}):
 
 \begin{valuetable}{@{}P{30mm} L P{30mm}@{}}
 \texttt{tokens} & The tokens & Size with TrOCR Medieval Base \\ \midrule
@@ -2143,6 +2146,26 @@ early spellings and the tokens of music among them. Seshat encodes a text in the
 other than \texttt{base}'s, writes in \texttt{tokenizer\_config.json} that transformers leaves the spaces of a text as
 they are, as Seshat then reads them. The special tokens, the start, the padding and the end, are numbered 0, 1 and 2
 in all three, as TrOCR's configuration has them.
+
+A list learnt from English writes other scripts in more tokens. The tokens of seven lines, by TrOCR Medieval Base's
+own and by XLM-RoBERTa's, each a share of the line's characters:
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{14mm} >{\raggedleft\arraybackslash}p{24mm} >{\raggedleft\arraybackslash}p{24mm}@{}}
+Line & Characters & \texttt{:base}, tokens a character & \texttt{:xlm\_roberta}, tokens a character \\ \midrule
+English: \emph{It was the best of times, it was the worst of times.} & 52 & 0.27 & 0.27 \\
+Latin: \emph{In principio creavit Deus caelum et terram.} & 43 & 0.33 & 0.23 \\
+Latin: \emph{Terra autem erat inanis et vacua, \ldots} & 66 & 0.36 & 0.32 \\
+Latin with marks of abbreviation: {\junicode Dñs noster ihũs xp̃s \ldots} & 35 & 0.91 & 0.60 \\
+Russian: \emph{В начале было Слово, \ldots} & 59 & 1.03 & 0.27 \\
+Arabic: the first verse of John's Gospel & 40 & 0.90 & 0.25 \\
+Polytonic Greek: {\junicode Ἐν ἀρχῇ ἦν ὁ λόγος, \ldots} & 70 & 1.29 & 0.60 \\
+\end{valuetable}
+\noindent RoBERTa's tokens write English and Latin in about a third of a token a character, and Russian, Arabic,
+polytonic Greek and the marks of abbreviation in about one, several bytes of a letter often each a token: a line is a
+sequence three or four times as long, which the decoder writes a token at a time, so that training and reading are
+slower, and the model must learn to put the pieces of each character together, which needs more lines. For a script
+or a spelling far from English, a BPE trained on the pages the model is to read is therefore usually the better
+list: their frequent letters, marks of abbreviation and words become tokens of their own, and the list, of the size
+chosen, is smaller than RoBERTa's or XLM-RoBERTa's.
 
 \section{Saving a fine-tuned model}
 \fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
