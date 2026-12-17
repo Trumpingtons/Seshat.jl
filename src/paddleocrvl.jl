@@ -251,43 +251,6 @@ function paddleocrvl_input(image::AbstractArray{<:Real, 3}; min_pixels::Int = 11
 	x
 end
 
-"""
-The learned positions of the encoder (width, 27, 27) interpolated to a grid of `rows` by `columns` patches, as
-PyTorch's bilinear `interpolate` without aligned corners computes them: one column for each patch, row by row.
-"""
-function paddleocrvl_positions(position::Array{Float32, 3}, rows::Int, columns::Int)
-	width, across, down = size(position)
-	function sources(n, out)
-		scale = Float32(n) / Float32(out)
-		map(0:out - 1) do i
-			real = max(scale * (Float32(i) + 0.5f0) - 0.5f0, 0.0f0)
-			i0 = unsafe_trunc(Int, real)
-			lambda1 = min(max(real - Float32(i0), 0.0f0), 1.0f0)
-			(i0 + 1, i0 + (i0 < n - 1 ? 1 : 0) + 1, 1.0f0 - lambda1, lambda1)
-		end
-	end
-	ys, xs = sources(down, rows), sources(across, columns)
-	out = Matrix{Float32}(undef, width, rows * columns)
-	@inbounds for r in 1:rows, c in 1:columns
-		y0, y1, h0, h1 = ys[r]
-		x0, x1, w0, w1 = xs[c]
-		j = (r - 1) * columns + c
-		@simd for d in 1:width
-			out[d, j] = h0 * (w0 * position[d, x0, y0] + w1 * position[d, x1, y0]) + h1 * (w0 * position[d, x0, y1] + w1 * position[d, x1, y1])
-		end
-	end
-	out
-end
-
-"""GELU of the tanh approximation, as PyTorch's `gelu(approximate = "tanh")`, in place."""
-function paddleocrvl_gelu_tanh!(y::AbstractArray{Float32})
-	@inbounds for i in eachindex(y)
-		x = y[i]
-		y[i] = 0.5f0 * x * (1.0f0 + tanh(0.7978846f0 * (x + 0.044715f0 * x * x * x)))
-	end
-	y
-end
-
 """The embeddings of the tokens `tokens` (ids from 0), one column each, as Float32."""
 paddleocrvl_embedding(network, tokens::AbstractVector{Int}) = paddleocrvl_widen(network.embedding[:, tokens .+ 1])
 
@@ -295,74 +258,58 @@ paddleocrvl_widen(w::Matrix{Float32}) = w
 paddleocrvl_widen(w::Matrix{UInt16}) = bf16.(w)
 
 """
-	paddleocrvl_encode(network, x; layers = length(network.vision_layers)) -> Matrix{Float32}
+	paddleocrvl_embed_patches(network, x) -> (embedded, patches, rows, columns)
 
-The image `x` (width, height, 3), as `paddleocrvl_input` prepares it, encoded by the vision encoder of `network`: one
-column for each patch, row by row, after the last normalisation; or, with fewer `layers`, the output of that layer,
-before it.
+The patches of the image `x` (width, height, 3), as `paddleocrvl_input` prepares it, of a grid of `rows` by `columns`,
+embedded by the vision encoder of `network` (`embedded`, one column for each patch, row by row): each patch's values
+(`patches`) by `patch_weight` and `patch_bias`, plus the learned positions interpolated to the grid
+([`bilinear_grid`](@ref)).
 """
-function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::Array{Float32, 3}; layers::Int = length(network.vision_layers))
+function paddleocrvl_embed_patches(network::PaddleOCRVLNetwork, x::AbstractArray{Float32, 3})
 	p = network.patch
 	columns, rows = size(x, 1) ÷ p, size(x, 2) ÷ p
-	n = rows * columns
-	patches = Matrix{Float32}(undef, p * p * 3, n)
-	for row in 0:rows - 1, column in 0:columns - 1
-		# each patch's values by band, row and column, as PyTorch flattens the weights of its convolution
-		patches[:, row * columns + column + 1] = vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
-	end
-	width = length(network.patch_bias)
-	h = project_transposed!(Matrix{Float32}(undef, width, n), network.patch_weight, network.patch_bias, patches)
-	h .+= paddleocrvl_positions(network.position, rows, columns)
-	# the rotary angles of each patch: its row, then its column, by each frequency, for each half of a head
-	f = length(network.vision_inv_freq)
-	angles = Matrix{Float32}(undef, 2f, n)
-	for row in 0:rows - 1, column in 0:columns - 1
-		j = row * columns + column + 1
-		for i in 1:f
-			angles[i, j] = Float32(row) * network.vision_inv_freq[i]
-			angles[f + i, j] = Float32(column) * network.vision_inv_freq[i]
-		end
-	end
-	cosines, sines = cos.(angles), sin.(angles)
-	size_head = width ÷ network.vision_heads
-	normed, q, k, v, heads, projected = (Matrix{Float32}(undef, width, n) for _ in 1:6)
-	hidden = Matrix{Float32}(undef, length(first(network.vision_layers).fc1_bias), n)
-	scores = Matrix{Float32}(undef, n, n)
-	for layer in network.vision_layers[1:layers]
-		layer_norm!(normed, layer.norm1, h)
-		rotate_half!(project_transposed!(q, layer.q_weight, layer.q_bias, normed), cosines, sines, size_head)
-		rotate_half!(project_transposed!(k, layer.k_weight, layer.k_bias, normed), cosines, sines, size_head)
-		project_transposed!(v, layer.v_weight, layer.v_bias, normed)
-		grouped_attention!(heads, q, k, v, network.vision_heads, network.vision_heads, size_head; scores)
-		h .+= project_transposed!(projected, layer.out_weight, layer.out_bias, heads)
-		layer_norm!(normed, layer.norm2, h)
-		paddleocrvl_gelu_tanh!(project_transposed!(hidden, layer.fc1_weight, layer.fc1_bias, normed))
-		h .+= project_transposed!(projected, layer.fc2_weight, layer.fc2_bias, hidden)
-	end
-	layers < length(network.vision_layers) && return h
-	layer_norm!(normed, network.post_norm, h)
+	patches = image_patches(x, p)
+	embedded = project_transposed!(Matrix{Float32}(undef, length(network.patch_bias), rows * columns), network.patch_weight,
+		network.patch_bias, patches)
+	embedded .+= bilinear_grid(network.position, rows, columns)
+	embedded, patches, rows, columns
+end
+
+"""
+The rotary cosines and sines of the vision encoder of `network` (head size ÷ 2, patches) for a grid of `rows` by
+`columns` patches, row by row: of each patch, its row by each frequency, then its column by each, as
+[`sectioned_rotary_angles`](@ref) turns two sections.
+"""
+function paddleocrvl_vision_angles(network::PaddleOCRVLNetwork, rows::Int, columns::Int)
+	f = network.vision_inv_freq
+	positions = [i == 1 ? r : c for i in 1:2, c in 0:columns - 1, r in 0:rows - 1]
+	sectioned_rotary_angles([f; f], (length(f), length(f)), reshape(positions, 2, :))
+end
+
+"""
+	paddleocrvl_encode(network, x; layers = length(network.vision_layers)) -> Matrix{Float32}
+
+The image `x` (width, height, 3), as `paddleocrvl_input` prepares it, encoded by the vision encoder of `network`, as
+[`vision_encoder_forward`](@ref) computes one of the SigLIP family: one column for each patch, row by row, after the
+last normalisation; or, with fewer `layers`, the output of that layer, before it.
+"""
+function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::Array{Float32, 3}; layers::Int = length(network.vision_layers))
+	embedded, _, rows, columns = paddleocrvl_embed_patches(network, x)
+	cosines, sines = paddleocrvl_vision_angles(network, rows, columns)
+	first(vision_encoder_forward(view(network.vision_layers, 1:layers), embedded; heads = network.vision_heads, cosines, sines,
+		activation = :gelu_tanh, norm = layers == length(network.vision_layers) ? network.post_norm : nothing, keep = false))
 end
 
 """
 	paddleocrvl_project(network, encoded, rows, columns) -> Matrix{Float32}
 
 The encoded patches `encoded` of a grid of `rows` by `columns` joined by the projector of `network` into the
-decoder's tokens of the image: normalised, each 2 by 2 block of patches side by side (its top row, then its bottom
-one), then `linear1`, GELU and `linear2`; one column for each block, row by row.
+decoder's tokens of the image, as [`patch_merger_forward`](@ref) joins them: normalised, each 2 by 2 block of patches
+side by side (its top row, then its bottom one), then `linear1`, GELU and `linear2`; one column for each block, row by
+row.
 """
-function paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatrix{Float32}, rows::Int, columns::Int)
-	m = network.merge
-	width = size(encoded, 1)
-	normed = layer_norm!(similar(encoded), network.pre_norm, encoded)
-	down, across = rows ÷ m, columns ÷ m
-	joined = Matrix{Float32}(undef, width * m * m, down * across)
-	for r in 0:down - 1, c in 0:across - 1, i in 0:m - 1, j in 0:m - 1
-		joined[(i * m + j) * width + 1:(i * m + j + 1) * width, r * across + c + 1] = view(normed, :, (r * m + i) * columns + c * m + j + 1)
-	end
-	hidden = trocr_gelu!(project_transposed!(Matrix{Float32}(undef, length(network.linear1_bias), size(joined, 2)),
-		network.linear1_weight, network.linear1_bias, joined))
-	project_transposed!(Matrix{Float32}(undef, length(network.linear2_bias), size(joined, 2)), network.linear2_weight, network.linear2_bias, hidden)
-end
+paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatrix{Float32}, rows::Int, columns::Int) =
+	first(patch_merger_forward(network, encoded, rows, columns; activation = :gelu, keep = false))
 
 """
 The keys and values the decoder's layers have computed of the tokens so far (`keys[l]` and `values[l]`, (kv heads ×

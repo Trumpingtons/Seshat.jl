@@ -22,9 +22,21 @@ function layer_forward(layer::Convolution, x::Array{Float32, 4}, len::Int, seed,
 	y, sequence_length(layer, x, y, len), (x, y, dims)
 end
 
-"""`y` through the activation `name`, in place, as [`activate`](@ref) computes it."""
+"""
+`y` through the activation `name`, in place, as [`activate`](@ref) computes it; or, those of Transformers, `:gelu_tanh`,
+GELU of the tanh approximation (SigLIP's `gelu_pytorch_tanh`, [`gelu_tanh!`](@ref)), `:gelu`, GELU of erf
+(transformers' `GELUActivation`, [`trocr_gelu!`](@ref)), and `:quick_gelu`, `x σ(1.702 x)` (CLIP's).
+"""
 function activate!(y::Array{Float32}, name::Symbol)
-	if name === :relu
+	if name === :gelu_tanh
+		gelu_tanh!(y)
+	elseif name === :gelu
+		trocr_gelu!(y)
+	elseif name === :quick_gelu
+		@inbounds @simd for i in eachindex(y)
+			y[i] = y[i] / (1.0f0 + exp(-1.702f0 * y[i]))
+		end
+	elseif name === :relu
 		y .= NNlib.relu.(y)
 	elseif haskey(LEAKY_SLOPES, name)
 		y .= NNlib.leakyrelu.(y, LEAKY_SLOPES[name])

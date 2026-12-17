@@ -288,6 +288,13 @@ normalisation, grouped-query attention, rotary positions, of one section or of t
 being written in another language, with a backward pass of its own. The files of `test/data/causal_decoder`, a decoder of
 random weights, its gradients and those of LoRA adapters, were made by transformers 5.27.1, peft 0.22.0 and PyTorch 2.14.0.
 
+`src/vision_encoder.jl` follows Hugging Face's transformers 5.27.1 (`models/siglip`, `models/paddleocr_vl`), Copyright The
+HuggingFace Team and The PaddlePaddle Team, under the Apache License 2.0, in a vision encoder of the SigLIP family (its layer
+normalisations, attention with rotary positions in two dimensions, the GELU of its feed-forward layers and the bilinear
+interpolation of its learned positions) and the projector that joins its patches, changed in being written in another
+language, with a backward pass of its own. The files of `test/data/paddleocrvl_training`, a PaddleOCR-VL of random weights,
+its gradients and those of LoRA adapters, were made by transformers 5.27.1, peft 0.22.0 and PyTorch 2.14.0.
+
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
 (`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the

@@ -145,9 +145,11 @@ function rms_norm_saved!(y::AbstractMatrix{Float32}, inverse::AbstractVector{Flo
 	y
 end
 
-# The bias of a projection of `layer`, or nothing when the layer has none (Llama and ERNIE-4.5 have none; Qwen2 has
-# those of its queries, keys and values)
-decoder_bias(layer, name::Symbol) = hasproperty(layer, name) ? getproperty(layer, name) : nothing
+"""
+The bias `name` of `layer`, or `nothing` when it has none: the decoders of Llama and ERNIE-4.5 have none, Qwen2's
+those of its queries, keys and values.
+"""
+layer_bias(layer, name::Symbol) = hasproperty(layer, name) ? getproperty(layer, name) : nothing
 
 """
 	causal_decoder_forward(layers, x, cosines, sines, outputs; heads, kv_heads, head_size, eps, norm, output_weight)
@@ -185,9 +187,9 @@ function causal_decoder_forward(layers::AbstractVector, x::AbstractMatrix{Float3
 		input = copy(h)
 		inverse, normed = Vector{Float32}(undef, tokens), Matrix{Float32}(undef, width, tokens)
 		rms_norm_saved!(normed, inverse, layer.input_norm, h, eps)
-		q = project_transposed!(Matrix{Float32}(undef, rows_q, tokens), layer.q_weight, decoder_bias(layer, :q_bias), normed)
-		k = project_transposed!(Matrix{Float32}(undef, rows_kv, tokens), layer.k_weight, decoder_bias(layer, :k_bias), normed)
-		v = project_transposed!(Matrix{Float32}(undef, rows_kv, tokens), layer.v_weight, decoder_bias(layer, :v_bias), normed)
+		q = project_transposed!(Matrix{Float32}(undef, rows_q, tokens), layer.q_weight, layer_bias(layer, :q_bias), normed)
+		k = project_transposed!(Matrix{Float32}(undef, rows_kv, tokens), layer.k_weight, layer_bias(layer, :k_bias), normed)
+		v = project_transposed!(Matrix{Float32}(undef, rows_kv, tokens), layer.v_weight, layer_bias(layer, :v_bias), normed)
 		rotate_half!(q, cosines, sines, head_size)
 		rotate_half!(k, cosines, sines, head_size)
 		attended = grouped_attention!(Matrix{Float32}(undef, rows_q, tokens), q, k, v, heads, kv_heads, head_size;
@@ -310,6 +312,13 @@ function add_vector_gradient!(gradients::ParameterGradients, v::AbstractVector, 
 	gradients
 end
 
+"""The gradient of the `bias` of a layer whose output's gradient is `d`, each row's sum, added where `gradients` keeps it."""
+function add_bias_gradient!(gradients::ParameterGradients, bias::Union{Nothing, AbstractVector}, d::AbstractMatrix{Float32})
+	target = bias === nothing ? nothing : get(gradients.arrays, bias, nothing)
+	target === nothing || add_row_sums!(target, d)
+	gradients
+end
+
 """
 The backward pass of [`rms_norm_saved!`](@ref): from `dy`, the gradient of the normalised `y = weight .* x .* r` of
 each column of `x` (r its inverse root mean square, `inverse`), the gradient of `x` written into `dx`, or added to it
@@ -348,13 +357,14 @@ function rms_norm_backward!(dx::AbstractMatrix{Float32}, dy::AbstractMatrix{Floa
 end
 
 """
-The backward pass of [`grouped_attention!`](@ref) with `causal` from its start (each query sees the keys up to its
-own): from `dout` (heads × size, queries), the gradients of the queries `q` written into `dq` and of the keys `k` and
-values `v` into `dk` and `dv` (groups × size, keys), each head's softmax computed again from `q` and `k`.
+The backward pass of [`grouped_attention!`](@ref), with `causal` from its start (each query sees the keys up to its
+own), else each query seeing every key: from `dout` (heads × size, queries), the gradients of the queries `q` written
+into `dq` and of the keys `k` and values `v` into `dk` and `dv` (groups × size, keys), each head's softmax computed
+again from `q` and `k`.
 """
 function grouped_attention_backward!(dq::AbstractMatrix{Float32}, dk::AbstractMatrix{Float32}, dv::AbstractMatrix{Float32},
 		dout::AbstractMatrix{Float32}, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32},
-		heads::Int, groups::Int, size_head::Int)
+		heads::Int, groups::Int, size_head::Int; causal::Bool = true)
 	scale = Float32(size_head^-0.5)
 	per = heads ÷ groups
 	keys, queries = size(k, 2), size(q, 2)
@@ -366,8 +376,10 @@ function grouped_attention_backward!(dq::AbstractMatrix{Float32}, dk::AbstractMa
 		r = (h - 1) * size_head + 1:h * size_head
 		g = ((h - 1) ÷ per) * size_head + 1:((h - 1) ÷ per + 1) * size_head
 		LinearAlgebra.mul!(P, transpose(view(k, g, :)), view(q, r, :), scale, false)
-		@inbounds for j in 1:queries, i in j + 1:keys
-			P[i, j] = -Inf32
+		if causal
+			@inbounds for j in 1:queries, i in j + 1:keys
+				P[i, j] = -Inf32
+			end
 		end
 		trocr_softmax!(P)
 		d = view(dout, r, :)
@@ -444,8 +456,8 @@ function causal_decoder_backward!(gradients::ParameterGradients, dlogits::Abstra
 		# the rotary turn undone on the gradients: turned back by the same angles
 		rotate_half!(dq, saved.cosines, negative, head_size)
 		rotate_half!(dk, saved.cosines, negative, head_size)
-		for (weight, bias, d) in ((layer.q_weight, decoder_bias(layer, :q_bias), dq), (layer.k_weight, decoder_bias(layer, :k_bias), dk),
-				(layer.v_weight, decoder_bias(layer, :v_bias), dv))
+		for (weight, bias, d) in ((layer.q_weight, layer_bias(layer, :q_bias), dq), (layer.k_weight, layer_bias(layer, :k_bias), dk),
+				(layer.v_weight, layer_bias(layer, :v_bias), dv))
 			add_projection_gradient!(gradients, weight, d, s.normed)
 			bias === nothing || add_vector_gradient!(gradients, bias, vec(sum(d; dims = 2)))
 		end
@@ -491,10 +503,14 @@ function causal_decoder_linear_layers(layers::AbstractVector; prefix::AbstractSt
 	for (l, layer) in enumerate(layers)
 		for (part, field) in (("self_attn.q_proj", :q_weight), ("self_attn.k_proj", :k_weight), ("self_attn.v_proj", :v_weight),
 				("self_attn.o_proj", :o_weight), ("mlp.gate_proj", :gate_weight), ("mlp.up_proj", :up_weight), ("mlp.down_proj", :down_weight))
-			w = getproperty(layer, field)
-			w isa Matrix{Float32} || throw(ArgumentError("The weights of $(prefix)$(l - 1).$(part) are not Float32, which LoRA merges its adapters into."))
-			push!(named, ("$(prefix)$(l - 1).$(part)", w, 1:size(w, 2), true))
+			push!(named, float_linear_layer("$(prefix)$(l - 1).$(part)", getproperty(layer, field)))
 		end
 	end
 	named
+end
+
+"""A linear layer `(name, weight, columns, true)` as [`lora`](@ref) takes it, of a weight held (inputs, outputs) in `Float32`."""
+function float_linear_layer(name::AbstractString, w::AbstractMatrix)
+	w isa Matrix{Float32} || throw(ArgumentError("The weights of $(name) are not Float32, which LoRA merges its adapters into."))
+	(String(name), w, 1:size(w, 2), true)
 end

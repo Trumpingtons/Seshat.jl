@@ -484,6 +484,69 @@ end
 			relative(vec(dx), lora_want["grad.inputs"].values) < 1.0e-4) == (((true, true, true), (true, true, true)), true, 15, true, true)
 	end
 
+	@testset "PaddleOCR-VL in training, its vision encoder, projector and decoder together: loss and gradients as PyTorch computes them, its weights in bfloat16 and Float32, and with peft's LoRA" begin
+		# test/data/paddleocrvl_training: a tiny PaddleOCR-VL (transformers 5.27.1's PaddleOCRVLForConditionalGeneration, a
+		# vision encoder and a decoder of two layers each), of random weights rounded to bfloat16, saved as PaddlePaddle
+		# publishes it; the summed cross-entropy of five tokens after a prompt holding an image of 6 by 8 patches, the
+		# gradients of every weight but the tokens' embeddings by PyTorch 2.14.0, and those of peft 0.22.0's adapters, rank 4
+		# and alpha 8 on every linear layer but the output layer, their B drawn at random
+		# (~/Documents/KrakenPY/reference/paddleocrvl_training/make_fixture.py)
+		norm = Seshat.LinearAlgebra.norm
+		folder = joinpath(DATA, "paddleocrvl_training")
+		reference = JSON.parsefile(joinpath(folder, "reference.json"))
+		_, want = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+		image = reshape(copy(want["image"].values), reverse(want["image"].shape)...)
+		prompt, text = Int.(reference["prompt"]), Int.(reference["text"])
+		relative(a, b) = norm(a .- b) / (norm(b) + 1.0f-6)
+		# every parameter of the network with its name in the file
+		function named(network)
+			e = "visual.vision_model."
+			n = Pair{String, Any}["$(e)embeddings.patch_embedding.weight" => network.patch_weight,
+				"$(e)embeddings.patch_embedding.bias" => network.patch_bias, "$(e)embeddings.position_embedding.weight" => network.position]
+			for (i, l) in enumerate(network.vision_layers), (part, w) in (("layer_norm1", l.norm1), ("layer_norm2", l.norm2))
+				push!(n, "$(e)encoder.layers.$(i - 1).$(part).weight" => w.weight, "$(e)encoder.layers.$(i - 1).$(part).bias" => w.bias)
+			end
+			for (i, l) in enumerate(network.vision_layers), (part, f) in (("self_attn.q_proj", :q), ("self_attn.k_proj", :k),
+					("self_attn.v_proj", :v), ("self_attn.out_proj", :out), ("mlp.fc1", :fc1), ("mlp.fc2", :fc2))
+				push!(n, "$(e)encoder.layers.$(i - 1).$(part).weight" => getproperty(l, Symbol(f, :_weight)),
+					"$(e)encoder.layers.$(i - 1).$(part).bias" => getproperty(l, Symbol(f, :_bias)))
+			end
+			push!(n, "$(e)post_layernorm.weight" => network.post_norm.weight, "$(e)post_layernorm.bias" => network.post_norm.bias,
+				"mlp_AR.pre_norm.weight" => network.pre_norm.weight, "mlp_AR.pre_norm.bias" => network.pre_norm.bias,
+				"mlp_AR.linear_1.weight" => network.linear1_weight, "mlp_AR.linear_1.bias" => network.linear1_bias,
+				"mlp_AR.linear_2.weight" => network.linear2_weight, "mlp_AR.linear_2.bias" => network.linear2_bias)
+			for (i, l) in enumerate(network.layers), (part, f) in (("input_layernorm", :input_norm), ("self_attn.q_proj", :q_weight),
+					("self_attn.k_proj", :k_weight), ("self_attn.v_proj", :v_weight), ("self_attn.o_proj", :o_weight),
+					("post_attention_layernorm", :post_norm), ("mlp.gate_proj", :gate_weight), ("mlp.up_proj", :up_weight),
+					("mlp.down_proj", :down_weight))
+				push!(n, "model.layers.$(i - 1).$(part).weight" => getproperty(l, f))
+			end
+			push!(n, "model.norm.weight" => network.norm, "lm_head.weight" => network.output_weight)
+		end
+		read_network = Seshat.paddleocrvl_network(folder)
+		full = map((read_network, Seshat.paddleocrvl_float32(read_network))) do network
+			parameters = named(network)
+			arrays = IdDict{Any, Any}(p => zeros(Float32, size(p)) for (_, p) in parameters)
+			loss = Seshat.paddleocrvl_gradient!(Seshat.ParameterGradients(; arrays), network, prompt, image, text)
+			worst = maximum(relative(vec(arrays[p]), want["grad.$(n)"].values) for (n, p) in parameters)
+			(abs(loss - reference["loss"]) < 1.0e-4, worst < 1.0e-4, length(parameters) == count(startswith("grad."), keys(want)))
+		end
+		# the image's tokens of the training forward pass as those of reading
+		tokens, _ = Seshat.paddleocrvl_image_forward(read_network, image)
+		reading = Seshat.paddleocrvl_project(read_network, Seshat.paddleocrvl_encode(read_network, image), 6, 8)
+		# peft's adapters on the linear layers of the encoder, the projector and the decoder
+		network = Seshat.paddleocrvl_float32(read_network)
+		linear = Seshat.paddleocrvl_linear_layers(network)
+		adapters = Seshat.lora(linear, [copy(l[2]) for l in linear]; rank = 4, alpha = 8)
+		Seshat.read_adapter!(adapters, Seshat.read_adapter(joinpath(folder, "lora"))[2])
+		_, lora_want = Seshat.read_safetensors(read(joinpath(folder, "lora", "reference.safetensors")), "reference")
+		loss = Seshat.paddleocrvl_gradient!(Seshat.ParameterGradients(; lora = adapters), network, prompt, image, text)
+		worst = maximum(relative(vec(permutedims(g)), lora_want["grad." * Seshat.lora_tensor_name(a, part)].values)
+			for a in adapters.adapters for (g, part) in ((a.dA, "lora_A"), (a.dB, "lora_B")))
+		@test (full, tokens == reading, abs(loss - reference["lora_loss"]) < 1.0e-4, length(adapters.adapters), worst < 1.0e-4) ==
+			(((true, true, true), (true, true, true)), true, true, 28, true)
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
