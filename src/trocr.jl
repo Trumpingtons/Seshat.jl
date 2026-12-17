@@ -100,7 +100,8 @@ const TROCR_GENERATION = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_le
 
 A recognition model of a TrOCR network, which reads a line as a whole ([`TrOCRNetwork`](@ref)): its `network`, the bytes
 of each of its tokens (`tokens`, from token 0), which of them are special, as the start and end of a text (`special`),
-its beam search (`generation`, as [`TROCR_GENERATION`](@ref)), how a line is cut (`reading`), its `metadata` and the folder it was read from (`folder`). Made by
+its beam search (`generation`, as [`TROCR_GENERATION`](@ref)), how a line is cut (`reading`), its `metadata`, the folder it
+was read from (`folder`) and how its tokens are read as a text (`decoding`, [`trocr_decoding`](@ref)). Made by
 [`load_trocr`](@ref) or [`load_ndlkotenocr`](@ref); run by `recognise`.
 
 With `reading = :trocr`, a line is cut as the box around its outline and scaled to the network's square by Pillow's
@@ -120,6 +121,21 @@ struct TrOCRRecogniser <: AbstractRecogniser
 	reading::Symbol
 	metadata::Dict{String, Any}
 	folder::String
+	decoding::NamedTuple{(:metaspace, :clean_up), Tuple{Bool, Bool}}
+end
+
+"""
+How the tokens of the tokenizer `tokenizer.json` at `path` are read as a text, as transformers decodes them: whether
+its decoder is Metaspace (`metaspace`), whose tokens write a space as ▁, the first token written without it, as
+XLM-RoBERTa's; and whether the spaces of `CLEAN_UP_TOKENIZATION` are dropped (`clean_up`), as the
+`clean_up_tokenization_spaces` of the `tokenizer_config.json` beside it says, and, without one, as Seshat reads the
+published TrOCR models.
+"""
+function trocr_decoding(path::AbstractString)
+	decoder = get(JSON.parsefile(path), "decoder", nothing)
+	settings = joinpath(dirname(path), "tokenizer_config.json")
+	clean_up = isfile(settings) ? get(JSON.parsefile(settings), "clean_up_tokenization_spaces", true) == true : true
+	(metaspace = decoder isa AbstractDict && get(decoder, "type", "") == "Metaspace", clean_up = clean_up)
 end
 
 function Base.show(io::IO, model::TrOCRRecogniser)
@@ -145,10 +161,12 @@ end
 """
 The bytes of each token of the tokenizer `tokenizer.json` at `path` (from token 0), and which of them are special: of
 a byte-level BPE, as RoBERTa's, each read from its text by the byte-level alphabet; of a WordPiece without a prefix of
-the pieces that continue a word, as NDLkotenOCR's, its text in UTF-8, as its decoder joins the tokens without spaces.
+the pieces that continue a word, as NDLkotenOCR's, its text in UTF-8, as its decoder joins the tokens without spaces;
+of a Unigram, as XLM-RoBERTa's, its text in UTF-8, ▁ written as a space ([`unigram_tokens`](@ref)).
 """
 function trocr_tokens(path::AbstractString)
 	t = JSON.parse(read(path, String))
+	unigram_model(t["model"]) && return unigram_tokens(t)
 	wordpiece = t["model"]["type"] == "WordPiece"
 	if wordpiece
 		get(t["decoder"], "type", "") == "WordPiece" && get(t["decoder"], "prefix", "##") == "" ||
@@ -417,7 +435,8 @@ function load_trocr(folder::AbstractString; start::Int = 2, generation::NamedTup
 		append!(tokens, [UInt8[] for _ in length(tokens) + 1:outputs])
 		append!(special, trues(outputs - length(special)))
 	end
-	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, config_generation(folder), generation), :trocr, Dict{String, Any}(metadata), abspath(folder))
+	TrOCRRecogniser(network, tokens, special, merge(TROCR_GENERATION, config_generation(folder), generation), :trocr, Dict{String, Any}(metadata), abspath(folder),
+		trocr_decoding(joinpath(folder, "tokenizer.json")))
 end
 
 # The beam search of the `config.json` of `folder`, those of its entries it has
@@ -458,7 +477,8 @@ function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{
 	published = MODELS[:ndlkotenocr_archive]
 	origin = Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
 		"training_data" => published.training_data, "references" => copy(published.references)))
-	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)), abspath(model_folder))
+	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)), abspath(model_folder),
+		(metaspace = false, clean_up = true))
 end
 
 # A TrOCR model reads single words when its metadata says so, as load_trocr marks Gujarati OCR
@@ -1233,18 +1253,22 @@ const CLEAN_UP_TOKENIZATION = [" .", " ?", " !", " ,", " ' ", " n't", " 'm", " '
 """
 The characters of the text of the tokens of `output`, each the token of its column, as transformers decodes them
 (`skip_special_tokens`, `clean_up_tokenization_spaces`): the special tokens dropped, the bytes of the others joined and
-read as UTF-8 (a byte that is not, U+FFFD), then the spaces of `CLEAN_UP_TOKENIZATION` dropped, as Python's `replace`
-finds them; each character's confidence the probability of its token, its `first` and `last` the columns of the
-tokens of its bytes.
+read as UTF-8 (a byte that is not, U+FFFD), of a tokenizer whose tokens write a space as ▁ (`model.decoding.metaspace`)
+the first without its spaces, as the decoder Metaspace writes it; then, unless `model.decoding.clean_up` is false, the
+spaces of `CLEAN_UP_TOKENIZATION` dropped, as Python's `replace` finds them; each character's confidence the
+probability of its token, its `first` and `last` the columns of the tokens of its bytes.
 """
 function decode(model::TrOCRRecogniser, output::AbstractMatrix{Float32})
 	bytes = UInt8[]
 	owner = Int[]
+	first_token = true
 	for (i, column) in enumerate(eachcol(output))
 		t = argmax(column) - 1
 		model.special[t + 1] && continue
-		append!(bytes, model.tokens[t + 1])
-		append!(owner, fill(i, length(model.tokens[t + 1])))
+		written = model.decoding.metaspace && first_token ? filter(!=(0x20), model.tokens[t + 1]) : model.tokens[t + 1]
+		first_token = false
+		append!(bytes, written)
+		append!(owner, fill(i, length(written)))
 	end
 	text = String(copy(bytes))
 	characters = Character[]
@@ -1254,7 +1278,7 @@ function decode(model::TrOCRRecogniser, output::AbstractMatrix{Float32})
 		first_column, last_column = owner[i], owner[last_byte]
 		push!(characters, Character(isvalid(c) ? string(c) : "�", first_column, last_column, maximum(view(output, :, first_column))))
 	end
-	for pattern in CLEAN_UP_TOKENIZATION
+	for pattern in (model.decoding.clean_up ? CLEAN_UP_TOKENIZATION : String[])
 		wanted = [string(c) for c in pattern]
 		kept = Character[]
 		k = 1

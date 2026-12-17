@@ -2077,7 +2077,8 @@ pages, as Kraken's \texttt{ketos train} and \texttt{ketos segtrain} without \tex
 \texttt{pylaia-htr-create-model} and Tesseract's \texttt{lstmtraining} with \texttt{-{}-net\_spec} make one. The first
 argument names the kind of model; the second gives its characters, a string (each of its characters a label) or a
 vector of texts (each a label), the blank added before them. A TrOCR model is written instead to a folder, its
-architecture, configuration and tokens those of a published TrOCR model, \texttt{base}:
+architecture and configuration those of a published TrOCR model, \texttt{base}, and its tokens \texttt{base}'s,
+XLM-RoBERTa's or a BPE trained on transcriptions (\texttt{tokens}):
 {\small\begin{verbatim}
 characters = join(first.(count_characters(transcription_text("my_pages"), :NFC))) * " "
 model = new_model(LineRecogniser, characters)              # Kraken's default network
@@ -2087,6 +2088,8 @@ model = new_model(PyLaiaRecogniser, characters)
 model = new_model(TesseractRecogniser, characters)
 segmenter = new_model(BaselineSegmenter; baselines = ["default"], regions = ["text"])
 trocr = new_model(TrOCRRecogniser, "my_trocr"; base = :trocr_medieval_base)
+trocr = new_model(TrOCRRecogniser, "my_trocr_xlmr"; tokens = :xlm_roberta)
+trocr = new_model(TrOCRRecogniser, "my_trocr_bpe"; tokens = ["my_pages"], vocabulary = 4000)
 
 pages = ["folio_1r.xml", "folio_1v.xml", "folio_2r.xml"]
 tuned, report = fine_tune(model, pages; validation = ["folio_2v.xml"], resize = :union)
@@ -2112,15 +2115,34 @@ Kraken, finding lines (\fn{BaselineSegmenter}) & PyTorch's defaults, which Krake
 PP-OCRv6 (\fn{PPOCRRecogniser}) & As Kraken's modules set them: convolutions by Kaiming's normal draw of the fan-out, a deviation of $\sqrt{2/\mathit{fan\ out}}$, their biases 0; the linear layers of the neck and the head by a normal of deviation 0.02; batch and layer normalisation 1 and 0, but 0 for the scale after the compression of each residual block. The small and medium sizes \\
 PyLaia (\fn{PyLaiaRecogniser}) & PyTorch's defaults, as PyLaia sets none of its own: convolutions and the linear layer within $\pm 1/\sqrt{\mathit{fan\ in}}$, every weight of an LSTM within $\pm 1/\sqrt{\mathit{units}}$, batch normalisation 1 and 0. The network has \texttt{pylaia-htr-create-model}'s default settings, each of which \texttt{settings} may change by its name in PyLaia \\
 Tesseract (\fn{TesseractRecogniser}) & Every weight, the biases among them, uniform between $-0.1$ and $0.1$ (\texttt{-{}-weight\_range}), by Tesseract's own random numbers from \texttt{lstmtraining}'s seed. The network is built from the VGSL code \texttt{spec} (tesstrain's default when none is given) as Tesseract's \texttt{NetworkBuilder} builds it, with \texttt{lstmtraining}'s settings, and the characters are given their properties and codes as \texttt{combine\_lang\_model} gives them \\
-TrOCR (\fn{TrOCRRecogniser}) & As transformers draws a \texttt{VisionEncoderDecoderModel}: in the Vision Transformer, the class token and the positions by a normal of deviation \texttt{initializer\_range} (0.02) cut at $\pm 2$, every other weight normal of that deviation, the biases 0, layer normalisation 1 and 0; in the decoder, every weight and embedding normal of deviation \texttt{init\_std} (0.02), the embedding of the padding token 0, the biases 0, layer normalisation 1 and 0. The architecture, configuration and tokens are those of the published model \texttt{base} (TrOCR Medieval Base, of a ViT of 12 layers and a decoder of 12, when none is given), each tensor named and shaped as in its file; its tokens, the 50,265 of RoBERTa's byte-level vocabulary for TrOCR Medieval Base, are kept, not made from the characters of the pages \\
+TrOCR (\fn{TrOCRRecogniser}) & As transformers draws a \texttt{VisionEncoderDecoderModel}: in the Vision Transformer, the class token and the positions by a normal of deviation \texttt{initializer\_range} (0.02) cut at $\pm 2$, every other weight normal of that deviation, the biases 0, layer normalisation 1 and 0; in the decoder, every weight and embedding normal of deviation \texttt{init\_std} (0.02), the embedding of the padding token 0, the biases 0, layer normalisation 1 and 0. The architecture and configuration are those of the published model \texttt{base} (TrOCR Medieval Base, of a ViT of 12 layers and a decoder of 12, when none is given), each tensor named and shaped as in its file, the embeddings of the tokens, which are also the output layer, one row for each of its tokens (see below) \\
 \end{valuetable}
 
 \noindent Kraken, PyLaia, PP-OCRv6 and TrOCR models are drawn by Julia's random generator (\texttt{rng}, which a seed makes
 the same each time), so their weights follow the same distributions as PyTorch's and transformers', not the same values. A model of
 Tesseract, drawn by Tesseract's own generator, has the very weights \texttt{lstmtraining} gives it (see \emph{How it
-was checked}). A new TrOCR model of TrOCR Medieval Base's size holds 334 million weights, a file of 1.3 GB, and needs
-many transcribed lines to learn to read. The models of PARSeq, PaddleOCR-VL and PP-DocLayoutV4, large Transformers
-published already trained, are fine-tuned only.
+was checked}). A new TrOCR model of TrOCR Medieval Base's size needs many transcribed lines to learn to read. The
+models of PARSeq, PaddleOCR-VL and PP-DocLayoutV4, large Transformers published already trained, are fine-tuned only.
+
+\textbf{The tokens of a new TrOCR model.} TrOCR writes a text as a sequence of tokens, pieces of words from a fixed
+list, and has one output for each. The list is chosen when the model is made, and three are offered
+(\texttt{tokens}):
+
+\begin{valuetable}{@{}P{30mm} L P{30mm}@{}}
+\texttt{tokens} & The tokens & Size with TrOCR Medieval Base \\ \midrule
+\texttt{:base} (when none is given) & Those of \texttt{base}: for TrOCR Medieval Base, RoBERTa's 50,265 pieces of a byte-level BPE, learnt from English text & 334 million weights, 1.3 GB \\
+\texttt{:xlm\_roberta} & XLM-RoBERTa's 250,002 pieces of a SentencePiece Unigram vocabulary, learnt from text in 100 languages (\nmcite{conneau2020}{Conneau et al., 2020}), its \texttt{tokenizer.json} downloaded from where it was published (MIT licence). A character none of its pieces has is written as the unknown token & 538 million weights, 2.2 GB \\
+A vector of transcriptions & A byte-level BPE (\nmcite{sennrich2016}{Sennrich, Haddow and Birch, 2016}) of \texttt{vocabulary} tokens at most (4,000 when none is given), trained on the lines of the ALTO, PAGE or text files given, or of the files of the folders given, in the form of RoBERTa's: the 5 special tokens, the 256 bytes, then the pieces most frequent in the lines, joined two by two & 287 million weights, 1.1 GB, for 4,000 tokens \\
+\end{valuetable}
+
+\noindent The tokens of a byte-level BPE can write any character, as its bytes, so a character that the lines given do
+not have can still be read; the pieces of XLM-RoBERTa's suit text in modern languages, printed or handwritten, in any
+of its scripts, and those of a BPE trained on the pages the model is to read suit any text, diplomatic transcriptions,
+early spellings and the tokens of music among them. Seshat encodes a text in the tokens of each as Hugging Face's
+\texttt{tokenizers} 0.23.3 encodes it (\fn{train\_bpe} trains a BPE as its \texttt{BpeTrainer}), and, with tokens
+other than \texttt{base}'s, writes in \texttt{tokenizer\_config.json} that transformers leaves the spaces of a text as
+they are, as Seshat then reads them. The special tokens, the start, the padding and the end, are numbered 0, 1 and 2
+in all three, as TrOCR's configuration has them.
 
 \section{Saving a fine-tuned model}
 \fn{save\_model} saves a reading model in the format its file name ends with, which both Kraken 7.2 and
@@ -3384,7 +3406,14 @@ published one. \textbf{TrOCR.} transformers 5.27.1 reads a new TrOCR model of Tr
 no tensor missing, unexpected or of another shape. Against the model transformers makes from the same configuration, its
 282 tensors of fixed values (normalisations, biases) are the same, and its 198 random tensors have the same kind of
 draw, normal or uniform, and the same deviation, within the error of a sample of their size; the embedding of the
-padding token is 0. Each new model, of the six kinds, is saved and read back the same, and \fn{fine\_tune} trains it.
+padding token is 0. \textbf{Tokens.} \fn{train\_bpe} trains on 18 lines of seven languages the same BPEs of 300 and 420
+tokens, token for token and merge for merge, as \texttt{tokenizers} 0.23.3's \texttt{BpeTrainer}, and a new model of
+tokens trained on the lines of a test page writes each of them back as it was. Seshat encodes 28 texts in XLM-RoBERTa's
+tokens as \texttt{tokenizers} 0.23.3 encodes them, among them ligatures, full-width and Roman-numeral characters,
+combining accents, polytonic Greek, Arabic presentation forms, Korean, Devanagari, Japanese, emoji, characters none of
+its pieces has, and runs of spaces, tabs and line breaks; a new model of those tokens writes their texts as
+\texttt{tokenizers} decodes them. Each new model, of the six kinds, is saved and read back the same, and
+\fn{fine\_tune} trains it.
 
 \subsection{What the check does not cover}
 \begin{itemize}
@@ -3408,8 +3437,11 @@ padding token is 0. Each new model, of the six kinds, is saved and read back the
 \item \textbf{New networks.} The random weights of new Kraken, PP-OCRv6, PyLaia and TrOCR models are drawn by Julia's
   random generator, so they follow PyTorch's and transformers' distributions but not their values. New PyLaia models
   were read back by Seshat, not by PyLaia. A new TrOCR model was compared with transformers for TrOCR Medieval Base's
-  configuration only, and trained for one epoch on two lines, not until it reads. PP-OCRv6 is made in its small and
-  medium sizes only, and PARSeq, PaddleOCR-VL and PP-DocLayoutV4 not at all.
+  configuration only, and trained for one epoch on two lines, not until it reads; its tokens were not read by
+  transformers from the folder of a new model, only by \texttt{tokenizers} from their own files. XLM-RoBERTa's tokens
+  were compared on 28 texts: Seshat splits a text into the clusters of characters SentencePiece's normalisation reads
+  by Julia's Unicode library, not by Rust's \texttt{unicode-segmentation}, which may differ for a few rare sequences.
+  PP-OCRv6 is made in its small and medium sizes only, and PARSeq, PaddleOCR-VL and PP-DocLayoutV4 not at all.
 \end{itemize}
 
 \section{Seshat and Kraken timed}
@@ -4096,6 +4128,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{chen1999}{Chen, S. F. and Goodman, J. (1999). An empirical study of smoothing techniques for language modeling. \emph{Computer Speech \& Language}, 13(4), 359--393. \nmdoi{10.1006/csla.1999.0128}}
 \nmref{clerice2026}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 Competition on Multilingual Medieval Handwriting Recognition. Test set with its transcriptions, CC BY 4.0. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{clerice2024}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M., Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P., Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. \href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{pblue}doi:10.1007/978-3-031-70543-4\_11}}
+\nmref{conneau2020}{Conneau, A., Khandelwal, K., Goyal, N., Chaudhary, V., Wenzek, G., Guzmán, F., Grave, E., Ott, M., Zettlemoyer, L. and Stoyanov, V. (2020). Unsupervised cross-lingual representation learning at scale. \emph{Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics}, 8440--8451. \nmdoi{10.18653/v1/2020.acl-main.747}}
 \nmref{cui2025}{Cui, C., Sun, T., Lin, M., Gao, T., Zhang, Y., Liu, J., Wang, X., Zhang, Z., Zhou, C., Liu, H., Zhang, Y., Lv, W., Huang, K., Zhang, Y., Zhang, J., Zhang, J., Liu, Y., Yu, D. and Ma, Y. (2025). PaddleOCR 3.0 technical report. arXiv:2507.05595. \href{https://doi.org/10.48550/arXiv.2507.05595}{\color{pblue}doi:10.48550/arXiv.2507.05595}}
 \nmref{cui2026}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X., Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language coverage for document parsing. arXiv:2612.04209. \href{https://doi.org/10.48550/arXiv.2612.04209}{\color{pblue}doi:10.48550/arXiv.2612.04209}}
 \nmref{derolez2003}{Derolez, A. (2003). \emph{The palaeography of Gothic manuscript books: from the twelfth to the early sixteenth century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge: Cambridge University Press.}
@@ -4136,6 +4169,7 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{romanov2017}{Romanov, M., Miller, M. T., Savant, S. B. and Kiessling, B. (2017). Important New Developments in Arabographic Optical Character Recognition (OCR). arXiv. \nmdoi{10.48550/arXiv.1703.09550}}
 \nmref{sanchez2016}{Sánchez, J. A., Romero, V., Toselli, A. H. and Vidal, E. (2016). ICFHR2016 competition on handwritten text recognition on the READ dataset. \emph{2016 15th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 630--635. \nmdoi{10.1109/ICFHR.2016.0120}}
 \nmref{saxe2014}{Saxe, A. M., McClelland, J. L. and Ganguli, S. (2014). Exact solutions to the nonlinear dynamics of learning in deep linear neural networks. \emph{International Conference on Learning Representations (ICLR 2014)}. \href{https://arxiv.org/abs/1312.6120}{\color{pblue}arXiv:1312.6120}}
+\nmref{sennrich2016}{Sennrich, R., Haddow, B. and Birch, A. (2016). Neural machine translation of rare words with subword units. \emph{Proceedings of the 54th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)}, 1715--1725. \nmdoi{10.18653/v1/P16-1162}}
 \nmref{sheng2019}{Sheng, F., Chen, Z. and Xu, B. (2019). NRTR: a no-recurrence sequence-to-sequence model for scene text recognition. \emph{2019 International Conference on Document Analysis and Recognition (ICDAR)}, 781--786. \nmdoi{10.1109/ICDAR.2019.00130}}
 \nmref{smith2007}{Smith, R. (2007). An Overview of the Tesseract OCR Engine. In \emph{Ninth International Conference on Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. IEEE. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{smith2009}{Smith, R. (2009). Hybrid page layout analysis via tab-stop detection. \emph{2009 10th International Conference on Document Analysis and Recognition}, 241--245. \nmdoi{10.1109/ICDAR.2009.257}}

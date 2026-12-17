@@ -558,22 +558,50 @@ end
 		n = model.network
 		deviation(w) = sqrt(sum(abs2, w) / length(w))
 		files = sort(readdir(folder))
-		again = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); rng = Xoshiro(1))
-		tuned, report = fine_tune(model, [page]; validation = [page], epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+		# a model of tokens trained on the page's lines, twice from the same seed, trained one epoch and saved
+		trained = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = [page], vocabulary = 300, rng = Xoshiro(1))
+		again = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = [page], vocabulary = 300, rng = Xoshiro(1))
+		tokenizer = Seshat.trocr_tokenizer(joinpath(trained.folder, "tokenizer.json"))
+		lines = [line.text for line in read_page(page).lines]
+		function written(ids)
+			output = zeros(Float32, length(trained.network.output_bias), length(ids))
+			foreach(((k, i),) -> output[i + 1, k] = 1, enumerate(ids))
+			join(c.text for c in Seshat.decode(trained, output))
+		end
+		tuned, report = fine_tune(trained, [page]; validation = [page], epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
 		saved = load_trocr(save_model(joinpath(mktempdir(), "tuned"), tuned))
 		# the embedding of the padding token (1, the second column) is 0
 		@test (length(model.tokens), n.start, n.eos, n.pad, all(iszero, n.embedding[:, 2]), count(iszero, n.embedding),
 				isapprox(deviation(n.cls), 0.02; rtol = 0.15), isapprox(deviation(n.patch_weight), 0.02; rtol = 0.05),
 				isapprox(deviation(n.output_weight), 0.02; rtol = 0.05), unique(n.norm.weight), unique(n.norm.bias), unique(n.patch_bias),
-				unique(n.layers[1].self_norm.weight), unique(n.layers[1].fc1_bias), model.metadata["seshat"]["label"], files,
-				again.network.embedding == n.embedding && again.network.patch_weight == n.patch_weight, length(report.epochs),
-				saved.network.output_weight == tuned.network.output_weight) ==
+				unique(n.layers[1].self_norm.weight), unique(n.layers[1].fc1_bias), model.metadata["seshat"]["label"], files, model.decoding,
+				length(trained.tokens) == size(trained.network.embedding, 2) <= 300, size(trained.network.embedding, 1),
+				all(iszero, trained.network.embedding[:, 2]), trained.decoding, sort(readdir(trained.folder)),
+				[written(Seshat.encode(tokenizer, line)) for line in lines] == lines,
+				again.network.embedding == trained.network.embedding && again.network.patch_weight == trained.network.patch_weight,
+				length(report.epochs), saved.network.output_weight == tuned.network.output_weight, saved.decoding) ==
 			(50265, 2, 2, 1, true, 1024, true, true, true, [1.0f0], [0.0f0], [0.0f0], [1.0f0], [0.0f0], "new",
-				["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json"], true, 1, true)
+				["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json"], (metaspace = false, clean_up = true), true, 1024, true,
+				(metaspace = false, clean_up = false), ["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"],
+				true, true, 1, true, (metaspace = false, clean_up = false))
 		# a model of another folder already made, and a base of a DINOv2 encoder and a RoBERTa decoder, are refused
 		@test_throws ArgumentError new_model(TrOCRRecogniser, folder)
 		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :cyrillic_large)
 		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :ppocr_medium)
+		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = :english)
+		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = [page], vocabulary = 100)
+	end
+
+	@testset "the tokens of a new TrOCR model: a byte-level BPE trained and XLM-RoBERTa's read, as tokenizers 0.23.3 trains and reads them" begin
+		# test/data/trocr_tokens.json: BPEs of 300 and 420 tokens that tokenizers' BpeTrainer trains on 18 lines, as RoBERTa's
+		# tokenizer is made, and the tokens of 28 texts by XLM-RoBERTa's tokenizer, its normalisation, spaces and unknown
+		# characters among them
+		reference = JSON.parsefile(joinpath(DATA, "trocr_tokens.json"))
+		trained = Dict(size => Seshat.train_bpe(reference["lines"]; vocabulary = parse(Int, size)) for size in keys(reference["bpe"]))
+		xlmr = Seshat.trocr_tokenizer(Seshat.published_file(:xlm_roberta_tokenizer, mktempdir()))
+		@test (Dict(size => (pieces == reference["bpe"][size]["vocab"], [collect(m) for m in merges] == reference["bpe"][size]["merges"])
+				for (size, (pieces, merges)) in trained), [Seshat.encode(xlmr, u["text"]) for u in reference["unigram"]] ==
+				[u["ids"] for u in reference["unigram"]]) == (Dict("300" => (true, true), "420" => (true, true)), true)
 	end
 
 	@testset "lines chosen by hand for training, validation and testing" begin

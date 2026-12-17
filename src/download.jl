@@ -364,6 +364,14 @@ const MODELS = Dict(
 		"tokenizer.json",
 		"2d31fc02480b93ce1566136435aea2aa2d27c580c49a3341c46d00aea73b7920",
 		"trocr-medieval-base-tokenizer", "", "", String[], "trocr-medieval-base"),
+	# XLM-RoBERTa (base) (huggingface.co/FacebookAI/xlm-roberta-base, Facebook AI, MIT, the licence of fairseq, where it
+	# was published), at the commit e73636d: its tokenizer, 250,002 pieces of a SentencePiece Unigram vocabulary of 100
+	# languages, which a new TrOCR model may have (`new_model`'s `tokens = :xlm_roberta`)
+	:xlm_roberta_tokenizer => PublishedModel(
+		"https://huggingface.co/FacebookAI/xlm-roberta-base/resolve/e73636d4f797dec63c3081bb6ed5c7b0bb3f2089/tokenizer.json",
+		"tokenizer.json",
+		"a898ea75433890f6610f4e470b8ebeb0c21dce5c8dd61f892eb09eb5919d2e2c",
+		"xlm-roberta-base-tokenizer", "", "", String[], "xlm-roberta-base"),
 	# Gujarati OCR (huggingface.co/umangchaudhari/gujarati-ocr, GIL AI Department, Apache 2.0), at the commit f9723dd of
 	# 16 March 2026: a TrOCR model of printed Gujarati, a ViT encoder of 12 layers and a TrOCR decoder of 12, trained on
 	# scanned printed Gujarati documents, its weights, its configuration and its tokenizer in one folder;
@@ -675,6 +683,7 @@ const MODEL_LICENCES = Dict("CC BY 4.0" => ("https://creativecommons.org/license
 
 # The text of the licence of an artifact whose copyright is another's than that of MODEL_LICENCES' text
 const ARTIFACT_LICENCE_TEXTS = Dict("trocr-medieval-base" => "TrOCR-Medieval-MIT.txt", "ru-trocr-1700s" => "ru-trocr-1700s-MIT.txt",
+	"xlm-roberta-base" => "XLM-RoBERTa-MIT.txt",
 	"pylaia-himanis" => "Teklia-PyLaia-MIT.txt",
 	"pylaia-newseye-austrian" => "Teklia-PyLaia-MIT.txt", "pylaia-casia-hwdb2" => "Teklia-PyLaia-MIT.txt")
 
@@ -719,6 +728,7 @@ const MODEL_ARTIFACTS = Dict(
 		"documents: its weights, its configuration and its tokenizer", "CC BY-SA 4.0"),
 	"tridis-v2" => ("TRIDIS v2, by Sergio Torres Aguilar", "MIT"),
 	"trocr-medieval-base" => ("TrOCR Medieval Base, by Medieval Data", "MIT"),
+	"xlm-roberta-base" => ("the tokenizer of XLM-RoBERTa (base), by Facebook AI", "MIT"),
 	"gujarati-ocr" => ("Gujarati OCR, a TrOCR model of printed Gujarati by GIL AI Department", "Apache 2.0"),
 	"ru-trocr-1700s" => ("ru-trocr-1700s, a TrOCR model of 18th-century Russian civil type by Maria Levchenko", "MIT"),
 	"cyrillic-htr-model" => ("cyrillic-htr-model, a TrOCR model of Russian handwriting by the National Archives of Finland (Kansallisarkisto)", "Apache 2.0"),

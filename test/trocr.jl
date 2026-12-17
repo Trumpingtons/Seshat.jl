@@ -279,3 +279,16 @@ end
 			(beams = 1, length_penalty = 1.0, no_repeat = 0, max_length = 128, early_stopping = false), (182, [1022]),
 			["cyrillic-large-handwritten", "TrOCR", "Russian", "LLCCL...2023a"])
 end
+
+@testset "a new TrOCR model of XLM-RoBERTa's tokens, its texts written as transformers decodes them" begin
+	# a model of 2.2 GB; the tokens of 28 texts by XLM-RoBERTa's tokenizer and their texts, by tokenizers 0.23.3
+	reference = JSON.parsefile(joinpath(DATA, "trocr_tokens.json"))
+	model = new_model(TrOCRRecogniser, joinpath(mktempdir(), "xlmr"); tokens = :xlm_roberta, rng = Xoshiro(1))
+	texts = map(reference["unigram"]) do u
+		output = zeros(Float32, length(model.network.output_bias), length(u["ids"]))
+		foreach(((k, i),) -> output[i + 1, k] = 1, enumerate(u["ids"]))
+		join(c.text for c in Seshat.decode(model, output))
+	end
+	@test (length(model.tokens), size(model.network.embedding), all(iszero, model.network.embedding[:, 2]), model.decoding,
+		texts == [u["decoded"] for u in reference["unigram"]]) == (250002, (1024, 250002), true, (metaspace = true, clean_up = false), true)
+end

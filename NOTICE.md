@@ -262,6 +262,17 @@ Diet Library, under the Creative Commons Attribution 4.0 International licence, 
 language. Four of the files of NDLkotenOCR's model (`model-ver2.zip`), which `load_model(:ndlkotenocr)` installs, are the
 National Diet Library's, under the same licence.
 
+`src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
+0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
+(`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the
+pre-tokenizers WhitespaceSplit and Metaspace and the decoder Metaspace, and of
+[spm_precompiled](https://github.com/huggingface/spm_precompiled) 0.1.4, which reads SentencePiece's compiled rules of
+normalisation (Precompiled), Copyright The HuggingFace Team, under the Apache License 2.0, changed in being written in
+another language. XLM-RoBERTa's `tokenizer.json`, which `new_model(TrOCRRecogniser, folder; tokens = :xlm_roberta)`
+downloads from [huggingface.co/FacebookAI/xlm-roberta-base](https://huggingface.co/FacebookAI/xlm-roberta-base), is
+Facebook AI's, under the MIT licence (`LICENSES/XLM-RoBERTa-MIT.txt`). The values of `test/data/trocr_tokens.json` were
+computed by tokenizers 0.23.3.
+
 ## Files ported from PyLaia
 
 `src/pylaia.jl` is a port to Julia of [PyLaia](https://gitlab.teklia.com/atr/pylaia) 1.1.2: its network LaiaCRNN

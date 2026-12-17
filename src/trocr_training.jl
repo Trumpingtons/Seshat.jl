@@ -17,14 +17,15 @@ struct TrOCRTokenizer
 end
 
 """
-	trocr_tokenizer(path) -> TrOCRTokenizer
+	trocr_tokenizer(path) -> TrOCRTokenizer or UnigramTokenizer
 
 The tokenizer of the `tokenizer.json` at `path` of a TrOCR model whose tokens are RoBERTa's: a byte-level BPE, its
 pre-tokenizer GPT-2's, without a space put before the text, and its post-processor RoBERTa's, which puts the start and
-the end around a text.
+the end around a text; or of one whose tokens are XLM-RoBERTa's, a Unigram ([`unigram_tokenizer`](@ref)).
 """
 function trocr_tokenizer(path::AbstractString)
 	t = JSON.parse(read(path, String))
+	unigram_model(t["model"]) && return unigram_tokenizer(t, path)
 	model, pre, post = t["model"], t["pre_tokenizer"], t["post_processor"]
 	model["type"] == "BPE" || error("$(path) is not a BPE tokenizer.")
 	pre !== nothing && get(pre, "type", "") == "ByteLevel" && !get(pre, "add_prefix_space", false) && get(pre, "use_regex", true) ||
@@ -740,7 +741,7 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 		"training_data" => join(unique(dirname.(abspath.(source_pages(pages)))), "; "), "languages" => languages,
 		"references" => base.references)
 	tuned_model(n) = TrOCRRecogniser(n, model.tokens, model.special, model.generation, model.reading,
-		merge(model.metadata, Dict{String, Any}("seshat" => origin)), model.folder)
+		merge(model.metadata, Dict{String, Any}("seshat" => origin)), model.folder, model.decoding)
 	tuned = deepcopy(network)
 	tied = trocr_tied(tuned)
 	parameters = trocr_parameters(tuned; encoder)
@@ -809,7 +810,7 @@ Writes the TrOCR model `model` to the folder `folder`, made when it is not there
 `VisionEncoderDecoderModel`, which transformers and [`load_trocr`](@ref) read: `model.safetensors`, the tensors of the
 file it was read from with the weights as they now are, all named as there; `config.json`, its configuration, with the
 token its texts start from (`decoder_start_token_id`), its beam search and, for a model fine-tuned by Seshat, where it
-comes from (`seshat`); and the folder's `tokenizer.json`, `LICENSE.txt` and `NOTICE.md`, as they are.
+comes from (`seshat`); and the folder's `tokenizer.json`, `tokenizer_config.json`, `LICENSE.txt` and `NOTICE.md`, as they are.
 """
 function save_model(folder::AbstractString, model::TrOCRRecogniser)
 	isfile(folder) && throw(ArgumentError("$(folder) is a file: a TrOCR model is saved as a folder."))
@@ -843,7 +844,7 @@ function save_model(folder::AbstractString, model::TrOCRRecogniser)
 	mkpath(folder)
 	write_safetensors(joinpath(folder, "model.safetensors"), metadata, tensors)
 	write(joinpath(folder, "config.json"), JSON.json(config))
-	for file in ("tokenizer.json", "LICENSE.txt", "NOTICE.md")
+	for file in ("tokenizer.json", "tokenizer_config.json", "LICENSE.txt", "NOTICE.md")
 		isfile(joinpath(model.folder, file)) && abspath(model.folder) != abspath(folder) &&
 			cp(joinpath(model.folder, file), joinpath(folder, file); force = true)
 	end

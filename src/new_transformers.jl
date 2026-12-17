@@ -28,6 +28,9 @@ function published_file(entry::Symbol, into::AbstractString)
 	path = installed_file(model)
 	path === nothing || return path
 	path = joinpath(into, model.file)
+	title, licence = artifact_description(model.folder)
+	@info "Seshat downloads $(model.file) of $(title), from where it was published: $(model.url). Its licence is " *
+		"$(licence) ($(first(artifact_licence(model.folder)))); its authors are named where it was published."
 	Downloads.download(model.url, path)
 	sum = bytes2hex(open(SHA.sha256, path))
 	if sum != model.sha256
@@ -78,15 +81,15 @@ function new_model_folder(folder::AbstractString)
 end
 
 """
-The NOTICE.md of a new model of `family` in a folder, whose configuration and, if `tokenizer`, tokenizer are those of
-the published model of the artifact `name`, its weights drawn by Seshat.
+The NOTICE.md of a new model of `family` in a folder, whose `files` (its configuration, its tokenizer) are those of the
+published model of the artifact `name`, its weights drawn by Seshat; `more`, what it says of its other files.
 """
-function new_model_notice(family::AbstractString, name::AbstractString, files::AbstractVector{<:AbstractString})
+function new_model_notice(family::AbstractString, name::AbstractString, files::AbstractVector{<:AbstractString}; more::AbstractString = "")
 	title, licence = artifact_description(name)
 	"# A new $(family) model\n\nIts weights were drawn at random by Seshat.jl's `new_model` " *
 		"(https://github.com/Trumpingtons/Seshat.jl), as transformers draws those of a new model. " *
-		"Its $(join(files, ", ", " and ")) are those of $(title), as published (licence: $(licence)); " *
-		"its authors are named where it was published.\n"
+		"Its $(join(files, ", ", " and ")) $(length(files) == 1 ? "is that" : "are those") of $(title), as published (licence: $(licence)); " *
+		"its authors are named where it was published." * (isempty(more) ? "" : " " * more) * "\n"
 end
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -216,22 +219,52 @@ function trocr_rule(name::AbstractString, shape, config::AbstractDict)
 end
 
 """
-	new_model(TrOCRRecogniser, folder; base = :trocr_medieval_base, rng = Random.default_rng()) -> TrOCRRecogniser
+	new_model(TrOCRRecogniser, folder; base = :trocr_medieval_base, tokens = :base, vocabulary = 4000,
+		normalization = nothing, rng = Random.default_rng()) -> TrOCRRecogniser
 
 A TrOCR model with random weights, written to `folder` (made when it is not there) as transformers saves a
 `VisionEncoderDecoderModel` (`model.safetensors`, `config.json` and `tokenizer.json`), which transformers and
-[`load_trocr`](@ref) read and [`fine_tune`](@ref) trains: the architecture, configuration and tokens of the published
-TrOCR model `base` (`:trocr_medieval_base`, of Microsoft's trocr-base, a ViT of 12 layers and a decoder of 12;
+[`load_trocr`](@ref) read and [`fine_tune`](@ref) trains: the architecture and configuration of the published TrOCR
+model `base` (`:trocr_medieval_base`, of Microsoft's trocr-base, a ViT of 12 layers and a decoder of 12;
 `:tridis_v2`, of trocr-large, 24 and 12; `:gujarati_ocr`; `:ru_trocr_1700s`; `:cyrillic_htr`), each of its tensors
 drawn anew as transformers draws those of a model it makes from that configuration ([`trocr_rule`](@ref)), in Julia's
 random numbers (`rng`). Only the configuration, the tokenizer and the header of the weights of `base` are read, from
 its installed files or, when it is not installed, from where it was published. A model of a DINOv2 encoder or a
 RoBERTa decoder, which Seshat does not fine-tune, is refused.
+
+Its tokens (`tokens`) are:
+- `:base`, those of `base` (the 50,265 of RoBERTa's byte-level BPE for TrOCR Medieval Base, learnt from English);
+- `:xlm_roberta`, XLM-RoBERTa's, 250,002 pieces of a SentencePiece Unigram vocabulary of 100 languages, its
+  `tokenizer.json` downloaded from where it was published (a character none of its pieces has is written as the
+  unknown token);
+- a vector of transcriptions (ALTO, PAGE or text files, or folders of them, read by [`transcription_text`](@ref)), a
+  byte-level BPE of `vocabulary` tokens at most trained on their lines ([`train_bpe`](@ref)), first put in the Unicode
+  normalisation form `normalization` (`:NFC`, `:NFD`, `:NFKC`, `:NFKD`, or `nothing`), in the form of `base`'s tokenizer.
+
+The embeddings of the tokens, which are also the output layer, have one row for each token. With tokens other than
+`base`'s, `tokenizer_config.json` says that transformers leaves the spaces of a text as they are
+(`clean_up_tokenization_spaces`), as Seshat then reads them.
 """
-function new_model(::Type{TrOCRRecogniser}, folder::AbstractString; base::Symbol = :trocr_medieval_base,
+function new_model(::Type{TrOCRRecogniser}, folder::AbstractString; base::Symbol = :trocr_medieval_base, tokens = :base,
+		vocabulary::Integer = 4000, normalization::Union{Nothing, Symbol, AbstractString} = nothing,
 		rng::Random.AbstractRNG = Random.default_rng())
 	haskey(MODELS, Symbol(base, :_config)) && haskey(MODELS, Symbol(base, :_tokenizer)) && haskey(MODELS, Symbol(base, :_weights)) ||
 		throw(ArgumentError("$(base) is not a published TrOCR model of Seshat's."))
+	texts = String[]
+	if tokens isa AbstractVector
+		eltype(tokens) <: AbstractString || all(t -> t isa AbstractString, tokens) ||
+			throw(ArgumentError("tokens is :base, :xlm_roberta or a vector of the files or folders of transcriptions to train them on."))
+		vocabulary >= length(ROBERTA_SPECIALS) + 256 ||
+			throw(ArgumentError("vocabulary is $(length(ROBERTA_SPECIALS) + 256) tokens at least: RoBERTa's 5 special tokens and the 256 of the bytes."))
+		form = normalization === nothing ? nothing : Symbol(normalization)
+		form in (nothing, :NFC, :NFD, :NFKC, :NFKD) || throw(ArgumentError("normalization is :NFC, :NFD, :NFKC, :NFKD or nothing."))
+		for path in tokens, line in split(transcription_text(path), '\n')
+			isempty(strip(line)) || push!(texts, form === nothing ? String(line) : Base.Unicode.normalize(String(line), form))
+		end
+		isempty(texts) && throw(ArgumentError("The transcriptions given have no lines to train the tokens on."))
+	elseif !(tokens in (:base, :xlm_roberta))
+		throw(ArgumentError("tokens is :base, :xlm_roberta or a vector of the files or folders of transcriptions to train them on."))
+	end
 	new_model_folder(folder)
 	mktempdir() do scratch
 		config_path = published_file(Symbol(base, :_config), scratch)
@@ -239,15 +272,53 @@ function new_model(::Type{TrOCRRecogniser}, folder::AbstractString; base::Symbol
 		get(config, "model_type", "") == "vision-encoder-decoder" && get(config["encoder"], "model_type", "vit") == "vit" &&
 			get(config["decoder"], "model_type", "") == "trocr" ||
 			throw(ArgumentError("$(base) is not a TrOCR model of a Vision Transformer and TrOCR's decoder, the models Seshat fine-tunes."))
+		base_tokenizer = published_file(Symbol(base, :_tokenizer), scratch)
+		tokenizer = joinpath(folder, "tokenizer.json")
+		more = ""
+		if tokens === :base
+			cp(base_tokenizer, tokenizer; force = true)
+		elseif tokens === :xlm_roberta
+			cp(published_file(:xlm_roberta_tokenizer, scratch), tokenizer; force = true)
+			title, licence = artifact_description(MODELS[:xlm_roberta_tokenizer].folder)
+			more = "Its tokenizer is $(title), as published (licence: $(licence))."
+		else
+			trocr_tokenizer(base_tokenizer) isa TrOCRTokenizer ||
+				throw(ArgumentError("The tokenizer of $(base) is not a byte-level BPE, in whose form Seshat trains one."))
+			pieces, merges = train_bpe(texts; vocabulary)
+			write(tokenizer, JSON.json(bpe_tokenizer_json(JSON.parsefile(base_tokenizer), pieces, merges)))
+			more = "Its tokenizer, a byte-level BPE of $(length(pieces)) tokens, was trained by Seshat.jl's `train_bpe` " *
+				"on $(length(texts)) lines of transcriptions, in the form of that of the published model."
+		end
 		header = published_header(Symbol(base, :_weights))
-		write_drawn_safetensors(joinpath(folder, "model.safetensors"), rng, header, (name, shape) -> trocr_rule(name, shape, config))
+		shapes = Dict{String, Vector{Int}}()
+		if tokens !== :base
+			# the embeddings of the tokens, and an output layer of its own, one row for each token; the start, the padding
+			# and the end those of the configuration
+			written, special = trocr_tokens(tokenizer)
+			d = config["decoder"]
+			for (key, text) in (("bos_token_id", "<s>"), ("pad_token_id", "<pad>"), ("eos_token_id", "</s>"))
+				id = findfirst(==(Vector{UInt8}(codeunits(text))), written)
+				id !== nothing && special[id] && id - 1 == d[key] ||
+					error("The token $(text) of the tokenizer is not the token $(d[key]) of the configuration of $(base).")
+			end
+			n = length(written)
+			for (name, entry) in header
+				(endswith(name, "embed_tokens.weight") || endswith(name, "output_projection.weight")) && entry["shape"][1] == d["vocab_size"] &&
+					(shapes[name] = [n, Int(entry["shape"][2])])
+			end
+			d["vocab_size"] = n
+			haskey(config, "vocab_size") && (config["vocab_size"] = n)
+			write(joinpath(folder, "tokenizer_config.json"), JSON.json(Dict("tokenizer_class" =>
+				tokens === :xlm_roberta ? "XLMRobertaTokenizer" : "RobertaTokenizer", "clean_up_tokenization_spaces" => false)))
+		end
+		write_drawn_safetensors(joinpath(folder, "model.safetensors"), rng, header, (name, shape) -> trocr_rule(name, shape, config); shapes)
 		# the token its texts start from, as Seshat reads the published model, kept with the model's origin
 		start = get(published_trocr(dirname(config_path)), :start, 2)
 		config["seshat"] = Dict{String, Any}("decoder_start_token_id" => start,
 			"origin" => Dict{String, Any}("label" => "new", "base_model" => MODELS[Symbol(base, :_weights)].label))
 		write(joinpath(folder, "config.json"), JSON.json(config))
-		cp(published_file(Symbol(base, :_tokenizer), scratch), joinpath(folder, "tokenizer.json"); force = true)
-		write(joinpath(folder, "NOTICE.md"), new_model_notice("TrOCR", MODELS[Symbol(base, :_weights)].folder, ["configuration", "tokenizer"]))
+		files = tokens === :base ? ["configuration", "tokenizer"] : ["configuration"]
+		write(joinpath(folder, "NOTICE.md"), new_model_notice("TrOCR", MODELS[Symbol(base, :_weights)].folder, files; more))
 	end
 	load_trocr(folder; published_trocr(folder)...)
 end
