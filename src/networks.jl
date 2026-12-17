@@ -205,3 +205,88 @@ function new_model(::Type{BaselineSegmenter}; baselines = ["default"], regions =
 		"metrics" => Any[])
 	baseline_segmenter(layers, spec, metadata, "", biases, source)
 end
+
+# ---------------------------------------------------------------------------------------------------------------------
+# PyLaia
+# ---------------------------------------------------------------------------------------------------------------------
+
+"""
+The settings of LaiaCRNN as `pylaia-htr-create-model` writes them by default (PyLaia 1.1's CreateCRNNArgs, without a
+fixed height of the lines, so with its adaptive pooling, `avgpool-16`): four convolution blocks of 16, 16, 32 and 32
+features, 3 by 3, with leaky ReLUs, the first three max-pooled by 2; three bidirectional LSTMs of 256 units; a dropout
+of 0.5 before each LSTM and before the linear layer.
+"""
+const PYLAIA_DEFAULTS = Dict{String, Any}("num_input_channels" => 1, "vertical_text" => false,
+	"cnn_num_features" => Any[16, 16, 32, 32], "cnn_kernel_size" => Any[3, 3, 3, 3], "cnn_stride" => Any[1, 1, 1, 1],
+	"cnn_dilation" => Any[1, 1, 1, 1], "cnn_activation" => Any[PickleGlobal("torch.nn.modules.activation", "LeakyReLU") for _ in 1:4],
+	"cnn_poolsize" => Any[2, 2, 2, 0], "cnn_dropout" => Any[0.0, 0.0, 0.0, 0.0], "cnn_batchnorm" => Any[false, false, false, false],
+	"rnn_layers" => 3, "rnn_units" => 256, "rnn_dropout" => 0.5, "rnn_type" => PickleGlobal("torch.nn.modules.rnn", "LSTM"),
+	"lin_dropout" => 0.5, "image_sequencer" => "avgpool-16")
+
+"""A setting of LaiaCRNN as PyLaia keeps it: an activation of the convolution blocks named by its class in `torch.nn` (`"ReLU"`) as that class, others as they are."""
+function pylaia_setting(key::AbstractString, value)
+	key == "cnn_activation" || return value isa Union{AbstractVector, Tuple} ? Any[v for v in value] : value
+	named(v) = v isa AbstractString ? PickleGlobal("torch.nn.modules.activation", String(v)) : v
+	value isa Union{AbstractVector, Tuple} ? Any[named(v) for v in value] : named(value)
+end
+
+"""
+	new_model(PyLaiaRecogniser, characters; settings = Dict(), height = 0, name = "new", rng = Random.default_rng()) -> PyLaiaRecogniser
+
+A PyLaia model with random weights, as `pylaia-htr-create-model` makes one to train from nothing: LaiaCRNN of PyLaia's
+default settings ([`PYLAIA_DEFAULTS`](@ref Seshat.PYLAIA_DEFAULTS)), each of which `settings` may change by its name in
+PyLaia (`"cnn_batchnorm" => [true, true, true, true]`, `"rnn_units" => 128`, an activation by its class in `torch.nn`,
+`"ReLU"`), with an output for each of `characters` (a string, each of its characters a label, or a vector of texts) and
+the blank. PyLaia draws no weight of its own: they are PyTorch's defaults,
+
+- convolutions and the linear layer: Kaiming's uniform draw of PyTorch, each weight and bias uniform within
+  1/√fan_in, fan_in the inputs times the size of the kernel;
+- LSTMs: every weight and bias uniform within 1/√units;
+- batch normalisation: a scale of 1 and a shift of 0, its running mean 0 and variance 1.
+
+Lines are read at their own height (`height` 0), or scaled to `height`; with a sequencer of no pooling (`"none-<rows>"`),
+the lines are as high as it takes. [`fine_tune`](@ref) trains it, and [`save_model`](@ref) writes it as PyLaia
+publishes a model, which PyLaia reads and trains further.
+"""
+function new_model(::Type{PyLaiaRecogniser}, characters; settings::AbstractDict = Dict{String, Any}(), height::Integer = 0,
+		name::AbstractString = "new", rng::Random.AbstractRNG = Random.default_rng())
+	source = "the new PyLaia model"
+	codec = new_codec(characters, source)
+	s = Dict{String, Any}(PYLAIA_DEFAULTS)
+	for (key, value) in settings
+		haskey(PYLAIA_DEFAULTS, String(key)) || throw(ArgumentError("LaiaCRNN has no setting $(key)."))
+		s[String(key)] = pylaia_setting(String(key), value)
+	end
+	s["num_output_labels"] = length(codec)
+	tensors = Dict{String, Tensor}()
+	channels = Int(s["num_input_channels"])
+	for i in 0:length(s["cnn_num_features"]) - 1
+		at(key) = (v = s[key]; v isa AbstractVector ? v[i + 1] : v)
+		out = Int(at("cnn_num_features"))
+		kh, kw = pylaia_pair(at("cnn_kernel_size"))
+		weight, bias = pytorch_default(rng, (out, channels, kh, kw))
+		tensors["conv.$(i).conv.weight"] = weight
+		if at("cnn_batchnorm") === true
+			# PyLaia's convolution has no bias before a batch normalisation
+			for (key, value) in (("weight", 1), ("bias", 0), ("running_mean", 0), ("running_var", 1))
+				tensors["conv.$(i).batchnorm.$(key)"] = constant_tensor((out,), value)
+			end
+		else
+			tensors["conv.$(i).conv.bias"] = bias
+		end
+		channels = out
+	end
+	sequencer = match(r"-(?<rows>[1-9][0-9]*)$", string(s["image_sequencer"]))
+	sequencer === nothing && throw(ArgumentError("$(repr(s["image_sequencer"])) is not a sequencer of PyLaia, as avgpool-16."))
+	units = Int(s["rnn_units"])
+	inputs = parse(Int, sequencer[:rows]) * channels
+	for l in 0:Int(s["rnn_layers"]) - 1, suffix in ("", "_reverse")
+		tensors["rnn.weight_ih_l$(l)$(suffix)"] = uniform_tensor(rng, (4units, l == 0 ? inputs : 2units), 1 / sqrt(units))
+		tensors["rnn.weight_hh_l$(l)$(suffix)"] = uniform_tensor(rng, (4units, units), 1 / sqrt(units))
+		tensors["rnn.bias_ih_l$(l)$(suffix)"] = uniform_tensor(rng, (4units,), 1 / sqrt(units))
+		tensors["rnn.bias_hh_l$(l)$(suffix)"] = uniform_tensor(rng, (4units,), 1 / sqrt(units))
+	end
+	tensors["linear.weight"], tensors["linear.bias"] = pytorch_default(rng, (length(codec), 2units))
+	pylaia_model(s, tensors, codec, Dict{String, Any}("tracked" => Dict{String, Int64}()), height == 0 ? nothing : height,
+		String(name), source, source)
+end

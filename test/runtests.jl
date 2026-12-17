@@ -490,6 +490,28 @@ end
 		@test_throws ArgumentError new_model(BaselineSegmenter; baselines = String[])
 	end
 
+	@testset "a PyLaia model with random weights, of pylaia-htr-create-model's settings, drawn as PyTorch draws them" begin
+		page = joinpath(DATA, "page.alto.xml")
+		model = new_model(PyLaiaRecogniser, "In principio"; rng = Xoshiro(1))
+		convolutions = filter(l -> l isa Seshat.PyLaiaConvolution, model.network)
+		lstms = filter(l -> l isa Seshat.BidirectionalLSTM, model.network)
+		output = model.network[end]
+		saved = load_model(save_model(joinpath(mktempdir(), "laia"), model))
+		_, report = fine_tune(model, [page]; validation = [page], resize = :new, epochs = 1, verbose = false, rng = Xoshiro(1))
+		normalised = new_model(PyLaiaRecogniser, "abc"; settings = Dict("cnn_batchnorm" => fill(true, 4), "rnn_units" => 64,
+			"cnn_activation" => "ReLU"), height = 64, rng = Xoshiro(1))
+		norm = normalised.network[1].norm
+		@test (model.codec, model.height, [size(c.weight, 4) for c in convolutions], length(lstms),
+				all(maximum(abs, c.weight) <= 1 / sqrt(9 * size(c.weight, 3)) && maximum(abs, c.bias) <= 1 / sqrt(9 * size(c.weight, 3)) for c in convolutions),
+				all(maximum(abs, w) <= 1 / sqrt(256) for l in lstms for d in (l.forward, l.backward) for w in (d.input, d.recurrent)),
+				maximum(abs, output.weight) <= 1 / sqrt(512), saved.settings == model.settings,
+				all(a.weight == b.weight for (a, b) in zip(saved.network, model.network) if hasproperty(a, :weight)), length(report.epochs),
+				normalised.height, normalised.network[1].activation, (norm.weight, norm.bias, norm.mean, norm.variance) == (ones(Float32, 16),
+					zeros(Float32, 16), zeros(Float32, 16), ones(Float32, 16)), size(normalised.network[end].weight)) ==
+			(["", "I", "n", " ", "p", "r", "i", "c", "o"], 0, [16, 16, 32, 32], 3, true, true, true, true, true, 1, 64, :relu, true, (4, 128))
+		@test_throws ArgumentError new_model(PyLaiaRecogniser, "abc"; settings = Dict("cnn_layers" => 2))
+	end
+
 	@testset "lines chosen by hand for training, validation and testing" begin
 		page = joinpath(DATA, "page.alto.xml")
 		expected = (training = [(page, 1)], validation = [(page, 2)], held_out = Tuple{String, Int}[])

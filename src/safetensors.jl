@@ -142,7 +142,10 @@ function vgsl_blocks(vgsl::AbstractString, source::AbstractString)
 		for (kind, pattern) in VGSL_BLOCKS
 			m = match(pattern, block)
 			m === nothing && continue
-			name = m[:name] === nothing ? replace(m[:type], r"\W+" => "_") * "_$(index - 1)" : m[:name][2:end - 1]
+			# a block without a name of its own is named as Kraken names it, by its type and number: an output of two
+			# dimensions, a convolution, by its activation (`l_16`), as Kraken's build_output names it
+			type = kind === :output && m[:dim] == "2" ? m[:nl] : m[:type]
+			name = m[:name] === nothing ? replace(type, r"\W+" => "_") * "_$(index - 1)" : m[:name][2:end - 1]
 			parameters = if kind === :conv
 				(activation = m[:nl], kernel = (parse(Int, m[:kh]), parse(Int, m[:kw])), out = parse(Int, m[:out]),
 					stride = (number(m, :sh, 1), number(m, :sw, 1)), dilation = (number(m, :dh, 1), number(m, :dw, 1)),
