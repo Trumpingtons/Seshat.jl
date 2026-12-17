@@ -656,6 +656,41 @@ end
 		@test results == ((true, true, Pair{String, Float32}[], 71, true, String[]), (true, true, Pair{String, Float32}[], 75, true, String[]))
 	end
 
+	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin
+		# test/data/lora_vit_registers and lora_vit_dinov3_gated: adapters of peft 0.22.0 of rank 4 and alpha 8 on every linear
+		# layer ("all-linear") of the models of test/data/vit_registers and vit_dinov3_gated, their B drawn at random, the
+		# loss and the gradients of each A and B by peft and PyTorch 2.14.0 on the models' two images, dropout off
+		# (~/Documents/KrakenPY/reference/lora/make_lora_fixture.py)
+		norm = Seshat.LinearAlgebra.norm
+		results = map(("vit_registers", "vit_dinov3_gated")) do name
+			folder = joinpath(DATA, "lora_" * name)
+			n, base = Seshat.trocr_network(joinpath(DATA, name)), Seshat.trocr_network(joinpath(DATA, name))
+			config, tensors = Seshat.read_adapter(folder)
+			layers = Seshat.trocr_linear_layers(n)
+			adapters = Seshat.lora(layers, [l[2] for l in Seshat.trocr_linear_layers(base)]; rank = config["r"], alpha = config["lora_alpha"])
+			Seshat.read_adapter!(adapters, tensors)
+			frozen = Seshat.lora_frozen(adapters)
+			g = Seshat.trocr_gradient_buffer(n; frozen)
+			Seshat.lora_attach!(adapters, frozen)
+			_, r = Seshat.read_safetensors(read(joinpath(DATA, name, "reference.safetensors")), "reference")
+			_, want = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+			labels = [Int.(l) for l in JSON.parsefile(joinpath(DATA, name, "reference.json"))["labels"]]
+			pixels = reshape(r["pixels"].values, reverse(r["pixels"].shape)...)
+			tokens = sum(length, labels)
+			loss = Seshat.trocr_gradient!(g, n, [pixels[:, :, :, l] for l in 1:2], labels; scale = 1 / tokens, lora = adapters)
+			differences = map(((a, x, part) for a in adapters.adapters for (x, part) in ((a.dA, "lora_A"), (a.dB, "lora_B")))) do (a, x, part)
+				w = want["grad." * Seshat.lora_tensor_name(a, part)].values
+				"$(a.name).$(part)" => norm(vec(permutedims(x)) .- w) / (norm(w) + 1.0f-6)
+			end
+			# saved and read again, as peft saves an adapter
+			again = Seshat.lora(Seshat.trocr_linear_layers(Seshat.trocr_network(joinpath(DATA, name))), [l[2] for l in Seshat.trocr_linear_layers(base)]; rank = 4, alpha = 8)
+			Seshat.read_adapter!(again, Seshat.read_adapter(save_adapter(joinpath(mktempdir(), "adapter"), adapters))[2])
+			(Set(Seshat.lora_layer_names(tensors)) == Set(first.(layers)), abs(loss / tokens - JSON.parsefile(joinpath(folder, "reference.json"))["loss"]) < 1.0e-5,
+				filter(d -> d.second > 1.0e-4, differences), length(differences), all(a.A == b.A && a.B == b.B && a.weight == b.weight for (a, b) in zip(adapters.adapters, again.adapters)))
+		end
+		@test results == ((true, true, Pair{String, Float32}[], 48, true), (true, true, Pair{String, Float32}[], 48, true))
+	end
+
 	@testset "the tokens of a new TrOCR model: a byte-level BPE trained and XLM-RoBERTa's read, as tokenizers 0.23.3 trains and reads them" begin
 		# test/data/trocr_tokens.json: BPEs of 300 and 420 tokens that tokenizers' BpeTrainer trains on 18 lines, as RoBERTa's
 		# tokenizer is made, and the tokens of 28 texts by XLM-RoBERTa's tokenizer, its normalisation, spaces and unknown

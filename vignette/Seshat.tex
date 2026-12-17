@@ -2590,6 +2590,82 @@ weights: 5.3 GB for TrOCR-base's 334 million weights and 8.9 GB for TrOCR-large'
 products and sums of arrays are what Reactant.jl compiles through XLA for NVIDIA's and AMD's GPUs and for TPUs.
 
 
+\section{Low-rank adaptation (LoRA)}
+Low-rank adaptation (\nmcite{hu2022}{Hu et al., 2022}) trains a model by adding to some of its linear layers a
+product of two small matrices, and leaves its own weights as they are. A layer of weights $W$ (outputs by inputs)
+gains $A$ (rank by inputs) and $B$ (outputs by rank), and its output becomes $Wx + sBAx$, $s$ the adapter's scale,
+alpha over the rank, or alpha over the square root of the rank (rsLoRA, \nmcite{kalajdzievski2023}{Kalajdzievski,
+2023}). Only $A$ and $B$ are trained. $A$ is drawn as Hugging Face's peft draws it, each value uniform within
+$\pm 1/\sqrt{n}$, $n$ the layer's inputs, and $B$ is 0, so that training starts from the model as it is.
+
+Seshat's LoRA (\texttt{src/lora.jl}) knows nothing of a model but its linear layers: each a name, the weights the
+model's own code multiplies by, and the rows of them that are the layer's, so that one matrix may hold two layers, as
+DINOv2's SwiGLU holds its gate and the rest. The model reads its weights with each adapter merged into them,
+$W + sBA$, computed again after each step of training, so that its forward pass, the gradients of its inputs and its
+reading are those of any model. Its backward pass gives the gradient of each layer's weights to one function, which,
+for a layer adapted, adds the gradients of $A$ and $B$ in its place: with $u = Ax$, $sd\,u^\top$ to $B$'s and
+$s(B^\top d)x^\top$ to $A$'s, $d$ the gradient of the layer's output. The gradient of $W$ is never computed, and has no
+array. A model of another kind uses LoRA by naming its linear layers and calling that function where its backward pass
+computes their weights' gradients.
+
+\subsection{The layers adapted}
+The layers are chosen as peft's \texttt{target\_modules} chooses them, by the names of their modules in transformers
+5.27.1, which peft's adapters use: a list of names, each the whole name or its last parts (\texttt{"q\_proj"}); a
+regular expression the whole name matches; a function of the name; or \texttt{:all\_linear}, peft's
+\texttt{"all-linear"}, every linear layer but the output layer. Of a TrOCR model:
+\begin{valuetable}{@{}L L@{}}
+Part & Layers \\ \midrule
+ViT encoder & \texttt{encoder.layers.N.attention.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}; \texttt{mlp.fc1}, \texttt{mlp.fc2} \\
+DINOv2 encoder & \texttt{encoder.encoder.layer.N.attention.q\_proj} \ldots; \texttt{mlp.fc1}, \texttt{mlp.fc2}, or, of SwiGLU, \texttt{mlp.gate\_proj}, \texttt{mlp.up\_proj} (the two halves of \texttt{weights\_in}), \texttt{mlp.down\_proj} \\
+DINOv3 encoder & \texttt{encoder.model.layer.N.attention.q\_proj} \ldots; \texttt{mlp.up\_proj}, \texttt{mlp.down\_proj}, and \texttt{mlp.gate\_proj} when gated \\
+TrOCR decoder & \texttt{decoder.model.decoder.layers.N.self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{out\_proj}; \texttt{encoder\_attn} the same; \texttt{fc1}, \texttt{fc2} \\
+RoBERTa decoder & \texttt{decoder.roberta.encoder.layer.N.attention.self.query}, \texttt{key}, \texttt{value}, \texttt{attention.output.dense}; \texttt{crossattention} the same; \texttt{intermediate.dense}, \texttt{output.dense}; \texttt{decoder.lm\_head.dense} \\
+Between them & \texttt{enc\_to\_dec\_proj}, when the encoder is wider than the decoder \\
+\end{valuetable}
+\noindent The patches' embedding, a convolution, and the output layer are not adapted; neither are the biases,
+normalisations, embeddings, positions and LayerScale, which keep their values.
+
+\subsection{Training with LoRA}
+\fn{fine\_tune} trains adapters of the rank \texttt{lora}, with \texttt{lora\_alpha} (8, peft's default),
+\texttt{lora\_rslora} and \texttt{lora\_targets} (\texttt{:all\_linear}); with \texttt{encoder = false}, those of
+the decoder alone. The model returned has the adapters of the best epoch merged into its weights, and
+\fn{save\_model} saves it as a model of the published model's kind, which transformers and Seshat read as they read
+that one. \texttt{report.lora} holds the adapters, which \fn{save\_adapter} writes as peft saves an adapter,
+\texttt{adapter\_model.safetensors} and \texttt{adapter\_config.json}, which peft's \texttt{PeftModel.from\_pretrained}
+reads onto the published model; \fn{load\_adapter} merges an adapter saved by Seshat or by peft into a TrOCR model.
+{\small\begin{verbatim}
+model = load_model(:cyrillic_large)
+tuned, report = fine_tune(model, drawn.training; validation = drawn.validation, lora = 8, learning_rate = 1e-4)
+save_model("cyrillic-large-tuned", tuned)
+save_adapter("cyrillic-large-adapter", report.lora)
+\end{verbatim}}
+\noindent The learning rate of transformers' Trainer, 5e-5, is that of training every weight; adapters are often
+trained at a higher one, as \nmcite{hu2022}{Hu et al. (2022)} train theirs.
+
+\subsection{Checked against peft}
+Against peft 0.22.0, transformers 5.27.1 and PyTorch 2.14.0 in Float32, dropout off, on the models of random weights
+of DINOv2 with registers and of DINOv3 with gated layers above, each with TrOCR's decoder, with peft's adapters of rank
+4 on every linear layer, their $B$ drawn at random so that no gradient is 0:
+\begin{itemize}
+\item Seshat's \texttt{:all\_linear} adapts the 24 layers peft's \texttt{"all-linear"} adapts, by the same names;
+\item the loss is 3.2793310 (peft 3.2793310) and 3.4981450 (3.4981449), and the gradients of all 48 matrices of
+  each differ from peft's by at most 1.7e-6 and 2.5e-6, measured as above; these adapters and peft's values are among
+  Seshat's tests;
+\item the adapters Seshat saves, read by peft's \texttt{PeftModel.from\_pretrained} onto the models, give peft's loss,
+  as adapters and merged into the weights.
+\end{itemize}
+\noindent cyrillic-large-handwritten, encoder and decoder, trained with adapters of rank 8 for an epoch on the first
+four lines of Pushkin's autograph: 265 layers adapted, 6.1 million values trained of the model's 610 million; its
+biases, normalisations and embeddings unchanged; the model saved and read again reads as before saving, and its
+adapter, saved and merged again into the published model by \fn{load\_adapter}, gives the same weights.
+
+\subsection{Memory}
+A step of LoRA holds the weights the model reads, the gradients of the weights not adapted, which the backward pass
+computes and training does not use, and $A$, $B$, their gradients and AdamW's two averages. Of cyrillic-large-handwritten,
+encoder and decoder, with adapters of rank 8 on every linear layer: 2.4 GB, 0.4 GB and 0.1 GB, some 3 GB in all against
+some 10 GB to train every weight, before the values each line keeps, and both beside the model given, which
+\fn{fine\_tune} does not change. The model of the best epoch is kept as its adapters, not as a copy of the model.
+
 \part{Models of other kinds}
 \section{The interface of a model}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks
@@ -4204,8 +4280,10 @@ of ancient commentators, in smaller writing around it, are in Greek minuscule.
 \nmref{heafield2011}{Heafield, K. (2011). KenLM: faster and smaller language model queries. \emph{Proceedings of the Sixth Workshop on Statistical Machine Translation}, 187--197. Edinburgh: Association for Computational Linguistics. \href{https://aclanthology.org/W11-2123}{\color{pblue}aclanthology.org/W11-2123}}
 \nmref{heafield2013}{Heafield, K., Pouzyrevsky, I., Clark, J. H. and Koehn, P. (2013). Scalable modified Kneser-Ney language model estimation. \emph{Proceedings of the 51st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)}, 690--696. Sofia: Association for Computational Linguistics. \href{https://aclanthology.org/P13-2121}{\color{pblue}aclanthology.org/P13-2121}}
 \nmref{hochreiter1997}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8), 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
+\nmref{hu2022}{Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L. and Chen, W. (2022). LoRA: low-rank adaptation of large language models. \emph{International Conference on Learning Representations}. arXiv:2106.09685. \nmdoi{10.48550/arXiv.2106.09685}}
 \nmref{hu2020}{Hu, W., Cai, X., Hou, J., Yi, S. and Lin, Z. (2020). GTC: guided training of CTC towards efficient and accurate scene text recognition. \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 34(7), 11005--11012. \nmdoi{10.1609/aaai.v34i07.6735}}
 \nmref{jozefowicz2015}{Jozefowicz, R., Zaremba, W. and Sutskever, I. (2015). An empirical exploration of recurrent network architectures. \emph{Proceedings of the 32nd International Conference on Machine Learning}, Proceedings of Machine Learning Research, 37, 2342--2350. \href{https://proceedings.mlr.press/v37/jozefowicz15.html}{\color{pblue}proceedings.mlr.press/v37/jozefowicz15}}
+\nmref{kalajdzievski2023}{Kalajdzievski, D. (2023). A rank stabilization scaling factor for fine-tuning with LoRA. arXiv:2312.03732. \nmdoi{10.48550/arXiv.2312.03732}}
 \nmref{katz1987}{Katz, S. (1987). Estimation of probabilities from sparse data for the language model component of a speech recognizer. \emph{IEEE Transactions on Acoustics, Speech, and Signal Processing}, 35(3), 400--401. \nmdoi{10.1109/TASSP.1987.1165125}}
 \nmref{kiessling2019}{Kiessling, B. (2019). Kraken -- a universal text recognizer for the humanities. \emph{Digital Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{kiessling2020}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318. \nmdoi{10.1109/ICFHR2020.2020.00064}}

@@ -275,6 +275,13 @@ in being written in another language. The files of `test/data/vit_registers`, `t
 `test/data/vit_dinov3_gated`, models of random weights and their gradients, were made by transformers 5.27.1 and PyTorch
 2.14.0.
 
+`src/lora.jl` follows Hugging Face's [peft](https://github.com/huggingface/peft) 0.22.0 in its low-rank adapters
+(`src/peft/tuners/lora/layer.py`, `src/peft/tuners/lora/model.py`: the initialisation of A and B, the scale, the layers
+of `"all-linear"`, the merge) and in the files of an adapter it saves and reads (`adapter_model.safetensors`,
+`adapter_config.json`), Copyright 2023–2026 The Hugging Face Team, under the Apache License 2.0, changed in being
+written in another language. The files of `test/data/lora_vit_registers` and `test/data/lora_vit_dinov3_gated`,
+adapters of random weights and their gradients, were made by peft 0.22.0, transformers 5.27.1 and PyTorch 2.14.0.
+
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
 (`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the

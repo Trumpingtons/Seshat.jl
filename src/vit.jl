@@ -457,9 +457,10 @@ end
 """
 The backward pass of [`vit_forward`](@ref) from `dout`, the gradient of its output, in the arrays of `workspace`: the
 gradients of the encoder's weights added to `g`, an encoder of its sizes. The gradient of the positions goes to their
-table (`g.table`), through the interpolation when they are interpolated.
+table (`g.table`), through the interpolation when they are interpolated; those of the weights of the layers `lora`
+adapts, to their adapters ([`add_weight_gradient!`](@ref)).
 """
-function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace = nothing)
+function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace = nothing, lora = nothing)
 	lines, places = s.lines, vit_places(encoder)
 	registers, n = size(encoder.registers, 2), vit_patches(encoder)
 	width, columns = size(dout)
@@ -479,21 +480,21 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 		activated = passed_array(workspace, 2, (inner, columns))
 		derivative = b.swiglu ? nothing : passed_array(workspace, 3, (inner, columns))
 		b.swiglu ? vit_swiglu!(activated, t.hidden) : gelu_with_derivative!(copyto!(activated, t.hidden), derivative)
-		LinearAlgebra.mul!(gb.fc2_weight, dfed, transpose(activated), 1.0f0, 1.0f0)
+		add_weight_gradient!(gb.fc2_weight, dfed, activated, lora)
 		add_row_sums!(gb.fc2_bias, dfed)
 		dactivated = LinearAlgebra.mul!(activated, transpose(b.fc2_weight), dfed)
 		dhidden = b.swiglu ? vit_swiglu_backward!(passed_array(workspace, 7, size(t.hidden)), dactivated, t.hidden) : (dactivated .*= derivative)
 		n2 = renormed!(passed_array(workspace, 3, (width, columns)), b.norm2, t.normed2)
 		dn2 = passed_array(workspace, 4, (width, columns))
 		if isempty(b.gate_weight)
-			LinearAlgebra.mul!(gb.fc1_weight, dhidden, transpose(n2), 1.0f0, 1.0f0)
+			add_weight_gradient!(gb.fc1_weight, dhidden, n2, lora)
 			add_row_sums!(gb.fc1_bias, dhidden)
 			LinearAlgebra.mul!(dn2, transpose(b.fc1_weight), dhidden)
 		else
 			dgate, drest = view(dhidden, 1:inner, :), view(dhidden, inner + 1:2inner, :)
-			LinearAlgebra.mul!(gb.gate_weight, dgate, transpose(n2), 1.0f0, 1.0f0)
+			add_weight_gradient!(gb.gate_weight, dgate, n2, lora)
 			add_row_sums!(gb.gate_bias, dgate)
-			LinearAlgebra.mul!(gb.fc1_weight, drest, transpose(n2), 1.0f0, 1.0f0)
+			add_weight_gradient!(gb.fc1_weight, drest, n2, lora)
 			add_row_sums!(gb.fc1_bias, drest)
 			LinearAlgebra.mul!(dn2, transpose(b.gate_weight), dgate)
 			LinearAlgebra.mul!(dn2, transpose(b.fc1_weight), drest, 1.0f0, 1.0f0)
@@ -507,7 +508,7 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 			dattended = passed_array(workspace, 6, (width, columns))
 			dattended .= b.scale1 .* dh
 		end
-		LinearAlgebra.mul!(ga.out_weight, dattended, transpose(t.heads), 1.0f0, 1.0f0)
+		add_weight_gradient!(ga.out_weight, dattended, t.heads, lora)
 		add_row_sums!(ga.out_bias, dattended)
 		dheads = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(a.out_weight), dattended)
 		dq, dk, dv = (passed_array(workspace, j, (width, columns)) for j in 3:5)
@@ -525,9 +526,9 @@ function vit_backward!(g, encoder, s, dout::AbstractMatrix{Float32}; workspace =
 		b.biases[2] && add_row_sums!(ga.k_bias, dk)
 		b.biases[3] && add_row_sums!(ga.v_bias, dv)
 		n1 = renormed!(passed_array(workspace, 2, (width, columns)), b.norm1, t.normed1)
-		LinearAlgebra.mul!(ga.q_weight, dq, transpose(n1), 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(ga.k_weight, dk, transpose(n1), 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(ga.v_weight, dv, transpose(n1), 1.0f0, 1.0f0)
+		add_weight_gradient!(ga.q_weight, dq, n1, lora)
+		add_weight_gradient!(ga.k_weight, dk, n1, lora)
+		add_weight_gradient!(ga.v_weight, dv, n1, lora)
 		dn1 = LinearAlgebra.mul!(n1, transpose(a.q_weight), dq)
 		LinearAlgebra.mul!(dn1, transpose(a.k_weight), dk, 1.0f0, 1.0f0)
 		LinearAlgebra.mul!(dn1, transpose(a.v_weight), dv, 1.0f0, 1.0f0)

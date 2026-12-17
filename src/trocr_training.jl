@@ -98,19 +98,23 @@ end
 """Whether the output layer of `network` is its input embeddings' transpose, as transformers ties them ([`TrOCRNetwork`](@ref))."""
 trocr_tied(network::TrOCRNetwork) = network.tied
 
-trocr_zero_like(x::Array{Float32}) = zeros(Float32, size(x))
-trocr_zero_like(x::Union{Int, Float32, Bool, Nothing}) = x
-trocr_zero_like(x::Tuple) = map(trocr_zero_like, x)
-trocr_zero_like(x::T) where {T <: Union{LayerNorm, PARSeqAttention, ViTBlock, TrOCRDecoderLayer}} =
-	T((trocr_zero_like(getfield(x, f)) for f in fieldnames(T))...)
+# zeros of the sizes of `x`; of an array that `frozen` holds (an `IdDict`, [`lora_frozen`](@ref)), an empty array, put
+# in `frozen` for it
+trocr_zero_like(x::Array{Float32}, frozen = nothing) = frozen !== nothing && haskey(frozen, x) ?
+	(frozen[x] = similar(x, ntuple(_ -> 0, ndims(x)))) : zeros(Float32, size(x))
+trocr_zero_like(x::Union{Int, Float32, Bool, Nothing}, frozen = nothing) = x
+trocr_zero_like(x::Tuple, frozen = nothing) = map(y -> trocr_zero_like(y, frozen), x)
+trocr_zero_like(x::T, frozen = nothing) where {T <: Union{LayerNorm, PARSeqAttention, ViTBlock, TrOCRDecoderLayer}} =
+	T((trocr_zero_like(getfield(x, f), frozen) for f in fieldnames(T))...)
 
 """
 A gradient of `network`: a [`TrOCRNetwork`](@ref) of its sizes, its weights 0, into which [`trocr_gradient!`](@ref)
 adds; without `encoder`, its encoder's weights empty, as they are not trained. The output layer tied to the input
-embeddings has no gradient of its own: it is added to theirs.
+embeddings has no gradient of its own: it is added to theirs. The weights of the layers that LoRA adapts (`frozen`,
+[`lora_frozen`](@ref)) have an empty array in place of their gradient, which `frozen` keeps for each.
 """
-function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true)
-	z = trocr_zero_like
+function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true, frozen = nothing)
+	z(x) = trocr_zero_like(x, frozen)
 	none(x::Array{Float32}) = similar(x, ntuple(_ -> 0, ndims(x)))
 	e(x) = encoder ? z(x) : none(x)
 	# the gradient of the positions is that of their table, the same array when they are not interpolated
@@ -196,6 +200,89 @@ function roberta_named_parameters!(w::AbstractVector, network::TrOCRNetwork)
 	trocr_tied(network) ? add!("decoder.lm_head.decoder.bias", network.output_bias) :
 		linear!("decoder.lm_head.decoder", network.output_weight, network.output_bias)
 	w
+end
+
+"""
+The linear layers of `network` that LoRA may adapt ([`lora`](@ref)), each `(name, weight, rows)`: its module's name in
+transformers 5.27.1, as peft names it, the weights the network reads and the rows of them that are the layer's. Those
+of the encoder's blocks (with `encoder`): the queries, keys, values and output of the attention (`attention.q_proj`,
+`k_proj`, `v_proj`, `o_proj`), and the feed-forward layer, `mlp.fc1` and `mlp.fc2`, or, gated, `mlp.gate_proj`,
+`mlp.up_proj` and `mlp.down_proj`, DINOv2's first two the two halves of its `weights_in`; of the decoder's layers,
+TrOCR's or RoBERTa's, their attention, cross-attention and feed-forward layers; the bridge from the encoder's width to
+the decoder's (`enc_to_dec_proj`) and RoBERTa's head (`decoder.lm_head.dense`). Not the patches' embedding, a
+convolution, nor the output layer, as peft's `"all-linear"` leaves it out.
+"""
+function trocr_linear_layers(network::TrOCRNetwork; encoder::Bool = true)
+	layers = Tuple{String, Matrix{Float32}, UnitRange{Int}}[]
+	add!(name, weight, rows = axes(weight, 1)) = push!(layers, (name, weight, rows))
+	attention!(name, a::PARSeqAttention, parts) = foreach(((part, w),) -> add!("$(name).$(part)", w),
+		zip(parts, (a.q_weight, a.k_weight, a.v_weight, a.out_weight)))
+	if encoder
+		for (i, b) in enumerate(network.blocks)
+			# transformers 5.27.1's modules: ViT's encoder.layers, DINOv2's encoder.encoder.layer, DINOv3's encoder.model.layer
+			e = network.kind == :vit ? "encoder.layers.$(i - 1)" : network.kind == :dinov3 ? "encoder.model.layer.$(i - 1)" :
+				"encoder.encoder.layer.$(i - 1)"
+			attention!("$(e).attention", b.attention, ("q_proj", "k_proj", "v_proj", "o_proj"))
+			if !isempty(b.gate_weight)
+				add!("$(e).mlp.gate_proj", b.gate_weight)
+				add!("$(e).mlp.up_proj", b.fc1_weight)
+				add!("$(e).mlp.down_proj", b.fc2_weight)
+			elseif b.swiglu
+				# DINOv2's SwiGLU, its gate the first half of the rows, which transformers holds as two layers
+				n = vit_hidden(b)
+				add!("$(e).mlp.gate_proj", b.fc1_weight, 1:n)
+				add!("$(e).mlp.up_proj", b.fc1_weight, n + 1:2n)
+				add!("$(e).mlp.down_proj", b.fc2_weight)
+			else
+				add!("$(e).mlp.fc1", b.fc1_weight)
+				add!("$(e).mlp.fc2", b.fc2_weight)
+			end
+		end
+	end
+	network.bridge === nothing || add!("enc_to_dec_proj", network.bridge[1])
+	roberta = network.head !== nothing
+	for (i, l) in enumerate(network.layers)
+		if roberta
+			d = "decoder.roberta.encoder.layer.$(i - 1)"
+			parts = ("self.query", "self.key", "self.value", "output.dense")
+			attention!("$(d).attention", l.self_attention, parts)
+			attention!("$(d).crossattention", l.cross_attention, parts)
+			add!("$(d).intermediate.dense", l.fc1_weight)
+			add!("$(d).output.dense", l.fc2_weight)
+		else
+			d = "decoder.model.decoder.layers.$(i - 1)"
+			parts = ("q_proj", "k_proj", "v_proj", "out_proj")
+			attention!("$(d).self_attn", l.self_attention, parts)
+			attention!("$(d).encoder_attn", l.cross_attention, parts)
+			add!("$(d).fc1", l.fc1_weight)
+			add!("$(d).fc2", l.fc2_weight)
+		end
+	end
+	roberta && add!("decoder.lm_head.dense", network.head[1])
+	layers
+end
+
+"""
+    load_adapter(model::TrOCRRecogniser, folder) -> TrOCRRecogniser
+
+The TrOCR model `model` with the LoRA adapter in `folder`, as peft saves one ([`save_adapter`](@ref), or peft's
+`save_pretrained`), merged into a copy of its weights, as peft's `merge_and_unload` merges it: each layer adapted,
+named as [`trocr_linear_layers`](@ref) names it, its weights plus its adapter's `scale * B * A`. The adapters of a ViT
+encoder's pooler, which peft's `"all-linear"` adapts and the model does not use, are left out; any other layer the model
+does not have is an error.
+"""
+function load_adapter(model::TrOCRRecogniser, folder::AbstractString)
+	config, tensors = read_adapter(folder)
+	names = filter!(n -> !occursin(r"(^|\.)pooler\.", n), Set(lora_layer_names(tensors)))
+	encoder = any(n -> startswith(n, "encoder."), names)
+	network = deepcopy(model.network)
+	layers = trocr_linear_layers(network; encoder)
+	unknown = setdiff(names, first.(layers))
+	isempty(unknown) || throw(ArgumentError("$(folder)'s adapter adapts layers the model does not have: $(join(sort!(collect(unknown)), ", "))."))
+	adapters = lora(layers, [l[2] for l in trocr_linear_layers(model.network; encoder)]; rank = Int(config["r"]),
+		alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
+	read_adapter!(adapters, tensors)
+	TrOCRRecogniser(network, model.tokens, model.special, model.generation, model.reading, model.metadata, model.folder, model.decoding)
 end
 
 """The weights of `network` that fine-tuning trains, as [`trocr_named_parameters`](@ref) orders them; of a gradient, their gradients."""
@@ -351,10 +438,12 @@ that of the token type 0 and that of its position, RoBERTa's, numbered from its 
 `create_position_ids_from_input_ids` numbers them (a token of that index at the padding position, the others counted
 without it); its head (dense, GELU, normalisation) before the output layer, which the dropout does not reach. RoBERTa's
 dropout of the attention's probabilities is not applied.
+
+The gradients of the weights of the layers `lora` adapts go to their adapters ([`add_weight_gradient!`](@ref)).
 """
 function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory::AbstractMatrix{Float32}, places::Int,
 		inputs::AbstractVector{<:AbstractVector{Int}}, targets::AbstractVector{<:AbstractVector{Int}}, seed, p::Float32, scale::Float32;
-		workspace = nothing)
+		workspace = nothing, lora = nothing)
 	lines = length(inputs)
 	roberta = network.head !== nothing
 	starts = cumsum([0; length.(inputs)])
@@ -462,7 +551,7 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 		LinearAlgebra.mul!(g.embedding, x, transpose(dlogits), 1.0f0, 1.0f0)
 		roberta && add_row_sums!(g.output_bias, dlogits)
 	else
-		LinearAlgebra.mul!(g.output_weight, dlogits, transpose(x), 1.0f0, 1.0f0)
+		add_weight_gradient!(g.output_weight, dlogits, x, lora)
 		add_row_sums!(g.output_bias, dlogits)
 	end
 	dx = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(network.output_weight), dlogits)
@@ -473,7 +562,7 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 		activated, derivative = passed_array(workspace, 4, (width, columns)), passed_array(workspace, 5, (width, columns))
 		gelu_with_derivative!(copyto!(activated, head_hidden), derivative)
 		dnormed .*= derivative
-		LinearAlgebra.mul!(gw, dnormed, transpose(last_hidden), 1.0f0, 1.0f0)
+		add_weight_gradient!(gw, dnormed, last_hidden, lora)
 		add_row_sums!(gb, dnormed)
 		dx = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(head_weight), dnormed)
 	end
@@ -487,18 +576,18 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 		ds3 = trocr_drop!(copyto!(passed_array(workspace, 2, (width, columns)), dz3), seed, p, s.site + 3)
 		activated, derivative = passed_array(workspace, 3, (hidden_width, columns)), passed_array(workspace, 4, (hidden_width, columns))
 		gelu_with_derivative!(copyto!(activated, s.hidden), derivative)
-		LinearAlgebra.mul!(gl.fc2_weight, ds3, transpose(activated), 1.0f0, 1.0f0)
+		add_weight_gradient!(gl.fc2_weight, ds3, activated, lora)
 		add_row_sums!(gl.fc2_bias, ds3)
 		dhidden = LinearAlgebra.mul!(activated, transpose(layer.fc2_weight), ds3)
 		dhidden .*= derivative
-		LinearAlgebra.mul!(gl.fc1_weight, dhidden, transpose(s.y2), 1.0f0, 1.0f0)
+		add_weight_gradient!(gl.fc1_weight, dhidden, s.y2, lora)
 		add_row_sums!(gl.fc1_bias, dhidden)
 		dy2 = LinearAlgebra.mul!(dz3, transpose(layer.fc1_weight), dhidden, 1.0f0, 1.0f0)
 		# the attention to the image
 		c, gc = layer.cross_attention, gl.cross_attention
 		dz2 = trocr_norm_backward!(passed_array(workspace, 2, (width, columns)), gl.cross_norm, layer.cross_norm, s.normed2, s.inverse2, dy2)
 		ds2 = trocr_drop!(copyto!(passed_array(workspace, 3, (width, columns)), dz2), seed, p, s.site + 2)
-		LinearAlgebra.mul!(gc.out_weight, ds2, transpose(s.a2), 1.0f0, 1.0f0)
+		add_weight_gradient!(gc.out_weight, ds2, s.a2, lora)
 		add_row_sums!(gc.out_bias, ds2)
 		da2 = LinearAlgebra.mul!(passed_array(workspace, 4, (width, columns)), transpose(c.out_weight), ds2)
 		dq2 = passed_array(workspace, 5, (width, columns))
@@ -508,20 +597,20 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 			trocr_attention_backward!(view(dq2, :, r), view(dk2, :, m), view(dv2, :, m), view(da2, :, r), view(s.q2, :, r),
 				view(s.k2, :, m), view(s.v2, :, m), c.heads, false, cross_scores[l], cross_dscores[l])
 		end
-		LinearAlgebra.mul!(gc.k_weight, dk2, transpose(cross), 1.0f0, 1.0f0)
+		add_weight_gradient!(gc.k_weight, dk2, cross, lora)
 		add_row_sums!(gc.k_bias, dk2)
-		LinearAlgebra.mul!(gc.v_weight, dv2, transpose(cross), 1.0f0, 1.0f0)
+		add_weight_gradient!(gc.v_weight, dv2, cross, lora)
 		add_row_sums!(gc.v_bias, dv2)
 		LinearAlgebra.mul!(dcross, transpose(c.k_weight), dk2, 1.0f0, 1.0f0)
 		LinearAlgebra.mul!(dcross, transpose(c.v_weight), dv2, 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(gc.q_weight, dq2, transpose(s.y1), 1.0f0, 1.0f0)
+		add_weight_gradient!(gc.q_weight, dq2, s.y1, lora)
 		add_row_sums!(gc.q_bias, dq2)
 		dy1 = LinearAlgebra.mul!(dz2, transpose(c.q_weight), dq2, 1.0f0, 1.0f0)
 		# the attention of each token to those before it
 		a, ga = layer.self_attention, gl.self_attention
 		dz1 = trocr_norm_backward!(passed_array(workspace, 1, (width, columns)), gl.self_norm, layer.self_norm, s.normed1, s.inverse1, dy1)
 		ds1 = trocr_drop!(copyto!(passed_array(workspace, 3, (width, columns)), dz1), seed, p, s.site + 1)
-		LinearAlgebra.mul!(ga.out_weight, ds1, transpose(s.a1), 1.0f0, 1.0f0)
+		add_weight_gradient!(ga.out_weight, ds1, s.a1, lora)
 		add_row_sums!(ga.out_bias, ds1)
 		da1 = LinearAlgebra.mul!(passed_array(workspace, 4, (width, columns)), transpose(a.out_weight), ds1)
 		dq1, dk1, dv1 = (passed_array(workspace, j, (width, columns)) for j in 5:7)
@@ -531,7 +620,7 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 				view(s.k1, :, r), view(s.v1, :, r), a.heads, true, self_scores[l], self_dscores[l])
 		end
 		for (d, gw, gbias) in ((dq1, ga.q_weight, ga.q_bias), (dk1, ga.k_weight, ga.k_bias), (dv1, ga.v_weight, ga.v_bias))
-			LinearAlgebra.mul!(gw, d, transpose(s.x), 1.0f0, 1.0f0)
+			add_weight_gradient!(gw, d, s.x, lora)
 			add_row_sums!(gbias, d)
 		end
 		LinearAlgebra.mul!(dz1, transpose(a.q_weight), dq1, 1.0f0, 1.0f0)
@@ -549,7 +638,7 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	isempty(network.token_type) || add_row_sums!(g.token_type, dx0)
 	# the bridge from the encoder's width to the decoder's
 	network.bridge === nothing && return loss, dcross
-	LinearAlgebra.mul!(g.bridge[1], dcross, transpose(memory), 1.0f0, 1.0f0)
+	add_weight_gradient!(g.bridge[1], dcross, memory, lora)
 	add_row_sums!(g.bridge[2], dcross)
 	loss, LinearAlgebra.mul!(kept_array(workspace, size(memory)), transpose(network.bridge[1]), dcross)
 end
@@ -563,7 +652,7 @@ trocr_teacher(network::TrOCRNetwork, labels::AbstractVector{Int}) = (inputs = [n
 
 """
 	trocr_gradient!(g, network, images, labels; seed = nothing, dropout = 0.1f0, scale = 1.0f0, encoder = true,
-		workspace = nothing, encoder_buffers = nothing) -> loss
+		workspace = nothing, encoder_buffers = nothing, lora = nothing) -> loss
 
 The gradient of the loss of `network` on the lines `images` (each (width, height, 3), as [`trocr_input`](@ref) prepares
 it), whose texts are the tokens `labels` ([`encode`](@ref)), added to `g` ([`trocr_gradient_buffer`](@ref)), times
@@ -572,11 +661,12 @@ with a dropout of `dropout` in the decoder drawn from `seed` (none without one),
 patches' coordinates shifted, jittered and rescaled at random from `seed`, as transformers does in training mode. The lines are read together, side by
 side, in the arrays of `workspace` ([`TrainingWorkspace`](@ref)), used again from call to call. Without `encoder`, the
 encoder is not trained: its output is computed as in reading (in `encoder_buffers`, a [`TrOCREncoderBuffers`](@ref)
-for as many lines, when given), and the gradient stops there. Returns the loss, the sum over the tokens.
+for as many lines, when given), and the gradient stops there. Of the layers that `lora` adapts ([`LoRA`](@ref)), whose
+weights are empty in `g`, the gradients of their adapters, added to theirs. Returns the loss, the sum over the tokens.
 """
 function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::AbstractVector{Array{Float32, 3}},
 		labels::AbstractVector{<:AbstractVector{Int}}; seed = nothing, dropout::Real = 0.1f0, scale::Real = 1.0f0, encoder::Bool = true,
-		workspace = nothing, encoder_buffers = nothing)
+		workspace = nothing, encoder_buffers = nothing, lora = nothing)
 	workspace === nothing || (workspace.next = 1)
 	places = vit_places(network)
 	# DINOv3's rotary positions, their coordinates changed at random from the seed, as transformers does in training
@@ -593,8 +683,8 @@ function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::Abstrac
 	end
 	taught = [trocr_teacher(network, l) for l in labels]
 	loss, dmemory = trocr_decoder_gradient!(g, network, memory, places, [t.inputs for t in taught], [t.targets for t in taught],
-		seed, Float32(dropout), Float32(scale); workspace)
-	encoder && vit_backward!(g, network, saved, dmemory; workspace)
+		seed, Float32(dropout), Float32(scale); workspace, lora)
+	encoder && vit_backward!(g, network, saved, dmemory; workspace, lora)
 	loss
 end
 
@@ -650,7 +740,12 @@ Keywords, transformers' Trainer's defaults first:
 - `label = "fine-tuned"` and `languages = ""`: where the model comes from, kept in its configuration ([`save_model`](@ref)),
   its label that of `model` followed by `:` and `label`. `base_label`, the label of `model`: by default that of the
   published model it is, else `unknown`.
-- `rng = Random.default_rng()`: the order of the lines, the dropout and the validation lines drawn.
+- `lora = nothing`: with a rank, low-rank adapters of that rank trained in place of the weights ([`lora`](@ref)), of
+  the layers `lora_targets = :all_linear` chooses ([`lora_target`](@ref), names as peft's `target_modules`), with
+  `lora_alpha = 8` and `lora_rslora = false`, as peft's defaults; of the encoder's layers too with `encoder`. The
+  model's weights, biases, normalisations and embeddings are not trained; the model returned has its adapters
+  merged into its weights, and `report.lora` the adapters of the best epoch ([`save_adapter`](@ref)).
+- `rng = Random.default_rng()`: the order of the lines, the dropout, the validation lines and LoRA's A drawn.
 - `verbose = true`: a line for each epoch; `on_epoch = nothing`: called after each epoch as `on_epoch(report, best)`,
   `best` the model of the epoch when it is the best so far, else `nothing`.
 
@@ -663,7 +758,8 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 		warmup::Int = 0, batch_size::Int = 8, lines_at_once::Int = 2, dropout::Real = 0.1, encoder::Bool = true,
 		epochs::Int = 10, lag::Union{Nothing, Int} = 3, min_epochs::Int = 0, partition::Real = 0.9, normalisation = nothing,
 		normalization = normalisation, label::AbstractString = "fine-tuned", languages::AbstractString = "",
-		base_label::AbstractString = "", rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing)
+		base_label::AbstractString = "", lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false,
+		lora_targets = :all_linear, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing)
 	epochs >= 1 && (lag === nothing || lag >= 1) && batch_size >= 1 && lines_at_once >= 1 && warmup >= 0 ||
 		throw(ArgumentError("epochs, lag, batch_size and lines_at_once are 1 or more, and warmup 0 or more."))
 	schedule in (:linear, :constant) || throw(ArgumentError("schedule is :linear or :constant, not $(repr(schedule))."))
@@ -696,9 +792,18 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 		merge(model.metadata, Dict{String, Any}("seshat" => origin)), model.folder, model.decoding)
 	tuned = deepcopy(network)
 	tied = trocr_tied(tuned)
-	parameters = trocr_parameters(tuned; encoder)
-	gradient = trocr_gradient_buffer(tuned; encoder)
-	gradients = trocr_parameters(gradient; encoder)
+	# with LoRA, the adapters of the layers chosen are trained, and nothing else; the gradient has no place for those
+	# layers' weights, and the others' are computed but not used
+	adapters = lora === nothing ? nothing : Seshat.lora(trocr_linear_layers(tuned; encoder), [l[2] for l in trocr_linear_layers(network; encoder)];
+		rank = lora, alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
+	frozen = adapters === nothing ? nothing : lora_frozen(adapters)
+	gradient = trocr_gradient_buffer(tuned; encoder, frozen)
+	adapters === nothing || lora_attach!(adapters, frozen)
+	parameters = adapters === nothing ? trocr_parameters(tuned; encoder) : lora_parameters(adapters)
+	gradients = adapters === nothing ? trocr_parameters(gradient; encoder) : lora_gradients(adapters)
+	unused = adapters === nothing ? Array{Float32}[] : filter(!isempty, trocr_parameters(gradient; encoder))
+	adapters === nothing || (origin["lora"] = Dict{String, Any}("rank" => lora, "alpha" => lora_alpha, "rslora" => lora_rslora,
+		"layers" => length(adapters.adapters)))
 	# the arrays of the passes, and of the encoder kept as it is, used again from batch to batch
 	workspace = TrainingWorkspace()
 	encoder_buffers = encoder ? nothing : TrOCREncoderBuffers(tuned, lines_at_once)
@@ -710,11 +815,14 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 		step < warmup ? learning_rate * step / warmup : Float64(learning_rate)
 	plural(n, word) = string(n, " ", word, n == 1 ? "" : "s")
 	verbose && println("Training on ", plural(length(train), "line"), ", validating on ", plural(length(valid), "line"),
-		too_long > 0 ? ", $(plural(too_long, "line")) left out as longer than the decoder's $(most) positions" : "", ".")
+		too_long > 0 ? ", $(plural(too_long, "line")) left out as longer than the decoder's $(most) positions" : "",
+		adapters === nothing ? "" : ", with LoRA of rank $(lora) on $(plural(length(adapters.adapters), "layer")) ($(lora_size(adapters)) weights)", ".")
 	history = NamedTuple{(:epoch, :loss, :cer, :seconds, :learning_rate), Tuple{Int, Float64, Float64, Float64, Float64}}[]
 	best, best_network, best_cer = 0, network, Inf
+	# with LoRA, the adapters of the best epoch, not a copy of the network
+	best_adapters = nothing
 	report() = (epochs = copy(history), best = best, training_lines = length(train), validation_lines = length(valid),
-		skipped = skipped + skipped_validation, too_long = too_long)
+		skipped = skipped + skipped_validation, too_long = too_long, lora = adapters)
 	steps, score_to_beat, waiting = 0, Inf, 0
 	for epoch in 1:epochs
 		started = time()
@@ -722,20 +830,26 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 		r = rate(steps)
 		for batch in Iterators.partition(Random.randperm(rng, length(train)), batch_size)
 			foreach(g -> fill!(g, 0.0f0), gradients)
+			foreach(g -> fill!(g, 0.0f0), unused)
 			count_tokens = sum(length(train_labels[i]) for i in batch)
 			for group in Iterators.partition(batch, lines_at_once)
 				images = [trocr_input(tuned, network_input(model, train[i].image)) for i in group]
 				total += trocr_gradient!(gradient, tuned, images, train_labels[group]; seed = rand(rng, UInt64), dropout,
-					scale = 1.0f0 / count_tokens, encoder, workspace, encoder_buffers)
+					scale = 1.0f0 / count_tokens, encoder, workspace, encoder_buffers, lora = adapters)
 			end
 			tokens += count_tokens
 			clip === nothing || clip!(gradients, weighted, Float64(clip))
 			r = rate(steps)
 			step!(state, weighted, gradients; rule = Optimisers.adjust(rule, r))
-			# the output layer, the input embeddings' transpose, as transformers ties them
-			tied && permutedims!(tuned.output_weight, tuned.embedding, (2, 1))
-			# the positions added, interpolated again from their table, when the encoder is trained
-			encoder && tuned.taps !== nothing && vit_positions!(tuned.position, tuned.table, tuned.taps)
+			if adapters === nothing
+				# the output layer, the input embeddings' transpose, as transformers ties them
+				tied && permutedims!(tuned.output_weight, tuned.embedding, (2, 1))
+				# the positions added, interpolated again from their table, when the encoder is trained
+				encoder && tuned.taps !== nothing && vit_positions!(tuned.position, tuned.table, tuned.taps)
+			else
+				# the adapters merged into the weights the network reads
+				lora_merge!(adapters)
+			end
 			steps += 1
 		end
 		cer, _ = trocr_validation(tuned_model(tuned), valid)
@@ -744,8 +858,12 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 			round(100cer; digits = 2), "%, ", round(time() - started; digits = 1), " s")
 		verbose && flush(stdout)
 		improved = cer < best_cer
-		improved && ((best, best_network, best_cer) = (epoch, deepcopy(tuned), cer))
-		on_epoch === nothing || on_epoch(report(), improved ? tuned_model(best_network) : nothing)
+		if improved
+			best, best_cer = epoch, cer
+			adapters === nothing ? (best_network = deepcopy(tuned)) : (best_adapters = lora_state(adapters))
+		end
+		# with LoRA, the model as it is now, which later epochs change
+		on_epoch === nothing || on_epoch(report(), improved ? tuned_model(adapters === nothing ? best_network : tuned) : nothing)
 		lag === nothing && continue
 		if cer < score_to_beat
 			score_to_beat, waiting = cer, 0
@@ -753,6 +871,11 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 			waiting += 1
 			waiting >= lag && epoch >= min_epochs && break
 		end
+	end
+	if best_adapters !== nothing
+		# the adapters of the best epoch, merged into the weights
+		lora_restore!(adapters, best_adapters)
+		best_network = tuned
 	end
 	tuned_model(best_network), report()
 end

@@ -340,3 +340,24 @@ end
 		saved.network.embedding == tuned.network.embedding, saved.network.tied, read_line(saved) == read_line(tuned)) ==
 		(1, true, true, true, true, false, true)
 end
+
+@testset "cyrillic-large-handwritten: LoRA on its encoder and decoder, the model saved and its adapter merged again" begin
+	model = CYRILLIC_LARGE
+	cases = Seshat.TOML.parsefile(joinpath(DATA, "trocr_cyrillic_hand_large_transformers.toml"))["cases"]
+	image = read_image(joinpath(DATA, "trocr_cyrillic_hand.png"))
+	lines = map(1:4) do k
+		left, top, right, bottom = cases["line$(k)"]["box"]
+		Seshat.TrainingLine(image[:, left + 1:right, top + 1:bottom], cases["line$(k)"]["text"])
+	end
+	tuned, report = fine_tune(model, lines; validation = lines, lora = 8, epochs = 1, batch_size = 2, learning_rate = 1e-3,
+		verbose = false, rng = Xoshiro(1))
+	saved = load_model(save_model(joinpath(mktempdir(), "tuned"), tuned))
+	again = load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora))
+	read_line(m) = join(c.text for c in Seshat.decode(m, Seshat.network_output(m, Seshat.network_input(m, lines[1].image))))
+	b, m = tuned.network.blocks[1], model.network.blocks[1]
+	# the linear layers changed, the rest kept, and the adapter merged again into the published model giving the same weights
+	@test (length(report.lora.adapters), Seshat.lora_size(report.lora), b.attention.q_weight != m.attention.q_weight,
+		b.attention.q_bias == m.attention.q_bias, b.norm1.weight == m.norm1.weight, tuned.network.embedding == model.network.embedding,
+		saved.network.blocks[1].attention.q_weight == b.attention.q_weight, again.network.blocks[1].attention.q_weight == b.attention.q_weight,
+		read_line(saved) == read_line(tuned)) == (265, 6111232, true, true, true, true, true, true, true)
+end
