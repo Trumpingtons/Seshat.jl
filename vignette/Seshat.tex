@@ -2801,12 +2801,13 @@ PP-OCRv6\_medium\_rec & 33.1 million & 1.02 million & 529 MB & 149 MB & 381 MB \
 TrOCR Medieval Base & 385 million & 4.69 million & 6.2 GB & 1.6 GB & 4.5 GB \\
 TRIDIS v2 & 522 million & 6.28 million & 8.4 GB & 2.2 GB & 6.2 GB \\
 cyrillic-large-handwritten & 611 million & 6.99 million & 9.8 GB & 2.6 GB & 7.2 GB \\
+PaddleOCR-VL-1.8 & 800 million & 7.49 million & 12.8 GB & 2.9 GB & 9.9 GB \\
 \end{valuetable}
 \noindent A model of fewer than 35 million weights is trained in full in at most about half a gigabyte, and LoRA
 spares it less than 400 MB, little beside a computer's memory and beside the values a batch of lines or pages keeps for
 the backward pass, which LoRA leaves as they are. Kraken's and Tesseract's models are spared less than 70 MB. A TrOCR
 model needs 6 to 10 GB to train every weight and 1.6 to 2.6 GB with LoRA: on a computer of 16 GB, LoRA is what makes
-it trainable beside its other work. Of a small model, the adapters restrict each layer's change to the rank chosen,
+it trainable beside its other work. Of PaddleOCR-VL-1.8, the weights counted are those trained in full, all but the tokens' embeddings, and with LoRA those of the layers adapted, held in 32-bit numbers beside the model's own in bfloat16 (section Fine-tuning PaddleOCR-VL). Of a small model, the adapters restrict each layer's change to the rank chosen,
 and save the computer little in return.
 
 \subsection{Models of Kraken, PyLaia and PP-OCRv6}
@@ -2863,6 +2864,96 @@ adapters (49,664 values) beside the LSTMs' gates, their weights changed and thei
 \texttt{Output} kept; of PP-DocLayoutV4, 100 adapters (454,784 values), the decoder's biases and normalisations kept,
 and the kind heads kept unless a kind is added. In each, the adapter saved and merged again into the model by
 \fn{load\_adapter} gives the weights of the model trained.
+
+\section{Fine-tuning PaddleOCR-VL}
+\fn{fine\_tune} trains PaddleOCR-VL-1.8 (\nmcite{cui2026}{Cui et al., 2026}) and the models fine-tuned from it, such as
+PaddleOCR-VL-1.6-Bangla, on transcribed lines, as it trains a TrOCR model: both write a line a token at a time, and one
+training of models that write tokens (\texttt{src/token\_training.jl}) trains them both. Each model gives it only what is
+its own: the network it trains, the tokens of a line's text, its linear layers, the loss and gradients of a line, and
+how it reads the validation lines. Of PaddleOCR-VL, its defaults are those PaddleFormers fine-tunes it with: low-rank
+adapters of rank 8 on every linear layer, AdamW at 5e-4, the learning rate falling along a cosine to 5e-5 at the end of
+the last epoch.
+{\small\begin{verbatim}
+model = load_model(:paddleocr_vl)
+drawn = draw_lines(page_files("ground_truth"; extensions = (".xml",)); held_out = 0.2)
+tuned, report = fine_tune(model, drawn.training; validation = drawn.validation)
+save_model("paddleocr-vl-tuned", tuned)
+save_adapter("paddleocr-vl-adapter", report.lora)
+\end{verbatim}}
+
+\subsection{What is trained}
+Each line is cut as the box around its outline and prepared as PaddleOCR-VL's reading prepares it. Its vision encoder
+reads the image in patches of 14 pixels at the image's own size, and its projector merges each two by two patches into one
+token of the decoder's width. The decoder is given the prompt, with the image's tokens in it, and the tokens of the line
+but the last, and is to write each token of the line and its end from those before it. The loss is the cross-entropy of
+those tokens alone, not of the prompt's. The options are those of TrOCR's training: no weight decay, the gradient clipped to a
+norm of 1, batches of 8 lines, 10 epochs at most, and \texttt{lines\_at\_once}, the lines whose passes run together, 1, as
+each line's image has its own size. \texttt{encoder = false} trains the decoder alone, the vision encoder and the
+projector kept as they are. After each epoch, the validation lines are read, and the model of the lowest character error
+rate is returned. \texttt{schedule} is \texttt{:cosine}, \texttt{:linear} or \texttt{:constant}, and
+\texttt{minimum\_rate} the rate the cosine falls to; \texttt{lora = nothing} trains every weight.
+
+The model's weights are kept in bfloat16, as it is published. With LoRA, only the weights of the layers adapted are held in
+32-bit numbers too, the model reading them with each adapter merged in, and each adapter's own weights are those in
+bfloat16, turned into 32-bit numbers as they are merged after each step. Trained in full, every weight but the tokens'
+embeddings is held and trained in 32-bit numbers. Of PaddleOCR-VL-1.8, with the vision encoder, 290 layers are adapted:
+\begin{valuetable}{@{}L L@{}}
+Part & Layers \\ \midrule
+Vision encoder, 27 layers & \texttt{model.visual.vision\_model.encoder.layers.N.self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{out\_proj}; \texttt{mlp.fc1}, \texttt{mlp.fc2} \\
+Projector & \texttt{model.projector.linear\_1}, \texttt{linear\_2} \\
+Decoder, 18 layers & \texttt{model.language\_model.layers.N.self\_attn.q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}; \texttt{mlp.gate\_proj}, \texttt{up\_proj}, \texttt{down\_proj} \\
+\end{valuetable}
+\noindent named as transformers 5.27.1 names its modules, whose names peft's adapters use; the patches' embedding, the
+positions, the normalisations, the tokens' embeddings and the output layer are not adapted.
+
+\subsection{The vision encoder and the decoder, trained together}
+The vision encoder is one of the SigLIP family (\texttt{src/vision\_encoder.jl}), with its forward pass, which keeps for
+the backward pass what that needs, and its backward pass: the layer normalisations, attention with rotary positions in
+two dimensions, a patch's row and column, GELU, the positions learnt on a square and interpolated bilinearly to the
+image, and the projector's merging of the patches, its normalisation, two linear layers and GELU between them. The decoder is a causal
+decoder of the Llama family (\texttt{src/causal\_decoder.jl}): RMS normalisations, grouped-query attention, rotary
+positions of three sections, as Qwen2-VL's, and SwiGLU, its weights in bfloat16 multiplied, transposed, a block at a
+time. The gradient of the image's tokens, which the decoder's backward pass gives, goes back through the projector and
+the encoder, so that both are trained with the decoder from one loss. Reading runs the same forward passes without
+keeping their values.
+
+\subsection{Checked against PyTorch and peft}
+A tiny PaddleOCR-VL of random weights, made by transformers 5.27.1 (\texttt{PaddleOCRVLForConditionalGeneration}, a
+vision encoder and a decoder of two layers each), its weights rounded to bfloat16 and saved as PaddlePaddle publishes
+the model, with a tokenizer of bytes, on an image of 6 by 8 patches and a prompt of 18 tokens, 12 of them the image's,
+followed by 5 tokens of text, against PyTorch 2.14.0 and peft 0.22.0:
+\begin{itemize}
+\item the loss, the cross-entropy of the five tokens summed, is 28.391878 (PyTorch 28.391876), its weights in bfloat16 or in 32-bit
+  numbers alike, and the gradients of its 63 tensors, every weight but the tokens' embeddings, differ from PyTorch's by
+  a median of 1.1e-6 and at most 2.1e-6, each the norm of its difference over the norm of PyTorch's;
+\item the image's tokens of the training forward pass are those of reading, to the last digit;
+\item with peft's adapters of rank 4 and alpha 8 on the 28 linear layers of its encoder, projector and decoder, their
+  $B$ drawn at random, the loss is 28.126039 (peft 28.126040), and the gradients of the 56 matrices of the adapters
+  differ from peft's by at most 2.6e-6;
+\item trained for an epoch with adapters of rank 8, the 28 layers adapted change and its other weights do not; the
+  adapter saved and merged again into the model by \fn{load\_adapter} gives the weights of the model trained, and
+  the model saved and read again reads as it did; trained in full without the encoder, the decoder's 20 tensors
+  change and the encoder's and projector's do not.
+\end{itemize}
+\noindent The model, its tokenizer and PyTorch's values are among Seshat's tests
+(\texttt{test/data/paddleocrvl\_training}).
+
+\subsection{Saving the model and its adapter}
+\fn{save\_model} writes a PaddleOCR-VL model as a folder, as it is published: \texttt{model.safetensors}, each tensor
+in the file's own names, in bfloat16 when its values are those of bfloat16 and in 32-bit numbers when they are not, as
+the weights a LoRA adapter was merged into; \texttt{config.json}, with the model's record under \texttt{seshat}; and
+the folder's other files, its tokenizer among them. \fn{load\_model} reads it as it reads the published model.
+\fn{save\_adapter} writes \texttt{report.lora} as peft saves an adapter, which peft's
+\texttt{PeftModel.from\_pretrained} reads onto transformers' PaddleOCR-VL; \fn{load\_adapter} and
+\fn{load\_paddleocr\_vl}\texttt{(folder; adapter)} merge an adapter saved by Seshat or by peft into any linear layer of
+the model, of its vision encoder, projector or decoder.
+
+\subsection{Memory}
+PaddleOCR-VL-1.8 has 906 million weights, 1.8 GB in bfloat16, which both trainings read beside what they hold. With adapters of rank 8 on its 290 layers, the
+training holds the 692 million weights adapted in 32-bit numbers, 2.8 GB, and the adapters' 7.5 million values with
+their gradients and AdamW's two averages, 0.1 GB: some 4.7 GB in all, and 2.9 GB with the decoder's 126 layers alone.
+Trained in full, the 800 million weights trained, their gradients and AdamW's two averages take 12.8 GB, some 14.6 GB in
+all, before the values each line keeps: on a computer of 16 GB, LoRA is what makes it trainable.
 
 \part{Models of other kinds}
 \section{The interface of a model}
