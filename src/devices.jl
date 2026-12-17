@@ -70,7 +70,8 @@ Seshat.devices()
 ```
 """
 function devices()
-	found = [(device = :cpu, name = device_name(cpu_device()), memory = device_memory(cpu_device()))]
+	found = NamedTuple{(:device, :name, :memory), Tuple{Symbol, String, Union{Int, Missing}}}[]
+	push!(found, (device = :cpu, name = device_name(cpu_device()), memory = device_memory(cpu_device())))
 	for kind in DEVICE_KINDS
 		MLDataDevices.loaded(kind.type) && MLDataDevices.functional(kind.type) || continue
 		device = kind.type()
