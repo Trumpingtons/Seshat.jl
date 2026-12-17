@@ -40,3 +40,14 @@ function paddleocrvl_decoder_forward(network::PaddleOCRVLNetwork, x::AbstractMat
 	causal_decoder_forward(network.layers, x, cosines, sines, outputs; heads = network.heads, kv_heads = network.kv_heads,
 		head_size = network.head_size, eps = network.rms_eps, norm = network.norm, output_weight = network.output_weight)
 end
+
+"""
+	paddleocrvl_targets(model, text) -> Vector{Int}
+
+The tokens PaddleOCR-VL is trained to write for the text `text`, ids from 0: its tokens, as the model's tokenizer
+encodes it, then the end of the text, which the model writes when it has done. Given to
+[`paddleocrvl_sequence`](@ref), they are the line's tokens of the sequence; their loss, the cross-entropy of each
+([`token_cross_entropy!`](@ref), rows from 1) at the columns `outputs` the sequence gives, is of the line's tokens and
+its end alone, not of the prompt's or the image's.
+"""
+paddleocrvl_targets(model::PaddleOCRVLRecogniser, text::AbstractString) = [encode(model.tokenizer, text); model.network.eos]

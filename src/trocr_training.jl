@@ -529,22 +529,7 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	# the cross-entropy of each token, and its gradient, the logits' softmax less 1 at the token to write
 	tied = trocr_tied(network)
 	logits = affine_into!(passed_array(workspace, 1, (size(network.output_weight, 1), columns)), network.output_weight, network.output_bias, x)
-	target = reduce(vcat, targets)
-	loss = 0.0
-	@inbounds for t in 1:columns
-		column = view(logits, :, t)
-		m = maximum(column)
-		total = 0.0f0
-		for v in column
-			total += exp(v - m)
-		end
-		logsum = m + log(total)
-		loss += logsum - column[target[t] + 1]
-		for j in eachindex(column)
-			column[j] = exp(column[j] - logsum) * scale
-		end
-		column[target[t] + 1] -= scale
-	end
+	loss = token_cross_entropy!(logits, reduce(vcat, targets) .+ 1; scale)
 	dlogits = logits
 	if tied
 		# the output layer, the embeddings' transpose: its gradient added to theirs; RoBERTa's keeps a bias of its own

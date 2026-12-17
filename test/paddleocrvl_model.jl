@@ -66,6 +66,11 @@ end
 	logits, saved = Seshat.paddleocrvl_decoder_forward(n, sequence, places, outputs)
 	@test (size(logits, 2), length(saved.layers), maximum(maximum(abs.(logits[:, i] .- stepped[i])) for i in eachindex(stepped)) <= 1.0e-3) ==
 		(length(text), length(n.layers), true)
+	# the loss of the line's tokens, their end left out, against the probabilities the reading gives each token it writes
+	_, probabilities, _ = Seshat.paddleocrvl_generate(n, prompt, projected, rows ÷ n.merge, columns ÷ n.merge)
+	loss = Seshat.token_cross_entropy!(copy(logits), [text[1:end - 1] .+ 1; 0])
+	targets = Seshat.paddleocrvl_targets(PADDLEOCRVL, Seshat.decode(PADDLEOCRVL.tokenizer, text))
+	@test (abs(loss + sum(log, Float64.(probabilities))) < 1.0e-3, last(targets) == n.eos, first(targets) != 1) == (true, true, true)
 end
 
 @testset "PaddleOCR-VL-1.8: a line read as recognise reads it" begin

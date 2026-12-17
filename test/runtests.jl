@@ -406,6 +406,24 @@ end
 		@test results == ((true, true, true), (true, true, true), (true, true, true))
 	end
 
+	@testset "The cross-entropy of tokens as PyTorch's cross_entropy, with an ignored place and label smoothing" begin
+		# PyTorch 2.12.1, in Float64: F.cross_entropy(logits.T, [3, -100, 1, 4], ignore_index = -100, label_smoothing = ε,
+		# reduction = "sum"), the loss and the gradient of the logits, row by row
+		logits = Float32[2.0 -1.0 0.5 3.0; 0.1 0.2 -0.3 1.0; -2.0 4.0 0.0 -1.5; 1.5 1.5 2.5 0.25; 0.0 -0.5 1.0 2.0]
+		reference = Dict(0.0 => (5.809661789577385, [0.5236286921, 0.0, 0.0901417633, 0.633612544, 0.0783184205, 0.0, -0.9594966949,
+				0.0857501331, 0.009590594, 0.0, 0.0546737432, 0.0070387996, -0.6824031439, 0.0, 0.6660625459, 0.0405054948, 0.0708654374,
+				0.0, 0.1486186425, -0.7669069714]),
+			0.1 => (5.928661789577385, [0.5036286921, 0.0, 0.0701417633, 0.613612544, 0.0583184205, 0.0, -0.8794966949, 0.0657501331,
+				-0.010409406, 0.0, 0.0346737432, -0.0129612004, -0.6024031439, 0.0, 0.6460625459, 0.0205054948, 0.0508654374, 0.0,
+				0.1286186425, -0.6869069714]))
+		close = map(sort(collect(keys(reference)))) do ε
+			g = copy(logits)
+			loss = Seshat.token_cross_entropy!(g, [4, 0, 2, 5]; smoothing = ε)
+			abs(loss - reference[ε][1]) < 1.0e-5 && maximum(abs.(vec(permutedims(g)) .- reference[ε][2])) < 1.0e-6
+		end
+		@test close == [true, true]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

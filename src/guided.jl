@@ -252,16 +252,8 @@ function nrtr_gradient!(g::NRTRDecoder, decoder::NRTRDecoder, features::Abstract
 		x, saved[b] = nrtr_block_forward(block, x, memory, seed, b)
 	end
 	logits = decoder.output_weight * x
-	logp = NNlib.logsoftmax(logits; dims = 1)
-	smoothing = NRTR_SMOOTHING / Float32(tokens)
-	loss = 0.0f0
-	dlogits = exp.(logp) .- smoothing
-	for (t, y) in enumerate(outputs)
-		loss += (1.0f0 - NRTR_SMOOTHING) * -logp[y, t] - smoothing * sum(view(logp, :, t))
-		dlogits[y, t] -= 1.0f0 - NRTR_SMOOTHING
-	end
-	dlogits .*= scale
-	g.loss[1] += loss * scale
+	dlogits = logits
+	g.loss[1] += Float32(token_cross_entropy!(dlogits, outputs; scale, smoothing = NRTR_SMOOTHING)) * scale
 	LinearAlgebra.mul!(g.output_weight, dlogits, transpose(x), 1.0f0, 1.0f0)
 	dx = transpose(decoder.output_weight) * dlogits
 	dmemory = zeros(Float32, size(memory))
