@@ -264,6 +264,15 @@ Diet Library, under the Creative Commons Attribution 4.0 International licence, 
 language. Four of the files of NDLkotenOCR's model (`model-ver2.zip`), which `load_model(:ndlkotenocr)` installs, are the
 National Diet Library's, under the same licence.
 
+`src/vit.jl` is a port to Julia of the encoders of Hugging Face's [transformers](https://github.com/huggingface/transformers)
+5.27.1, in reading and training: ViT (`models/vit/modeling_vit.py`), DINOv2 (`models/dinov2/modeling_dinov2.py`, its
+LayerScale and its SwiGLU feed-forward layer) and DINOv2 with registers
+(`models/dinov2_with_registers/modeling_dinov2_with_registers.py`), Copyright 2018–2026 The Hugging Face Team, under the
+Apache License 2.0, and of the bicubic interpolation of PyTorch's `interpolate`, with and without antialiasing
+(`aten/src/ATen/native/UpSample.h`, `aten/src/ATen/native/cpu/UpSampleKernel.cpp`), under the BSD 3-Clause licence, changed
+in being written in another language. The files of `test/data/vit_registers`, a model of random weights and its
+gradients, were made by transformers 5.27.1 and PyTorch 2.14.0.
+
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
 (`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the
@@ -310,7 +319,7 @@ licences, with their copyright.
 | [Pillow](https://github.com/python-pillow/Pillow) 13 (`libImaging/Draw.c`, `Geometry.c`, `Resample.c`, `Convert.c`, `GetBBox.c`) | MIT-CMU ([LICENSES/Pillow-MIT-CMU.txt](LICENSES/Pillow-MIT-CMU.txt)) | © 1997–2011 Secret Labs AB; © 1995–2011 Fredrik Lundh and contributors; © 2010 Jeffrey 'Alex' Clark and contributors | `src/pillow.jl` |
 | [SciPy](https://github.com/scipy/scipy) 1.16 (`ndimage`) | BSD 3-Clause ([LICENSES/SciPy-BSD-3-Clause.txt](LICENSES/SciPy-BSD-3-Clause.txt)) | © 2001–2002 Enthought, Inc.; 2003 SciPy Developers | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl` |
 | [scikit-image](https://github.com/scikit-image/scikit-image) 0.26 | BSD 3-Clause, and BSD 2-Clause for `graph/_mcp.pyx` and `graph/heap.pyx` ([LICENSES/scikit-image.txt](LICENSES/scikit-image.txt)) | © 2009–2022 the scikit-image team, and the holders that file names | `src/filters.jl`, `src/baselines.jl`, `src/outlines.jl`, `src/lines.jl`, `src/segtraining.jl` |
-| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample`, `linspace` and the bicubic `interpolate`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/doclayout_training.jl`, `src/pylaia_training.jl`, `src/trocr.jl` |
+| [PyTorch](https://github.com/pytorch/pytorch) 2.14 (CTC loss, group normalisation, LSTM, the learning-rate schedulers; `grid_sample`, `linspace` and the bicubic `interpolate`) | BSD 3-Clause ([LICENSES/PyTorch-BSD-3-Clause.txt](LICENSES/PyTorch-BSD-3-Clause.txt)) | © 2016– Facebook, Inc. and the holders that file names | `src/gradient.jl`, `src/backward.jl`, `src/network.jl`, `src/training.jl`, `src/segtraining.jl`, `src/doclayout.jl`, `src/doclayout_training.jl`, `src/pylaia_training.jl`, `src/trocr.jl`, `src/vit.jl` |
 | [torchvision](https://github.com/pytorch/vision) 0.29 (`transforms.v2`) | BSD 3-Clause ([LICENSES/torchvision-BSD-3-Clause.txt](LICENSES/torchvision-BSD-3-Clause.txt)) | © 2016 Soumith Chintala | `src/augment.jl` |
 | [Shapely](https://github.com/shapely/shapely) 2.1 (`ops.split`) | BSD 3-Clause ([LICENSES/Shapely-BSD-3-Clause.txt](LICENSES/Shapely-BSD-3-Clause.txt)) | © 2007 Sean C. Gillies; 2019 Casper van der Wel; 2007–2022 Shapely Contributors | `src/segtraining.jl` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.32 (`NonMaxSuppression`) | MIT ([LICENSES/ONNXRuntime-MIT.txt](LICENSES/ONNXRuntime-MIT.txt)) | © Microsoft Corporation | `src/rtmdet.jl` |

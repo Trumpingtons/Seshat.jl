@@ -99,9 +99,9 @@ end
 trocr_tied(network::TrOCRNetwork) = network.tied
 
 trocr_zero_like(x::Array{Float32}) = zeros(Float32, size(x))
-trocr_zero_like(x::Union{Int, Float32, Nothing}) = x
+trocr_zero_like(x::Union{Int, Float32, Bool, Nothing}) = x
 trocr_zero_like(x::Tuple) = map(trocr_zero_like, x)
-trocr_zero_like(x::T) where {T <: Union{LayerNorm, PARSeqAttention, PARSeqBlock, TrOCRDecoderLayer}} =
+trocr_zero_like(x::T) where {T <: Union{LayerNorm, PARSeqAttention, ViTBlock, TrOCRDecoderLayer}} =
 	T((trocr_zero_like(getfield(x, f)) for f in fieldnames(T))...)
 
 """
@@ -113,18 +113,21 @@ function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true)
 	z = trocr_zero_like
 	none(x::Array{Float32}) = similar(x, ntuple(_ -> 0, ndims(x)))
 	e(x) = encoder ? z(x) : none(x)
-	TrOCRNetwork(network.size, network.patch, e(network.patch_weight), e(network.patch_bias), e(network.cls), e(network.position),
-		encoder ? map(z, network.blocks) : PARSeqBlock[], z(network.norm), z(network.embedding), z(network.positions),
+	# the gradient of the positions is that of their table, the same array when they are not interpolated
+	table = e(network.table)
+	TrOCRNetwork(network.size, network.patch, e(network.patch_weight), e(network.patch_bias), e(network.cls),
+		network.taps === nothing ? table : none(network.position), encoder ? map(z, network.blocks) : ViTBlock[], z(network.norm), z(network.embedding), z(network.positions),
 		z(network.embedding_norm), map(z, network.layers), trocr_tied(network) ? none(network.output_weight) : z(network.output_weight),
 		z(network.output_bias), network.start, network.eos, network.pad, network.tensors, z(network.bridge), z(network.head), network.padding_token,
-		network.width, network.height, network.filter, network.mean, network.std, network.dinov2, z(network.token_type), network.tied)
+		network.width, network.height, network.filter, network.mean, network.std, network.dinov2, z(network.token_type), network.tied,
+		e(network.registers), table, network.taps)
 end
 
 """
 The weights of `network` that fine-tuning trains, in one order, each with its name in transformers' file of the model
 and whether it is held as the transpose of the file's tensor (`transposed`, a weight of a linear layer, as PyTorch holds
-it (outputs, inputs) and Julia reads it, and the patches' embedding): those of the encoder (with `encoder`), but the
-biases of its queries, keys and values, which TrOCR's encoder does not have; those of the decoder; and the output
+it (outputs, inputs) and Julia reads it, and the patches' embedding): those of the encoder (with `encoder`), ViT's or DINOv2's
+([`vit_named_parameters!`](@ref)); those of the decoder; and the output
 layer, when it is not tied to the input embeddings. Of a RoBERTa decoder, as NDLkotenOCR's and cyrillic-large-handwritten's:
 the layer from the encoder's width to the decoder's (`enc_to_dec_proj`), the embeddings of the words, positions and token
 type 0, RoBERTa's layers, its head (`lm_head`) and the bias of its output layer, with its weights when they are not tied. Of a gradient of [`trocr_gradient_buffer`](@ref), their gradients,
@@ -135,24 +138,7 @@ function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
 	add!(name, array, transposed = false) = push!(w, (name = name, array = array, transposed = transposed))
 	linear!(name, weight, bias) = (add!("$(name).weight", weight, true); add!("$(name).bias", bias))
 	norm!(name, n::LayerNorm) = (add!("$(name).weight", n.weight); add!("$(name).bias", n.bias))
-	if encoder
-		add!("encoder.embeddings.patch_embeddings.projection.weight", network.patch_weight, true)
-		add!("encoder.embeddings.patch_embeddings.projection.bias", network.patch_bias)
-		add!("encoder.embeddings.cls_token", network.cls)
-		add!("encoder.embeddings.position_embeddings", network.position)
-		for (i, b) in enumerate(network.blocks)
-			e, a = "encoder.encoder.layer.$(i - 1)", b.attention
-			norm!("$(e).layernorm_before", b.norm1)
-			add!("$(e).attention.attention.query.weight", a.q_weight, true)
-			add!("$(e).attention.attention.key.weight", a.k_weight, true)
-			add!("$(e).attention.attention.value.weight", a.v_weight, true)
-			linear!("$(e).attention.output.dense", a.out_weight, a.out_bias)
-			norm!("$(e).layernorm_after", b.norm2)
-			linear!("$(e).intermediate.dense", b.fc1_weight, b.fc1_bias)
-			linear!("$(e).output.dense", b.fc2_weight, b.fc2_bias)
-		end
-		norm!("encoder.layernorm", network.norm)
-	end
+	encoder && vit_named_parameters!(add!, network)
 	network.head === nothing || return roberta_named_parameters!(w, network)
 	add!("decoder.model.decoder.embed_tokens.weight", network.embedding)
 	add!("decoder.model.decoder.embed_positions.weight", network.positions)
@@ -171,7 +157,11 @@ function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
 		linear!("$(d).fc2", l.fc2_weight, l.fc2_bias)
 		norm!("$(d).final_layer_norm", l.final_norm)
 	end
-	isempty(network.output_weight) || trocr_tied(network) || linear!("decoder.output_projection", network.output_weight, network.output_bias)
+	if !isempty(network.output_weight) && !trocr_tied(network)
+		add!("decoder.output_projection.weight", network.output_weight, true)
+		# its bias when its file has one, as TRIDIS v2's; transformers' TrOCR has none
+		any(t -> t.name == "decoder.output_projection.bias", network.tensors) && add!("decoder.output_projection.bias", network.output_bias)
+	end
 	w
 end
 
@@ -212,7 +202,7 @@ end
 trocr_parameters(network::TrOCRNetwork; encoder::Bool = true) = [p.array for p in trocr_named_parameters(network; encoder)]
 
 """The patches of the images `xs` (width, height, 3), each a column, row by row, as the encoder's convolution reads them, one line after another, written into `patches`."""
-function trocr_patches!(patches::AbstractMatrix{Float32}, network::TrOCRNetwork, xs::AbstractVector{Array{Float32, 3}})
+function trocr_patches!(patches::AbstractMatrix{Float32}, network, xs::AbstractVector{Array{Float32, 3}})
 	p = network.patch
 	across, down = network.width ÷ p, network.height ÷ p
 	n = across * down
@@ -338,126 +328,6 @@ function trocr_norm_backward!(dx::AbstractMatrix{Float32}, g::LayerNorm, norm::L
 		end
 	end
 	dx
-end
-
-"""
-The encoder of `network`, a Vision Transformer, on the images `xs` in training, each line's places (the `cls` token,
-then the patches) side by side: its output (width, places of all the lines) and what its backward pass needs, in the
-arrays of `workspace` ([`TrainingWorkspace`](@ref); new arrays without one). Of each block it keeps the normalised
-values of its two normalisations, the queries, keys and values, the heads' output and the input of GELU; the backward
-pass computes again the normalisations' outputs, the attention's probabilities and GELU. TrOCR's encoder has no dropout.
-"""
-function trocr_encoder_forward(network::TrOCRNetwork, xs::AbstractVector{Array{Float32, 3}}; workspace = nothing)
-	lines, places = length(xs), size(network.position, 2)
-	width, columns = size(network.patch_weight, 1), places * length(xs)
-	hidden_width = size(first(network.blocks).fc1_weight, 1)
-	patches = trocr_patches!(kept_array(workspace, (size(network.patch_weight, 2), (places - 1) * lines)), network, xs)
-	embedded = passed_array(workspace, 1, (width, (places - 1) * lines))
-	LinearAlgebra.mul!(embedded, network.patch_weight, patches)
-	embedded .+= network.patch_bias
-	# the encoder's running sum, in place
-	h = passed_array(workspace, 2, (width, columns))
-	span(l) = (l - 1) * places + 1:l * places
-	for l in 1:lines
-		r = span(l)
-		h[:, first(r)] = network.cls
-		h[:, first(r) + 1:last(r)] = view(embedded, :, (l - 1) * (places - 1) + 1:l * (places - 1))
-		view(h, :, r) .+= network.position
-	end
-	scores = [kept_array(workspace, (places, places)) for _ in 1:lines]
-	saved = Vector{Any}(undef, length(network.blocks))
-	for (i, b) in enumerate(network.blocks)
-		a = b.attention
-		n1 = passed_array(workspace, 3, (width, columns))
-		normed1 = kept_array(workspace, (width, columns))
-		_, _, inverse1 = layer_norm_forward(b.norm1, h; out = n1, normed = normed1)
-		q, k, v, heads = (kept_array(workspace, (width, columns)) for _ in 1:4)
-		for (y, weight, bias) in ((q, a.q_weight, a.q_bias), (k, a.k_weight, a.k_bias), (v, a.v_weight, a.v_bias))
-			LinearAlgebra.mul!(y, weight, n1)
-			y .+= bias
-		end
-		Threads.@threads for l in 1:lines
-			r = span(l)
-			trocr_attention!(view(heads, :, r), view(q, :, r), view(k, :, r), view(v, :, r), a.heads, false, scores[l])
-		end
-		projected = LinearAlgebra.mul!(n1, a.out_weight, heads)
-		h .+= projected .+ a.out_bias
-		n2 = passed_array(workspace, 3, (width, columns))
-		normed2 = kept_array(workspace, (width, columns))
-		_, _, inverse2 = layer_norm_forward(b.norm2, h; out = n2, normed = normed2)
-		hidden = kept_array(workspace, (hidden_width, columns))
-		LinearAlgebra.mul!(hidden, b.fc1_weight, n2)
-		hidden .+= b.fc1_bias
-		activated = passed_array(workspace, 4, (hidden_width, columns))
-		derivative = passed_array(workspace, 1, (hidden_width, columns))
-		gelu_with_derivative!(copyto!(activated, hidden), derivative)
-		projected = LinearAlgebra.mul!(passed_array(workspace, 3, (width, columns)), b.fc2_weight, activated)
-		h .+= projected .+ b.fc2_bias
-		saved[i] = (normed1 = normed1, inverse1 = inverse1, q = q, k = k, v = v, heads = heads, normed2 = normed2,
-			inverse2 = inverse2, hidden = hidden)
-	end
-	out, normed = kept_array(workspace, (width, columns)), kept_array(workspace, (width, columns))
-	_, _, inverse = layer_norm_forward(network.norm, h; out, normed)
-	out, (patches = patches, blocks = saved, normed = normed, inverse = inverse, lines = lines, scores = scores)
-end
-
-"""
-The backward pass of [`trocr_encoder_forward`](@ref) from `dout`, the gradient of its output, in the arrays of
-`workspace`: the gradients of the encoder's weights added to `g`.
-"""
-function trocr_encoder_backward!(g::TrOCRNetwork, network::TrOCRNetwork, s, dout::AbstractMatrix{Float32}; workspace = nothing)
-	lines, places = s.lines, size(network.position, 2)
-	width, columns = size(dout)
-	hidden_width = size(first(network.blocks).fc1_weight, 1)
-	span(l) = (l - 1) * places + 1:l * places
-	dscores = [kept_array(workspace, (places, places)) for _ in 1:lines]
-	dh = trocr_norm_backward!(passed_array(workspace, 1, (width, columns)), g.norm, network.norm, s.normed, s.inverse, dout)
-	for i in reverse(eachindex(network.blocks))
-		b, gb, t = network.blocks[i], g.blocks[i], s.blocks[i]
-		# the feed-forward layer, after the second normalisation, GELU computed again from its input
-		activated = passed_array(workspace, 2, (hidden_width, columns))
-		derivative = passed_array(workspace, 3, (hidden_width, columns))
-		gelu_with_derivative!(copyto!(activated, t.hidden), derivative)
-		LinearAlgebra.mul!(gb.fc2_weight, dh, transpose(activated), 1.0f0, 1.0f0)
-		add_row_sums!(gb.fc2_bias, dh)
-		dhidden = LinearAlgebra.mul!(activated, transpose(b.fc2_weight), dh)
-		dhidden .*= derivative
-		n2 = renormed!(passed_array(workspace, 3, (width, columns)), b.norm2, t.normed2)
-		LinearAlgebra.mul!(gb.fc1_weight, dhidden, transpose(n2), 1.0f0, 1.0f0)
-		add_row_sums!(gb.fc1_bias, dhidden)
-		dn2 = LinearAlgebra.mul!(passed_array(workspace, 4, (width, columns)), transpose(b.fc1_weight), dhidden)
-		trocr_norm_backward!(dh, gb.norm2, b.norm2, t.normed2, t.inverse2, dn2; add = true)
-		# the attention, after the first normalisation, its probabilities computed again
-		a, ga = b.attention, gb.attention
-		LinearAlgebra.mul!(ga.out_weight, dh, transpose(t.heads), 1.0f0, 1.0f0)
-		add_row_sums!(ga.out_bias, dh)
-		dheads = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(a.out_weight), dh)
-		dq, dk, dv = (passed_array(workspace, j, (width, columns)) for j in 3:5)
-		Threads.@threads for l in 1:lines
-			r = span(l)
-			trocr_attention_backward!(view(dq, :, r), view(dk, :, r), view(dv, :, r), view(dheads, :, r), view(t.q, :, r),
-				view(t.k, :, r), view(t.v, :, r), a.heads, false, s.scores[l], dscores[l])
-		end
-		n1 = renormed!(passed_array(workspace, 2, (width, columns)), b.norm1, t.normed1)
-		LinearAlgebra.mul!(ga.q_weight, dq, transpose(n1), 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(ga.k_weight, dk, transpose(n1), 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(ga.v_weight, dv, transpose(n1), 1.0f0, 1.0f0)
-		dn1 = LinearAlgebra.mul!(n1, transpose(a.q_weight), dq)
-		LinearAlgebra.mul!(dn1, transpose(a.k_weight), dk, 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(dn1, transpose(a.v_weight), dv, 1.0f0, 1.0f0)
-		trocr_norm_backward!(dh, gb.norm1, b.norm1, t.normed1, t.inverse1, dn1; add = true)
-	end
-	# the cls token, the positions and the patches' embedding
-	dembedded = passed_array(workspace, 2, (width, (places - 1) * lines))
-	for l in 1:lines
-		r = span(l)
-		g.cls .+= view(dh, :, first(r))
-		g.position .+= view(dh, :, r)
-		dembedded[:, (l - 1) * (places - 1) + 1:l * (places - 1)] = view(dh, :, first(r) + 1:last(r))
-	end
-	LinearAlgebra.mul!(g.patch_weight, dembedded, transpose(s.patches), 1.0f0, 1.0f0)
-	add_row_sums!(g.patch_bias, dembedded)
-	g
 end
 
 """`weight * x .+ bias`, written into `y`."""
@@ -706,11 +576,10 @@ for as many lines, when given), and the gradient stops there. Returns the loss, 
 function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::AbstractVector{Array{Float32, 3}},
 		labels::AbstractVector{<:AbstractVector{Int}}; seed = nothing, dropout::Real = 0.1f0, scale::Real = 1.0f0, encoder::Bool = true,
 		workspace = nothing, encoder_buffers = nothing)
-	network.dinov2 && encoder && throw(ArgumentError("Seshat trains TrOCR's own Vision Transformer, not DINOv2: train the decoder alone (encoder = false)."))
 	workspace === nothing || (workspace.next = 1)
-	places = size(network.position, 2)
+	places = vit_places(network)
 	if encoder
-		memory, saved = trocr_encoder_forward(network, images; workspace)
+		memory, saved = vit_forward(network, images; workspace)
 	else
 		encoded = encoder_buffers === nothing ? trocr_encode(network, images) : trocr_encode(network, images; buffers = encoder_buffers)
 		memory = kept_array(workspace, (size(first(encoded), 1), places * length(images)))
@@ -721,7 +590,7 @@ function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::Abstrac
 	taught = [trocr_teacher(network, l) for l in labels]
 	loss, dmemory = trocr_decoder_gradient!(g, network, memory, places, [t.inputs for t in taught], [t.targets for t in taught],
 		seed, Float32(dropout), Float32(scale); workspace)
-	encoder && trocr_encoder_backward!(g, network, saved, dmemory; workspace)
+	encoder && vit_backward!(g, network, saved, dmemory; workspace)
 	loss
 end
 
@@ -796,8 +665,6 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	schedule in (:linear, :constant) || throw(ArgumentError("schedule is :linear or :constant, not $(repr(schedule))."))
 	clip === nothing || clip > 0 || throw(ArgumentError("clip is a norm greater than 0, or nothing, not $(repr(clip))."))
 	network = model.network
-	network.dinov2 && encoder && throw(ArgumentError("Seshat trains the decoder of a model of a DINOv2 encoder, as " *
-		"cyrillic-large-handwritten's, not its encoder: give encoder = false."))
 	tokenizer = trocr_tokenizer(trocr_tokenizer_path(model))
 	form = normalization === nothing ? nothing : Symbol(normalization)
 	train, skipped = training_set(model, pages, form; reorder = false)
@@ -863,6 +730,8 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 			step!(state, weighted, gradients; rule = Optimisers.adjust(rule, r))
 			# the output layer, the input embeddings' transpose, as transformers ties them
 			tied && permutedims!(tuned.output_weight, tuned.embedding, (2, 1))
+			# the positions added, interpolated again from their table, when the encoder is trained
+			encoder && tuned.taps !== nothing && vit_positions!(tuned.position, tuned.table, tuned.taps)
 			steps += 1
 		end
 		cer, _ = trocr_validation(tuned_model(tuned), valid)
@@ -911,8 +780,7 @@ function save_model(folder::AbstractString, model::TrOCRRecogniser)
 	isfile(source) || throw(ArgumentError("$(model.folder) has no model.safetensors or pytorch_model.bin to save the weights in place of."))
 	metadata, tensors = endswith(source, ".bin") ? (Dict{String, String}(), read_pytorch(source)) : read_safetensors(read(source), source)
 	network = model.network
-	# a DINOv2 encoder, never trained, keeps the file's tensors, its positions among them as published, not as interpolated
-	for p in trocr_named_parameters(network; encoder = !network.dinov2)
+	for p in trocr_named_parameters(network)
 		haskey(tensors, p.name) || error("$(source) has no tensor $(p.name) to put the trained one in place of.")
 		t = tensors[p.name]
 		values = vec(p.transposed ? permutedims(p.array) : p.array)

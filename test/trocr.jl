@@ -320,7 +320,8 @@ end
 end
 
 # cyrillic-large-handwritten fine-tuned: its RoBERTa decoder one epoch on four of the lines of Pushkin's autograph, the
-# texts transformers read, its DINOv2 encoder kept as it is; saved and read again. Training its encoder is refused.
+# texts transformers read, its DINOv2 encoder kept as it is, as training both needs some 10 GB for the 610 million weights,
+# their gradients and AdamW's state; saved and read again
 
 @testset "cyrillic-large-handwritten: its decoder fine-tuned, saved and read again" begin
 	model = CYRILLIC_LARGE
@@ -338,5 +339,4 @@ end
 		tuned.network.output_weight != model.network.output_weight, saved.network.output_weight == tuned.network.output_weight,
 		saved.network.embedding == tuned.network.embedding, saved.network.tied, read_line(saved) == read_line(tuned)) ==
 		(1, true, true, true, true, false, true)
-	@test_throws ArgumentError fine_tune(model, lines; epochs = 1, verbose = false)
 end

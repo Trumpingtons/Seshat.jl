@@ -2223,7 +2223,7 @@ PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Sesha
 PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
 TrOCR's models of a Vision Transformer and TrOCR's decoder, TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model & No & Fine-tuned in Seshat and saved as transformers saves them \\
-cyrillic-large-handwritten, of DINOv2 and RoBERTa & No & Its decoder fine-tuned in Seshat, its encoder kept as it is, and saved as transformers saves it \\
+cyrillic-large-handwritten, of DINOv2 and RoBERTa & No & Fine-tuned in Seshat, its encoder and decoder or its decoder alone, and saved as transformers saves it \\
 NDLkotenOCR, of a Vision Transformer and RoBERTa & No & Fine-tuned in Seshat and saved in the folders of NDLkotenOCR's model, as transformers saves it \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
 Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
@@ -2428,8 +2428,7 @@ Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
 \section{Fine-tuning TrOCR models}
 \fn{fine\_tune} trains the TrOCR models of a Vision Transformer encoder and TrOCR's decoder: TRIDIS v2, TrOCR
 Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model; NDLkotenOCR, of a Vision Transformer and a RoBERTa
-decoder; and the decoder of cyrillic-large-handwritten, a RoBERTa read from a DINOv2 encoder, which is kept as it is
-(\texttt{encoder = false}, which this model requires). A TrOCR model does not read a line into a prediction for
+decoder; and cyrillic-large-handwritten, of a DINOv2 encoder and a RoBERTa decoder. A TrOCR model does not read a line into a prediction for
 each column, as the models trained with CTC do: its encoder reads the image and its decoder writes the text a token
 at a time (\nmcite{li2023}{Li et al., 2023}), and it is trained as transformers' Trainer trains a
 \texttt{VisionEncoderDecoderModel}.
@@ -2453,6 +2452,35 @@ trains the decoder alone, the encoder kept as it is. After each epoch the valida
 beam search, and the model of the lowest character error rate is returned. \fn{save\_model} writes it as a folder that
 transformers and Seshat read: the weights in the file's own names, the configuration with the token its texts start
 from and its beam search, and where it comes from.
+
+\subsection{Encoders: ViT and DINOv2}
+Seshat reads and trains the encoders of TrOCR models as one Vision Transformer, whose variants differ only in five
+options, each with its forward and backward pass:
+\begin{valuetable}{@{}L L L@{}}
+Option & ViT (TrOCR) & DINOv2 \\ \midrule
+Biases of the queries, keys and values & None & Trained \\
+LayerScale of the output of the attention and the feed-forward layer & None & Trained \\
+Positions learnt on a square, interpolated to the image by PyTorch's bicubic \fn{interpolate} & Not interpolated & Interpolated; with antialiasing in DINOv2 with registers \\
+Register tokens, after the cls token & None & In DINOv2 with registers \\
+Feed-forward layer & GELU & GELU, or SwiGLU (\texttt{use\_swiglu\_ffn}) \\
+\end{valuetable}
+\noindent The gradient of the interpolated positions goes back through the interpolation to the table the model
+publishes, which is trained and saved as it is published; the positions added are interpolated again after each step.
+The tensors are named as in transformers' files, those of SwiGLU as \texttt{mlp.weights\_in}, its two layers in one,
+and \texttt{mlp.weights\_out}. Against transformers 5.27.1 and PyTorch 2.14.0 in Float32, dropout off:
+\begin{itemize}
+\item a model of random weights made by transformers, of DINOv2 with registers (SwiGLU, LayerScale, biases of its
+  queries, keys and values, 3 register tokens, its positions of 5 by 5 patches interpolated with antialiasing to 3 by 7)
+  and TrOCR's decoder, on two random images: the encoder's output within 1.8e-6, the loss 3.2912251 (3.2912254), and the
+  gradients of its 74 tensors within 4.5e-6 of transformers', measured as above; this model and transformers' values
+  are among Seshat's tests;
+\item cyrillic-large-handwritten, encoder and decoder, on the first two lines of Pushkin's autograph with their texts:
+  the loss 1.6953188 (1.6953248), and the gradients of its 760 tensors by a median of 2.3e-5 and at most 2.7e-3, the
+  largest those of the queries of the first of its 24 blocks;
+\item TrOCR Medieval Base, read through the same encoder, gives the loss and gradients of the table above.
+\end{itemize}
+Training cyrillic-large-handwritten's encoder and decoder together needs some 10 GB for its 610 million weights, their
+gradients and AdamW's state, before the values each line keeps; trained without the encoder, some 6 GB.
 
 \subsection{RoBERTa decoders}
 NDLkotenOCR and cyrillic-large-handwritten write with a RoBERTa, trained as transformers' \texttt{RobertaForCausalLM}
@@ -2806,9 +2834,8 @@ of Russian of its own. It was fine-tuned from the archives' cyrillic-large-stage
 handwritten, of the National Archives of Estonia, Finland and Latvia, whose transcriptions write ѣ as е and і as и.
 Its image processor scales a line to 182 by 1022 pixels by Pillow's bicubic filter, not to a square, and normalises it
 by ImageNet's mean and standard deviation. Seshat interpolates the encoder's positions, learnt on a square of 37 by 37
-patches, to its 13 by 73 patches once, when it reads the model, as PyTorch's bicubic \fn{interpolate} does in
-Transformers, and takes the scale of each block's attention and feed-forward layer (LayerScale) into the weights of their
-last layer. It reads from the token 1 by the greedy search of its generation configuration, 128 tokens at most. Its
+patches, to its 13 by 73 patches, as PyTorch's bicubic \fn{interpolate} does in Transformers, and scales the output of
+each block's attention and feed-forward layer by its LayerScale. It reads from the token 1 by the greedy search of its generation configuration, 128 tokens at most. Its
 model card gives a character error rate of 4.05\% and a word error rate of 16.08\% on 13,950 lines. On the same ten
 lines of Pushkin's autograph, Seshat writes the same tokens as Transformers 5.8.1 with its image processor of PIL, with
 the same five most probable at every step, their scores within 0.0001.
