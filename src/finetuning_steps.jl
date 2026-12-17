@@ -212,9 +212,6 @@ const TROCR_KEYWORDS = (:learning_rate, :weight_decay, :clip, :schedule, :warmup
 """The keywords of [`fine_tune`](@ref) that only a TrOCR model is trained with."""
 const TROCR_ONLY_KEYWORDS = (:encoder, :dropout)
 
-"""The keywords of [`fine_tune`](@ref) of LoRA, which a Tesseract model is not trained with."""
-const LORA_KEYWORDS = (:lora, :lora_alpha, :lora_rslora, :lora_targets)
-
 """
 	training_keywords(base, keywords) -> Dict{Symbol, Any}
 
@@ -222,8 +219,7 @@ The settings `keywords` of a training of the model of `base`, a file or folder, 
 takes, as the Fine-Tune a Recognition Model panel gives one set of settings to every kind of model: of a TrOCR model,
 transformers' Trainer's (the schedule `:linear` or `:constant`) and LoRA's, without the characters' (`resize`) or
 Kraken's optimisers, schedules and options; of the others, without the TrOCR model's own (the encoder, its dropout)
-and its `:linear` schedule, and of a Tesseract model without LoRA's. Prints those left out, but the characters' of a
-TrOCR model, which the panel always gives.
+and its `:linear` schedule. Prints those left out, but the characters' of a TrOCR model, which the panel always gives.
 """
 function training_keywords(base::AbstractString, keywords)
 	kept = Dict{Symbol, Any}(pairs(keywords))
@@ -246,11 +242,6 @@ function training_keywords(base::AbstractString, keywords)
 		end
 		get(kept, :schedule, nothing) === :linear && (push!(left, :schedule); delete!(kept, :schedule))
 		isempty(left) || println("Left out, as they are for TrOCR models: ", join(left, ", "), ".")
-		if endswith(lowercase(base), ".traineddata")
-			lora = [key for key in LORA_KEYWORDS if haskey(kept, key)]
-			foreach(key -> delete!(kept, key), lora)
-			isempty(lora) || println("Left out, as a Tesseract model is trained without LoRA: ", join(lora, ", "), ".")
-		end
 	end
 	kept
 end

@@ -406,6 +406,27 @@ end
 		@test results == ((true, true, true), (true, true, true), (true, true, true))
 	end
 
+	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
+		page = joinpath(DATA, "page.alto.xml")
+		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
+		tuned, report = fine_tune(segmenter, [page]; validation = [page], lora = 4, epochs = 1, verbose = false, rng = Xoshiro(1))
+		before, after = Seshat.weights(Tuple(segmenter.layers)), Seshat.weights(Tuple(tuned.layers))
+		adapted = Set(c.index for c in Seshat.lora_candidates(segmenter, Tuple(segmenter.layers), 4))
+		again = load_adapter(segmenter, save_adapter(joinpath(mktempdir(), "adapter"), report.lora))
+		blla = (Set(i for i in eachindex(before) if before[i][1] != after[i][1]) == adapted,
+			all(first(a) == first(b) for (a, b) in zip(Seshat.weights(Tuple(again.layers)), after)))
+		model = load_tesseract("lat")
+		tuned, report = fine_tune(model, [page]; validation = [page], lora = 8, epochs = 1, verbose = false, rng = Xoshiro(1))
+		names = Set(a.name for a in report.lora.adapters)
+		before, after = Seshat.tess_named_weights(only(model.models).network), Seshat.tess_named_weights(only(tuned.models).network)
+		kept = all(zip(before, after)) do ((n, w), (_, v))
+			n in names ? (w.weights[1:end - 1, :] != v.weights[1:end - 1, :] && w.weights[end, :] == v.weights[end, :]) : w.weights == v.weights
+		end
+		again = load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora))
+		merged = all(a[2].weights == b[2].weights for (a, b) in zip(Seshat.tess_named_weights(only(again.models).network), after))
+		@test (blla, length(names), kept, merged) == ((true, true), 16, true, true)
+	end
+
 	@testset "the learning rate of each step of Kraken's AdamW+Muon, as its LambdaLR gives it" begin
 		# 10 steps, 4 of warmup, down to 1e-6 from 5e-4: the factors of PyTorch's LambdaLR with Kraken's lr_lambda
 		cosine = [Seshat.muon_factor(:cosine, 4, 10, 1e-6 / 5e-4, t) for t in 0:9]

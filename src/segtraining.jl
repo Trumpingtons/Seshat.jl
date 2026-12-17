@@ -605,6 +605,10 @@ Keywords, Kraken's defaults first:
 - `rng = Random.default_rng()`: the order of the pages, the validation pages drawn and the outputs added.
 - `verbose = true`: a line for each epoch; `on_epoch = nothing`: called after each epoch as `on_epoch(report, best)`,
   `best` the model of the epoch when it is the best so far, else `nothing`, as [`training_progress`](@ref) keeps them.
+- `lora = nothing`: a rank, to train low-rank adapters in place of the weights, with `lora_alpha`, `lora_rslora` and
+  `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside the convolutions and the LSTMs'
+  weights, named as Kraken names them (`nn.C_0.co`, `nn.L_10.layer.weight_ih_l0`), but the output layer, which is
+  trained in full when the classes change; `report.lora` holds the adapters of the best epoch.
 - `label = "fine-tuned"` and `languages = ""`: where the model comes from, kept in its metadata (`seshat`), its label
   that of `model` followed by `:` and `label`. `base_label`, the label of `model`: by default from its metadata, as
   [`model_record`](@ref) reads it; a published model read from a Core ML file, which says none, is known by the checksum
@@ -621,7 +625,8 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 		epochs::Union{Nothing, Int} = 50, lag::Union{Nothing, Int} = nothing, min_epochs::Int = 0, partition::Real = 0.9,
 		merge::AbstractDict = Dict{String, Any}(), resize::Symbol = :fail, line_width::Int = 8, dice_weight::Real = 0.5,
 		tolerance::Real = 10.0, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
-		label::AbstractString = "fine-tuned", languages::AbstractString = "", base_label::AbstractString = "")
+		label::AbstractString = "fine-tuned", languages::AbstractString = "", base_label::AbstractString = "",
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
 	resize in (:fail, :union, :new) || throw(ArgumentError("resize is :fail, :union or :new, not $(repr(resize))."))
 	epochs === nothing && lag === nothing && (lag = 10)
 	(epochs === nothing || epochs >= 1) && (lag === nothing || lag >= 1) ||
@@ -667,17 +672,25 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 	valid_pages = segmentation_pages(tuned, valid, valid_layouts, classes, line_width)
 	network = Tuple(tuned.layers)
 	parameters = weights(network)
-	state = Optimiser(optimiser, parameters, weight_groups(network))
+	# LoRA: adapters beside the weights chosen, trained in their place, and the output layer in full when its classes changed
+	adapters, adapted, trained, full, groups = nothing, Int[], parameters, Int[], weight_groups(network)
+	if lora !== nothing
+		outputs === nothing || (full = collect(length(weights(Base.front(network))) + 1:length(parameters)))
+		adapters, adapted, trained, groups = lora_training(tuned, network, parameters, groups, full; rank = lora, alpha = lora_alpha,
+			rslora = lora_rslora, targets = lora_targets, rng)
+	end
+	state = Optimiser(optimiser, trained, groups)
 	steps, rate, scheduler_steps = 0, base, 0
 	history = NamedTuple{(:epoch, :loss, :accuracy, :mean_accuracy, :mean_iu, :freq_iu, :precision, :recall, :f1, :seconds, :learning_rate),
 		Tuple{Int, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Union{Nothing, Float64}}}[]
 	best, best_layers, best_score = 0, deepcopy(tuned.layers), -Inf
+	best_adapters = adapters === nothing ? nothing : lora_state(adapters)
 	score_to_beat, waiting, stopping = -Inf, 0, false
 	verbose && println("Training on ", plural(length(train_pages), "page"), ", validating on ", plural(length(valid_pages), "page"),
 		isempty(added) ? "" : ", with $(length(added)) new class$(length(added) == 1 ? "" : "es")",
 		isempty(dropped) ? "" : ", without $(length(dropped)) of the model's", ".")
 	report() = (epochs = copy(history), best = best, training_pages = train, validation_pages = valid,
-		class_mapping = classes, added_classes = added, removed_classes = dropped)
+		class_mapping = classes, added_classes = added, removed_classes = dropped, lora = adapters)
 	epoch = 0
 	while epochs === nothing || epoch < epochs
 		epoch += 1
@@ -689,9 +702,11 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 			losses, gradient = segmentation_gradient(network, page.input, Float32.(page.target); dice_weight)
 			total += losses.loss
 			gradients = [g for (g, _) in weights(gradient)]
+			adapters === nothing || (gradients = lora_step_gradients(adapters, adapted, gradients, full))
 			used = rate
-			clip!(gradients, parameters, 1.0)
-			step!(state, parameters, gradients; rule = rate == base ? optimiser : Optimisers.adjust(optimiser, rate))
+			clip!(gradients, trained, 1.0)
+			step!(state, trained, gradients; rule = rate == base ? optimiser : Optimisers.adjust(optimiser, rate))
+			adapters === nothing || lora_merge!(adapters)
 			warmup > 0 && steps < warmup && (rate = min(1.0, (steps + 1) / warmup) * base)
 			steps += 1
 		end
@@ -708,8 +723,9 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 		verbose && flush(stdout)
 		improved = m.mean_iu > best_score
 		improved && ((best, best_layers, best_score) = (epoch, deepcopy(tuned.layers), m.mean_iu))
+		improved && adapters !== nothing && (best_adapters = lora_state(adapters))
 		on_epoch === nothing || on_epoch(report(),
-			improved ? trained_segmenter(model, tuned, best_layers, history[1:best], train, label, languages, base_label) : nothing)
+			improved ? lora_record(trained_segmenter(model, tuned, best_layers, history[1:best], train, label, languages, base_label), adapters) : nothing)
 		lag === nothing && continue
 		if m.mean_iu >= 1
 			stopping = true
@@ -721,7 +737,8 @@ function fine_tune(model::BaselineSegmenter, pages::AbstractVector{<:AbstractStr
 		end
 		stopping && epoch >= min_epochs && break
 	end
-	trained_segmenter(model, tuned, best_layers, history[1:best], train, label, languages, base_label), report()
+	adapters === nothing || lora_restore!(adapters, best_adapters)
+	lora_record(trained_segmenter(model, tuned, best_layers, history[1:best], train, label, languages, base_label), adapters), report()
 end
 
 """

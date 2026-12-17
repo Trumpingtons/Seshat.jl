@@ -78,6 +78,74 @@ function decoder_weights(x, out::Vector{Array{Float32}} = Array{Float32}[])
 end
 
 """
+The linear layers of the decoder `dec` of PP-DocLayoutV4 that low-rank adapters can be beside ([`lora`](@ref)), each
+its name in the safetensors file of the Transformers port, without `.weight`, and its weights (outputs, inputs): the
+encoder's output, its heads of boxes and the queries' positions, each decoder layer's attention, deformable attention
+and feed-forward layers, the heads of boxes and of the reading order and the global pointers; not the heads of kinds
+([`layout_kind_heads`](@ref)), which give the outputs.
+"""
+function layout_linear_layers(dec::DocLayoutDecoder)
+	out = Tuple{String, Matrix{Float32}}[]
+	add!(name, a::Affine) = push!(out, (name, a.weight))
+	add!("model.enc_output.0", dec.enc_output)
+	foreach(((k, a),) -> add!("model.enc_bbox_head.layers.$(k - 1)", a), enumerate(dec.enc_box))
+	foreach(((k, a),) -> add!("model.decoder.query_pos_head.layers.$(k - 1)", a), enumerate(dec.query_pos))
+	for (l, layer) in enumerate(dec.layers)
+		n = "model.decoder.layers.$(l - 1)"
+		a = layer.attention
+		for (part, x) in (("self_attn.q_proj", a.q), ("self_attn.k_proj", a.k), ("self_attn.v_proj", a.v), ("self_attn.out_proj", a.o),
+				("encoder_attn.sampling_offsets", layer.offsets), ("encoder_attn.attention_weights", layer.weights),
+				("encoder_attn.value_proj", layer.value), ("encoder_attn.output_proj", layer.output), ("fc1", layer.fc1), ("fc2", layer.fc2))
+			add!("$(n).$(part)", x)
+		end
+	end
+	for (l, head) in enumerate(dec.box_heads), (k, a) in enumerate(head)
+		add!("model.decoder.bbox_embed.$(l - 1).layers.$(k - 1)", a)
+	end
+	foreach(((l, a),) -> add!("model.decoder_roor_order_head.$(l - 1)", a), enumerate(dec.successor_proj))
+	foreach(((l, a),) -> add!("model.decoder_order_head.$(l - 1)", a), enumerate(dec.relative_proj))
+	add!("model.decoder_roor_global_pointer.q_proj", dec.successor_q)
+	add!("model.decoder_roor_global_pointer.k_proj", dec.successor_k)
+	add!("model.decoder_global_pointer.q_proj", dec.relative_q)
+	add!("model.decoder_global_pointer.k_proj", dec.relative_k)
+	out
+end
+
+"""The weights and biases of the heads of kinds of the decoder `dec`, the encoder's and each layer's, which give its outputs."""
+layout_kind_heads(dec::DocLayoutDecoder) = Array{Float32}[w for a in [dec.enc_score; dec.classes] for w in (a.weight, a.bias)]
+
+"""
+Low-rank adapters of rank `rank` beside the linear layers of `dec` that `targets` chooses ([`layout_linear_layers`](@ref)),
+but those an adapter would be no smaller than.
+"""
+function layout_lora(dec::DocLayoutDecoder; rank::Int, alpha::Real, rslora::Bool, targets, rng)
+	chosen = [(n, w) for (n, w) in layout_linear_layers(dec) if lora_target(n, targets) && rank * sum(size(w)) < length(w)]
+	isempty(chosen) && throw(ArgumentError("No layer of the model is one of the layers of LoRA, $(repr(targets))."))
+	lora([(n, w, 1:size(w, 1)) for (n, w) in chosen], [copy(w) for (_, w) in chosen]; rank, alpha, rslora, targets, rng)
+end
+
+"""
+    load_adapter(model::DocLayoutSegmenter, folder) -> DocLayoutSegmenter
+
+PP-DocLayoutV4 `model` with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained on its decoder with `lora`
+and [`save_adapter`](@ref) saved, merged into a copy of its weights, its layers named as
+[`layout_linear_layers`](@ref) names them. A layer the model does not have is an error. Of a training that added kinds,
+whose heads of kinds were trained in full, the model `fine_tune` returned is the one to keep.
+"""
+function load_adapter(model::DocLayoutSegmenter, folder::AbstractString)
+	config, tensors = read_adapter(folder)
+	names = Set(lora_layer_names(tensors))
+	dec = deepcopy(layout_decoder(model))
+	unknown = setdiff(names, first.(layout_linear_layers(dec)))
+	isempty(unknown) || throw(ArgumentError("$(folder)'s adapter adapts layers the model does not have: $(join(sort!(collect(unknown)), ", "))."))
+	chosen = [(n, w) for (n, w) in layout_linear_layers(dec) if n in names]
+	adapters = lora([(n, w, 1:size(w, 1)) for (n, w) in chosen], [copy(w) for (_, w) in chosen]; rank = Int(config["r"]),
+		alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
+	read_adapter!(adapters, tensors)
+	with_decoder(model, dec, model.labels, denoising_embedding(model, length(model.labels)))
+end
+
+"""
 The decoder `dec` with `added` more kinds, an output of each head of kinds (the encoder's and each layer's) for each:
 its weights drawn uniformly within 1 / sqrt(inputs), as PaddleDetection draws a linear layer's, and its bias that of a
 probability of 0.01, as it starts the heads of kinds.
@@ -279,6 +347,12 @@ Keywords, PaddleDetection's settings of PP-DocLayoutV3 first:
 - `order_layers = :last`: the decoder layers whose reading order is scored ([`layout_loss`](@ref)).
 - `cache = tempdir()`: the folder in which what the decoder reads of the pages is kept while the training runs, in a
   folder of its own, removed at the end.
+- `lora = nothing`: a rank, to train low-rank adapters in place of the decoder's weights, with `lora_alpha`,
+  `lora_rslora` and `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside its linear layers
+  ([`layout_linear_layers`](@ref), named as the Transformers port names them, as
+  `model.decoder.layers.0.self_attn.q_proj`), but the heads of kinds, which are trained in full when kinds are added,
+  and kept otherwise. The moving average is that of the adapters' A and B (and of the heads of kinds trained), merged
+  into the averaged decoder, which is validated and kept; `report.lora` holds its adapters of the best epoch.
 - `label = "fine-tuned"` and `languages = ""`: where the model comes from, kept in its metadata (`seshat`), its label
   that of `model` followed by `:` and `label`. `base_label`, the label of `model`: by default from its metadata, or
   that of the published model it is, else `unknown`.
@@ -298,7 +372,8 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 		partition::Real = 0.9, kinds::AbstractDict = Dict{String, String}(), new_kinds::Symbol = :fail,
 		order_layers::Symbol = :last, cache::AbstractString = tempdir(), label::AbstractString = "fine-tuned",
 		languages::AbstractString = "", base_label::AbstractString = "", rng = Random.default_rng(), verbose::Bool = true,
-		on_epoch = nothing)
+		on_epoch = nothing, lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false,
+		lora_targets = :all_linear)
 	epochs >= 1 && (lag === nothing || lag >= 1) && batch_size >= 1 && warmup >= 0 ||
 		throw(ArgumentError("epochs, lag and batch_size are 1 or more, and warmup 0 or more."))
 	order_layers in (:last, :all) || throw(ArgumentError("order_layers is :last or :all, not $(repr(order_layers))."))
@@ -325,17 +400,35 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 	averaged = deepcopy(dec)
 	parameters = decoder_weights(dec)
 	moving = decoder_weights(averaged)
+	adapters, averaged_adapters, best_adapters = nothing, nothing, nothing
+	if lora === nothing
+		trained, averaged_trained = parameters, moving
+	else
+		# LoRA: adapters beside the linear layers chosen, trained in their place, and the heads of kinds in full when kinds
+		# are added; the moving average that of the adapters' A and B and of those heads, merged into the averaged decoder
+		adapters = layout_lora(dec; rank = lora, alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
+		averaged_adapters = layout_lora(averaged; rank = lora, alpha = lora_alpha, rslora = lora_rslora,
+			targets = a -> any(x -> x.name == a, adapters.adapters), rng = Random.Xoshiro(0))
+		full = isempty(added) ? Array{Float32}[] : layout_kind_heads(dec)
+		trained = vcat(lora_parameters(adapters), full)
+		averaged_trained = vcat(lora_parameters(averaged_adapters), isempty(added) ? Array{Float32}[] : layout_kind_heads(averaged))
+		place = IdDict{Any, Int}(w => k for (k, w) in enumerate(parameters))
+		adapted, full_places = [place[a.weight] for a in adapters.adapters], [place[w] for w in full]
+		best_adapters = lora_state(averaged_adapters)
+		origin["lora"] = Dict{String, Any}("rank" => lora, "alpha" => lora_alpha, "rslora" => lora_rslora, "layers" => length(adapters.adapters))
+	end
 	# PaddleDetection's moving average starts from zero
-	foreach(w -> fill!(w, 0), moving)
+	foreach(w -> fill!(w, 0), averaged_trained)
+	averaged_adapters === nothing || lora_merge!(averaged_adapters)
 	rule = Optimisers.AdamW(Float64(learning_rate), (0.9, 0.999), Float64(weight_decay); couple = true)
-	weighted = [(w, 1) for w in parameters]
+	weighted = [(w, 1) for w in trained]
 	state = Optimiser(rule, weighted)
 	plural(n, word) = string(n, " ", word, n == 1 ? "" : "s")
 	history = NamedTuple{(:epoch, :loss, :map, :map50, :validation_loss, :class, :coord, :geo, :relative, :successor, :seconds,
 		:learning_rate), Tuple{Int, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64, Float64}}[]
 	best, best_decoder, best_map = 0, deepcopy(dec), -Inf
 	report() = (epochs = copy(history), best = best, training_pages = train, validation_pages = valid, labels = labels,
-		added_kinds = added, decoder = best_decoder)
+		added_kinds = added, decoder = best_decoder, lora = averaged_adapters)
 	folder = mktempdir(cache; prefix = "seshat-layout-")
 	try
 		memories = layout_memory_cache(model, all_pages, folder; verbose)
@@ -358,13 +451,16 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 					seed = rand(rng, UInt64), order_layers, gradient = kept_gradient, workspace)
 				total += losses.total * length(batch)
 				gradients = decoder_weights(gradient)
+				adapters === nothing || (gradients = lora_step_gradients(adapters, adapted, gradients, full_places))
 				clip!(gradients, weighted, Float64(clip))
 				step!(state, weighted, gradients; rule = Optimisers.adjust(rule, rate))
+				adapters === nothing || lora_merge!(adapters)
 				# PaddleDetection's exponential moving average, with no correction of its start
 				decay = Float32(ema * (1 - exp(-(steps + 1) / LAYOUT_EMA.steps)))
-				for (v, w) in zip(moving, parameters)
+				for (v, w) in zip(averaged_trained, trained)
 					v .= decay .* v .+ (1 - decay) .* w
 				end
+				averaged_adapters === nothing || lora_merge!(averaged_adapters)
 				steps += 1
 			end
 			v = layout_validation(averaged, model, validating, labels, memories, length(training) + 1; order_layers)
@@ -379,6 +475,7 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 			verbose && flush(stdout)
 			improved = v.map > best_map
 			improved && ((best, best_decoder, best_map) = (epoch, deepcopy(averaged), v.map))
+			improved && averaged_adapters !== nothing && (best_adapters = lora_state(averaged_adapters))
 			on_epoch === nothing || on_epoch(report(), improved ? tuned(best_decoder) : nothing)
 			lag === nothing && continue
 			if v.map > score_to_beat
@@ -391,5 +488,7 @@ function fine_tune(model::DocLayoutSegmenter, pages::AbstractVector{<:AbstractSt
 	finally
 		rm(folder; recursive = true, force = true)
 	end
+	# the averaged adapters of the best epoch, which its decoder holds merged
+	averaged_adapters === nothing || lora_restore!(averaged_adapters, best_adapters)
 	tuned(best_decoder), report()
 end

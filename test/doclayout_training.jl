@@ -103,6 +103,30 @@ end
 	@test all(isfinite, gradient.closure_weight) && all(all(isfinite, h.weight) for h in gradient.classes)
 end
 
+@testset "PP-DocLayoutV4 fine-tuned with LoRA: its decoder's linear layers changed by their adapters, the rest kept, and the adapter merged again gives them" begin
+	model = load_segmenter(:pp_doclayoutv4)
+	mktempdir() do folder
+		files = map(["doclayout_page", "paddleocr_page", "doclayout_page"]) do name
+			image = read_image(joinpath(DATA, name * ".jpg"))
+			regions = [("r$(i)", r.label, join(["$(round(Int, x)),$(round(Int, y))" for (x, y) in r.quad], " "))
+				for (i, r) in enumerate(analyse_layout(model, image).regions)]
+			file = joinpath(folder, "$(name)_$(length(readdir(folder))).xml")
+			write(file, layout_page_xml(joinpath(DATA, name * ".jpg"), size(image, 2), size(image, 3), regions, ""))
+			file
+		end
+		tuned, report = fine_tune(model, files[1:2]; validation = files[3:3], lora = 8, epochs = 1, batch_size = 2, warmup = 0,
+			cache = mkpath(joinpath(folder, "cache")), rng = Random.Xoshiro(1), verbose = false)
+		base, dec = Seshat.layout_decoder(model), report.decoder
+		names = Set(a.name for a in report.lora.adapters)
+		# a layer adapted changes unless its gradient is 0, as the reading-order heads of the layers before the last
+		changed = Set(n for ((n, w), (_, v)) in zip(Seshat.layout_linear_layers(base), Seshat.layout_linear_layers(dec)) if w != v)
+		again = load_adapter(model, save_adapter(joinpath(folder, "adapter"), report.lora))
+		@test (issubset(changed, names), length(changed) > 50, Seshat.layout_kind_heads(base) == Seshat.layout_kind_heads(dec),
+			base.layers[1].attention.q.bias == dec.layers[1].attention.q.bias,
+			again.network.layers[end].fc2.weight == tuned.network.layers[end].fc2.weight) == (true, true, true, true, true)
+	end
+end
+
 @testset "PP-DocLayoutV4 fine-tuned one epoch, with a kind of its own, saved and read back" begin
 	model = load_segmenter(:pp_doclayoutv4)
 	mktempdir() do folder

@@ -569,12 +569,23 @@ tess_pow(x::Float64, n::Integer) = ccall(:pow, Float64, (Float64, Float64), x, F
 function tess_update_weights!(weights::TessWeights, state::TessWeightState, learning_rate::Float32, momentum::Float32,
 		beta::Float32, samples::Int, exact::Bool = true)
 	w = weights.weights
-	adam = weights.mode & TESS_ADAM_MODE != 0
+	tess_step!(w, state.dw, state.updates, state.squares, weights.mode & TESS_ADAM_MODE != 0, learning_rate, momentum, beta, samples)
+	# the transposed weights only the exact backward pass reads
+	exact && permutedims!(state.transposed, w, (2, 1))
+	nothing
+end
+
+"""
+WeightMatrix::Update of the array `w` by its deltas `dw` (the direction of descent), with its `updates` and Adam's
+sums of `squares`: Adam (`adam`) with Tesseract's corrections of the learning rate in its first steps, or a step with
+momentum. `dw` is scaled in place.
+"""
+function tess_step!(w::AbstractArray{Float32}, dw::AbstractArray{Float32}, updates::AbstractArray{Float32},
+		squares::AbstractArray{Float32}, adam::Bool, learning_rate::Float32, momentum::Float32, beta::Float32, samples::Int)
 	if adam && momentum > 0 && 0 < samples < TESS_ADAM_CORRECTION
 		learning_rate = Float32(Float64(learning_rate) * sqrt(1.0 - tess_pow(Float64(beta), samples)))
 		learning_rate = Float32(Float64(learning_rate) / (1.0 - tess_pow(Float64(momentum), samples)))
 	end
-	dw, updates, squares = state.dw, state.updates, state.squares
 	if adam && samples > 0 && momentum > 0
 		decay = 1f0 - beta
 		@inbounds for i in eachindex(squares)
@@ -594,12 +605,110 @@ function tess_update_weights!(weights::TessWeights, state::TessWeightState, lear
 		momentum > 0 && (w .+= updates)
 		momentum >= 0 && (updates .*= momentum)
 	end
-	# the transposed weights only the exact backward pass reads
-	exact && permutedims!(state.transposed, w, (2, 1))
+	w
+end
+
+"""
+The step of the matrix of weights `g`, by its deltas of the backward pass: Tesseract's ([`tess_update_weights!`](@ref));
+with LoRA (`lora`, [`tess_lora`](@ref)), of the A and B of its adapter, by their deltas from its own, then merged into
+its weights, its bias kept; a matrix without an adapter is kept, but the output layer trained in full (`lora.full`).
+"""
+function tess_step_weights!(trainer::TessTrainer, g::TessWeights, learning_rate::Float32, samples::Int, exact::Bool, lora)
+	state = trainer.states[g.weights]
+	(lora === nothing || g.weights === lora.full) &&
+		return tess_update_weights!(g, state, learning_rate, trainer.momentum, trainer.adam_beta, samples, exact)
+	k = get(lora.places, g.weights, 0)
+	k == 0 && return nothing
+	a = lora.adapters.adapters[k]
+	uA, sA, uB, sB = lora.moments[k]
+	fill!(a.dA, 0.0f0)
+	fill!(a.dB, 0.0f0)
+	lora_project!(a, view(state.dw, 1:size(state.dw, 1) - 1, :))
+	adam = g.mode & TESS_ADAM_MODE != 0
+	tess_step!(a.A, a.dA, uA, sA, adam, learning_rate, trainer.momentum, trainer.adam_beta, samples)
+	tess_step!(a.B, a.dB, uB, sB, adam, learning_rate, trainer.momentum, trainer.adam_beta, samples)
+	lora_merge!(a)
+	copyto!(view(g.weights, 1:size(g.weights, 1) - 1, :), a.weight)
+	exact && permutedims!(state.transposed, g.weights, (2, 1))
 	nothing
 end
 
-function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Float32, samples::Int, exact::Bool = true)
+"""The gates of an LSTM of Tesseract, in the order of its weights."""
+const TESS_GATES = ("CI", "GI", "GF1", "GO", "GFS")
+
+"""
+The matrices of weights of the network `layer`, in order, each with its name: a fully connected layer's, its name in
+the network (its specification, as `Ct3,3,16` or `Output`), an LSTM's gates, the LSTM's name and the gate's (`Lfx96.GI`);
+a name given twice numbered from its second (`Lfx96.GI_2`).
+"""
+function tess_named_weights(layer::TessLayer)
+	out = Tuple{String, TessWeights}[]
+	function walk(l)
+		if l isa TessPlumbing
+			foreach(walk, l.layers)
+		elseif l isa TessReversed
+			walk(l.layer)
+		elseif l isa TessFullyConnected
+			push!(out, (l.header.name, l.weights))
+		elseif l isa TessLSTM
+			foreach(((gate, w),) -> push!(out, ("$(l.header.name).$(gate)", w)), zip(TESS_GATES, l.gates))
+		end
+	end
+	walk(layer)
+	seen = Dict{String, Int}()
+	map(out) do (name, w)
+		seen[name] = get(seen, name, 0) + 1
+		(seen[name] == 1 ? name : "$(name)_$(seen[name])", w)
+	end
+end
+
+"""
+Low-rank adapters of the network of `trainer` ([`lora`](@ref)): beside each matrix of weights `targets` chooses of
+[`tess_named_weights`](@ref), but the output layer, the last, and those an adapter would be no smaller than, its weights
+without its bias, the last row, as a matrix (inputs, outputs). Gives the adapters; the place of each matrix's adapter,
+by its weights (`places`); the updates and Adam's sums of squares of each adapter's A and B (`moments`); and the output
+layer's weights, trained in full when `relabelled`, else `nothing` (`full`).
+"""
+function tess_lora(trainer::TessTrainer; rank::Int, alpha::Real, rslora::Bool, targets, relabelled::Bool, rng)
+	named = tess_named_weights(trainer.model.network)
+	output = last(named)[2]
+	worth(w) = (m = size(w.weights, 1) - 1; n = size(w.weights, 2); rank * (m + n) < m * n)
+	chosen = [(n, w) for (n, w) in named[1:end - 1] if lora_target(n, targets) && worth(w)]
+	isempty(chosen) && throw(ArgumentError("No layer of the model is one of the layers of LoRA, $(repr(targets))."))
+	matrices = [w.weights[1:end - 1, :] for (_, w) in chosen]
+	adapters = lora([(n, M, 1:size(M, 2), true) for ((n, _), M) in zip(chosen, matrices)], [copy(M) for M in matrices];
+		rank, alpha, rslora, targets, rng)
+	places = IdDict{Matrix{Float32}, Int}(w.weights => k for (k, (_, w)) in enumerate(chosen))
+	moments = [(zero(a.A), zero(a.A), zero(a.B), zero(a.B)) for a in adapters.adapters]
+	(adapters = adapters, places = places, moments = moments, full = relabelled ? output.weights : nothing)
+end
+
+"""
+    load_adapter(model::TesseractRecogniser, folder) -> TesseractRecogniser
+
+The Tesseract model `model`, of one language, with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained on
+it with `lora` and [`save_adapter`](@ref) saved, merged into a copy of its weights, the bias of each matrix kept, its
+layers named as [`tess_named_weights`](@ref) names them. A layer the model does not have is an error. Of a training that
+added characters, whose output layer was trained in full, the model `fine_tune` returned is the one to keep.
+"""
+function load_adapter(model::TesseractRecogniser, folder::AbstractString)
+	length(model.models) == 1 || throw(ArgumentError("load_adapter takes a model of one language, not of $(join(model.languages, '+'))."))
+	config, tensors = read_adapter(folder)
+	names = Set(lora_layer_names(tensors))
+	m = deepcopy(only(model.models))
+	named = [(n, w) for (n, w) in tess_named_weights(m.network) if n in names]
+	unknown = setdiff(names, first.(named))
+	isempty(unknown) || throw(ArgumentError("$(folder)'s adapter adapts layers the model does not have: $(join(sort!(collect(unknown)), ", "))."))
+	matrices = [w.weights[1:end - 1, :] for (_, w) in named]
+	adapters = lora([(n, M, 1:size(M, 2), true) for ((n, _), M) in zip(named, matrices)], [copy(M) for M in matrices];
+		rank = Int(config["r"]), alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
+	read_adapter!(adapters, tensors)
+	foreach(((_, w), M) -> copyto!(view(w.weights, 1:size(w.weights, 1) - 1, :), M), named, matrices)
+	tess_with_model(model, m)
+end
+
+function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Float32, samples::Int, exact::Bool = true,
+		lora = nothing)
 	if layer isa TessPlumbing || layer isa TessReversed
 		subs = layer isa TessPlumbing ? layer.layers : [layer.layer]
 		for (i, sub) in enumerate(subs)
@@ -610,15 +719,13 @@ function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Flo
 					push!(layer.learning_rates, learning_rate)
 				end
 			end
-			tess_update!(trainer, sub, learning_rate, samples, exact)
+			tess_update!(trainer, sub, learning_rate, samples, exact, lora)
 		end
 	elseif layer isa TessFullyConnected
-		tess_update_weights!(layer.weights, trainer.states[layer.weights.weights], learning_rate, trainer.momentum,
-			trainer.adam_beta, samples, exact)
+		tess_step_weights!(trainer, layer.weights, learning_rate, samples, exact, lora)
 	elseif layer isa TessLSTM
 		for g in layer.gates
-			tess_update_weights!(g, trainer.states[g.weights], learning_rate, trainer.momentum, trainer.adam_beta, samples,
-				exact)
+			tess_step_weights!(trainer, g, learning_rate, samples, exact, lora)
 		end
 	end
 	nothing
@@ -879,7 +986,7 @@ perfectly right after another), and the counters moved on. Gives the `status` (`
 `:unencodable` and `:untrainable` for a line not trained on), the `delta_error` (the share of steps with an output off
 by 0.5 or more), the normalised `outputs` and the `deltas`.
 """
-function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, text::AbstractString; exact::Bool = true)
+function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, text::AbstractString; exact::Bool = true, lora = nothing)
 	model = trainer.model
 	labels = tess_labels(trainer, text)
 	null = Int(model.null_char)
@@ -911,7 +1018,7 @@ function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, tex
 	trained = delta_error != 0 || trainer.training_iteration > trainer.last_perfect
 	if trained
 		tess_train_backward(trainer, model.network, reshape(deltas, size(deltas)..., 1), tape, exact)
-		tess_update!(trainer, model.network, trainer.learning_rate, trainer.training_iteration + 1, exact)
+		tess_update!(trainer, model.network, trainer.learning_rate, trainer.training_iteration + 1, exact, lora)
 	end
 	if delta_error > 0
 		trainer.learning_iteration += 1
@@ -1098,6 +1205,13 @@ characters of tessdata_best) and cleaned as Tesseract cleans it.
   the weights differ from Tesseract's in the last digits of single precision; `exact = true` sums them in Tesseract's
   own order, in its arithmetic, so that each step gives Tesseract's weights to the bit, and slower.
 - `on_epoch` and `verbose` are those of [`fine_tune`](@ref).
+- `lora = nothing`: a rank, to train low-rank adapters in place of the weights, with `lora_alpha`, `lora_rslora` and
+  `lora_targets`, as [`fine_tune`](@ref) of a recognition model trains them: beside each matrix of weights
+  ([`tess_named_weights`](@ref): the LSTMs' gates, as `Lfx96.GI`, and the fully connected layers), its bias, its last
+  row, kept, but the output layer, which is trained in full when characters are added, and those an adapter would be
+  no smaller than (the convolution of tessdata_best's first layer). Each step's deltas of a matrix give those of its
+  adapter's A and B, which Tesseract's Adam steps, with the learning rate of the matrix's layer; `report.lora` holds
+  the adapters of the best epoch.
 
 `report` gives the epochs (each with its `loss`, the mean over the steps of Tesseract's delta error, the share of
 the outputs of a line off by a half or more; its character and word accuracies; seconds; and its learning rate), the
@@ -1108,7 +1222,8 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		epochs::Union{Nothing, Int} = nothing, lag::Int = 10, min_epochs::Int = 0, partition::Real = 0.9,
 		learning_rate::Union{Nothing, Real} = nothing, momentum::Union{Nothing, Real} = nothing,
 		adam_beta::Union{Nothing, Real} = nothing, normalisation = :NFC, normalization = normalisation,
-		resize::Symbol = :fail, exact::Bool = false, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing)
+		resize::Symbol = :fail, exact::Bool = false, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
+		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear)
 	resize in (:fail, :union) || throw(ArgumentError("resize is :fail or :union for a model of Tesseract, not $(repr(resize))."))
 	length(model.models) == 1 || throw(ArgumentError("fine_tune trains a model of one language, not of $(join(model.languages, '+'))."))
 	form = normalization === nothing ? nothing : Symbol(normalization)
@@ -1136,6 +1251,10 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 	learning_rate === nothing || (trainer.learning_rate = Float32(learning_rate))
 	momentum === nothing || (trainer.momentum = Float32(momentum))
 	adam_beta === nothing || (trainer.adam_beta = Float32(adam_beta))
+	# LoRA: adapters beside the matrices chosen, trained in their place, and the output layer in full when characters are added
+	adapters = lora === nothing ? nothing : tess_lora(trainer; rank = lora, alpha = lora_alpha, rslora = lora_rslora,
+		targets = lora_targets, relabelled = !isempty(absent), rng)
+	best_adapters = adapters === nothing ? nothing : lora_state(adapters.adapters)
 	order = Random.randperm(rng, length(train))
 	history = NamedTuple{(:epoch, :loss, :accuracy, :word_accuracy, :seconds, :learning_rate, :gtc_loss),
 		Tuple{Int, Float64, Float64, Float64, Float64, Union{Nothing, Float64}, Union{Nothing, Float64}}}[]
@@ -1149,7 +1268,7 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		started = time()
 		total, steps = 0.0, 0
 		for i in order
-			result = tess_train_line!(trainer, train[i].image, train[i].text; exact = exact)
+			result = tess_train_line!(trainer, train[i].image, train[i].text; exact = exact, lora = adapters)
 			if result.status in (:trained, :perfect)
 				total += result.delta_error
 				steps += 1
@@ -1167,8 +1286,9 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		verbose && flush(stdout)
 		improved = score > best_score
 		improved && ((best, best_model, best_score) = (epoch, tess_snapshot(trainer, deepcopy(trainer.model.network)), score))
-		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped + untrainable, absent, String[]),
-			improved ? tess_with_model(model, best_model) : nothing)
+		improved && adapters !== nothing && (best_adapters = lora_state(adapters.adapters))
+		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped + untrainable, absent, String[],
+			adapters === nothing ? nothing : adapters.adapters), improved ? tess_with_model(model, best_model) : nothing)
 		epochs === nothing || continue
 		if score >= 1
 			stopping = true
@@ -1180,7 +1300,10 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		end
 		stopping && epoch >= min_epochs && break
 	end
-	tess_with_model(model, best_model), training_report(history, best, train, valid, skipped + untrainable, absent, String[])
+	# the adapters of the best epoch, which its network holds merged
+	adapters === nothing || lora_restore!(adapters.adapters, best_adapters)
+	tess_with_model(model, best_model), training_report(history, best, train, valid, skipped + untrainable, absent, String[],
+		adapters === nothing ? nothing : adapters.adapters)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------

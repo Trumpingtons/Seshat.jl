@@ -98,19 +98,19 @@ end
 The weights of each layer of `lora` that its network reads set to its own plus its adapter, `base + scale * B * A`,
 as peft's `merge_and_unload` merges them; done after each step of training.
 """
-function lora_merge!(lora::LoRA)
-	for a in lora.adapters
-		if a.transposed
-			w = view(a.weight, :, a.rows)
-			copyto!(w, view(a.base, :, a.rows))
-			LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, 1.0f0)
-		else
-			w = view(a.weight, a.rows, :)
-			copyto!(w, view(a.base, a.rows, :))
-			LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
-		end
+lora_merge!(lora::LoRA) = (foreach(lora_merge!, lora.adapters); lora)
+
+function lora_merge!(a::LoRAAdapter)
+	if a.transposed
+		w = view(a.weight, :, a.rows)
+		copyto!(w, view(a.base, :, a.rows))
+		LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, 1.0f0)
+	else
+		w = view(a.weight, a.rows, :)
+		copyto!(w, view(a.base, a.rows, :))
+		LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
 	end
-	lora
+	a
 end
 
 """

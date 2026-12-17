@@ -2748,6 +2748,33 @@ PP-OCRv6\_medium\_rec: they agree within 3\% where the derivative is not near 0,
 other weights do not, Himanis's 15 and 17, PP-OCRv6\_medium\_rec's 69 and 122. As these models' gradients of their
 weights are computed, LoRA spares them AdamW's two averages, 8 bytes a weight, not the 12 of the table above.
 
+\subsection{BLLA, Tesseract and PP-DocLayoutV4}
+\fn{fine\_tune} of BLLA, of a model of Tesseract's and of PP-DocLayoutV4 takes the same four keywords, and trains
+their adapters from the gradients of the weights, as above.
+\begin{itemize}
+\item \textbf{BLLA} names its layers as Kraken's models of reading, \texttt{nn.C\_0.co} or
+  \texttt{nn.L\_2.layer.weight\_ih\_l0}. When the training adds classes of lines or regions, the output layer is
+  trained in full.
+\item \textbf{Tesseract}'s layers are named by their kind and size in the model's VGSL, with the gate of an LSTM:
+  \texttt{Lfys64.CI}, \texttt{Lfx96.GF1}, \texttt{Lrx96.GO} (\texttt{CI} the input to the cell, \texttt{GI},
+  \texttt{GF1} and \texttt{GO} the input, forget and output gates), \texttt{ConvNL} and \texttt{Output}. Each weight
+  matrix of Tesseract holds the biases as its last row: the adapter is beside the weights, and the biases are kept.
+  Tesseract's own Adam steps on $A$ and $B$, at the learning rate of each layer. When the training adds characters,
+  the output layer is trained in full.
+\item \textbf{PP-DocLayoutV4}'s adapters are beside its decoder's linear layers, named as transformers names them,
+  \texttt{model.decoder.layers.0.self\_attn.q\_proj}, \texttt{model.decoder.layers.0.encoder\_attn.sampling\_offsets} or
+  \texttt{model.decoder.bbox\_embed.5.layers.2}; the backbone and the hybrid encoder are kept, as without LoRA. The
+  heads that score the kinds of regions have no adapters, and are trained in full when the training adds kinds. The
+  moving average the training keeps is taken of $A$, $B$ and those heads, and merged into the averaged decoder, the
+  one returned. With \texttt{order\_layers = :last}, the reading-order heads of the decoder's layers before the last
+  have no gradient, and their adapters do not change.
+\end{itemize}
+\noindent Trained for an epoch with adapters of rank 4 or 8 on the test pages: of BLLA, the 22 matrices adapted (75,160 values) change and the 28 other weights do not; of Tesseract's \texttt{lat}, 16
+adapters (49,664 values) beside the LSTMs' gates, their weights changed and their biases kept, \texttt{ConvNL} and
+\texttt{Output} kept; of PP-DocLayoutV4, 100 adapters (454,784 values), the decoder's biases and normalisations kept,
+and the kind heads kept unless a kind is added. In each, the adapter saved and merged again into the model by
+\fn{load\_adapter} gives the weights of the model trained.
+
 \part{Models of other kinds}
 \section{The interface of a model}
 \fn{recognise}, \fn{fine\_tune} and \fn{segment} work with any model that answers a short list of questions Seshat asks

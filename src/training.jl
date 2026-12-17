@@ -289,7 +289,8 @@ function weight_groups(layers)
 end
 
 """
-The weights of `layers`, the network of `model`, that low-rank adapters can be beside ([`lora`](@ref)), each with its
+The weights of `layers`, the network of `model` (a recognition model, or Kraken's segmentation model), that low-rank
+adapters can be beside ([`lora`](@ref)), each with its
 name, as the model's file names its tensor, without `.weight`; the weights as a matrix of the layer's outputs and
 inputs, a convolution's inputs times its kernel, as peft adapts a convolution (`matrix`, the same values); whether that
 matrix is (inputs, outputs) (`transposed`, as Julia holds a convolution); and its place in [`weights`](@ref)
@@ -297,11 +298,11 @@ matrix is (inputs, outputs) (`transposed`, as Julia holds a convolution); and it
 `rank` would be no smaller than (a depthwise convolution's), as Kraken's LSTMs' input and recurrent weights, its
 convolutions and linear layers, PyLaia's, and PP-OCRv6's convolutions, attention and feed-forward layers.
 """
-function lora_candidates(model::AbstractRecogniser, layers, rank::Int)
+function lora_candidates(model, layers, rank::Int)
 	out = NamedTuple{(:name, :matrix, :transposed, :index), Tuple{String, Matrix{Float32}, Bool, Int}}[]
 	index = 0
 	last = length(layers)
-	blocks = model isa LineRecogniser ? vgsl_blocks(model.vgsl, "the model") : nothing
+	blocks = model isa Union{LineRecogniser, BaselineSegmenter} ? vgsl_blocks(model.vgsl, "the model") : nothing
 	conv_block, lstm_block = 0, 0
 	function add(name, matrix, transposed, k)
 		m, n = size(matrix)
@@ -346,26 +347,58 @@ function lora_candidates(model::AbstractRecogniser, layers, rank::Int)
 end
 
 """
-    load_adapter(model::AbstractRecogniser, folder) -> model
+The low-rank adapters of a training of `model`, whose network is `layers` with the weights `parameters` ([`weights`](@ref))
+of the groups `groups` ([`weight_groups`](@ref)), of rank `rank` beside the weights `targets` chooses of
+[`lora_candidates`](@ref): the adapters, the places in `parameters` of the weights they adapt, the weights trained
+(each adapter's A and B, then the weights of `parameters` at `full`, trained in full) and their groups, the adapters' in
+`:decay`.
+"""
+function lora_training(model, layers, parameters, groups::Vector{Symbol}, full::AbstractVector{Int}; rank::Int, alpha::Real,
+		rslora::Bool, targets, rng)
+	chosen = [c for c in lora_candidates(model, layers, rank) if lora_target(c.name, targets)]
+	isempty(chosen) && throw(ArgumentError("No layer of the model is one of the layers of LoRA, $(repr(targets))."))
+	adapters = lora([(c.name, c.matrix, 1:size(c.matrix, c.transposed ? 2 : 1), c.transposed) for c in chosen],
+		[copy(c.matrix) for c in chosen]; rank, alpha, rslora, targets, rng)
+	trained = vcat([(w, 1) for w in lora_parameters(adapters)], parameters[full])
+	adapters, [c.index for c in chosen], trained, vcat(fill(:decay, 2 * length(adapters.adapters)), groups[full])
+end
 
-`model`, a model of Kraken's, PyLaia's or PP-OCRv6, with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained
+"""
+The gradients of the weights a training with the adapters `adapters` trains ([`lora_training`](@ref)), from
+`gradients`, those of every weight of the network: those of each adapter's A and B, from those of the weights at
+`adapted` ([`lora_project!`](@ref)), then those of the weights at `full`.
+"""
+function lora_step_gradients(adapters::LoRA, adapted::Vector{Int}, gradients, full::AbstractVector{Int})
+	lora_zero!(adapters)
+	for (a, i) in zip(adapters.adapters, adapted)
+		lora_project!(a, reshape(gradients[i], size(a.weight)))
+	end
+	vcat(lora_gradients(adapters), gradients[full])
+end
+
+"""
+    load_adapter(model::AbstractRecogniser, folder) -> model
+    load_adapter(model::BaselineSegmenter, folder) -> model
+
+`model`, a model of Kraken's, PyLaia's or PP-OCRv6, or Kraken's segmentation model, with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained
 on it with `lora` and [`save_adapter`](@ref) saved, merged into a copy of its weights: each layer adapted, named as
 [`lora_candidates`](@ref) names it, its weights plus its adapter's `scale * B * A`. A layer the model does not have is
 an error. An adapter holds only its layers' A and B: of a training that changed the model's labels, whose output
 layer was trained in full, the model `fine_tune` returned is the one to keep.
 """
-function load_adapter(model::AbstractRecogniser, folder::AbstractString)
+function load_adapter(model::Union{AbstractRecogniser, BaselineSegmenter}, folder::AbstractString)
 	config, tensors = read_adapter(folder)
 	names = Set(lora_layer_names(tensors))
 	tuned = deepcopy(model)
-	layers = network_layers(tuned)
+	layers = tuned isa BaselineSegmenter ? tuned.layers : network_layers(tuned)
 	chosen = [c for c in lora_candidates(tuned, Tuple(layers), 0) if c.name in names]
 	unknown = setdiff(names, [c.name for c in chosen])
 	isempty(unknown) || throw(ArgumentError("$(folder)'s adapter adapts layers the model does not have: $(join(sort!(collect(unknown)), ", "))."))
 	adapters = lora([(c.name, c.matrix, 1:size(c.matrix, c.transposed ? 2 : 1), c.transposed) for c in chosen], [copy(c.matrix) for c in chosen];
 		rank = Int(config["r"]), alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
 	read_adapter!(adapters, tensors)
-	with_layers(tuned, copy(layers), labels(tuned))
+	# the adapters merged into the model's own arrays; a recognition model built again from them
+	tuned isa BaselineSegmenter ? tuned : with_layers(tuned, copy(layers), labels(tuned))
 end
 
 """
@@ -881,17 +914,12 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	guided = output.start - decoder_count:output.start - 1
 	# LoRA: adapters beside the weights chosen, trained in their place, and in full only the decoder of guided training
 	# and the output layer when its labels changed, as peft's modules_to_save; the other weights kept as they are
-	adapters, adapted, trained = nothing, Int[], parameters
+	adapters, adapted, trained, full = nothing, Int[], parameters, Int[]
 	if lora !== nothing
-		chosen = [c for c in lora_candidates(tuned, layers, lora) if lora_target(c.name, lora_targets)]
-		isempty(chosen) && throw(ArgumentError("No layer of the model is one of the layers of LoRA, $(repr(lora_targets))."))
-		adapters = Seshat.lora([(c.name, c.matrix, 1:size(c.matrix, c.transposed ? 2 : 1), c.transposed) for c in chosen],
-			[copy(c.matrix) for c in chosen]; rank = lora, alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
-		adapted = [c.index for c in chosen]
 		relabelled = !isempty(missing_characters) || !isempty(removed_characters) || resize === :reset
 		full = vcat(collect(guided), relabelled ? collect(output) : Int[])
-		trained = vcat([(w, 1) for w in lora_parameters(adapters)], parameters[full])
-		groups = vcat(fill(:decay, 2 * length(adapters.adapters)), weight_groups(layers)[full])
+		adapters, adapted, trained, groups = lora_training(tuned, layers, parameters, weight_groups(layers), full; rank = lora,
+			alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
 		# while the backbone is frozen, only the weights trained in full
 		guided, output = 2 * length(adapters.adapters) + 1:length(trained), 1:0
 		state = Optimiser(optimiser, trained, groups)
@@ -937,14 +965,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			gtc && (guide_total += first(gradient).decoder.loss[1])
 			batches += 1
 			gradients = [g for (g, _) in weights(gradient; like = layers)]
-			if adapters !== nothing
-				# the gradients of each adapter's A and B, from that of its layer's weights
-				lora_zero!(adapters)
-				for (a, i) in zip(adapters.adapters, adapted)
-					lora_project!(a, reshape(gradients[i], size(a.weight)))
-				end
-				gradients = vcat(lora_gradients(adapters), gradients[full])
-			end
+			# the gradients of each adapter's A and B, from those of its layer's weights
+			adapters === nothing || (gradients = lora_step_gradients(adapters, adapted, gradients, full))
 			active = frozen ? vcat(guided, output) : eachindex(trained)
 			scheduled && (rate = Float64(schedule(steps + 1)))
 			muon && (rate = base * muon_factor(schedule, warmup, total_steps, Float64(cosine_minimum) / base, steps))
