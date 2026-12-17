@@ -282,6 +282,12 @@ of `"all-linear"`, the merge) and in the files of an adapter it saves and reads 
 written in another language. The files of `test/data/lora_vit_registers` and `test/data/lora_vit_dinov3_gated`,
 adapters of random weights and their gradients, were made by peft 0.22.0, transformers 5.27.1 and PyTorch 2.14.0.
 
+`src/causal_decoder.jl` follows Hugging Face's transformers 5.8.1 (`models/llama`, `models/paddleocr_vl`), Copyright The
+HuggingFace Team and The PaddlePaddle Team, under the Apache License 2.0, in a decoder of the Llama family (its RMS
+normalisation, grouped-query attention, rotary positions, of one section or of three as Qwen2-VL's, and SwiGLU), changed in
+being written in another language, with a backward pass of its own. The files of `test/data/causal_decoder`, a decoder of
+random weights, its gradients and those of LoRA adapters, were made by transformers 5.27.1, peft 0.22.0 and PyTorch 2.14.0.
+
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
 (`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the
