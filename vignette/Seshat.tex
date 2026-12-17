@@ -2223,7 +2223,8 @@ PP-OCRv6's detection model, PP-OCRv6\_medium\_det & No & Not fine-tuned in Sesha
 PP-DocLayoutV4 & No & Fine-tuned in Seshat and saved as PaddlePaddle publishes it \\
 PaddleOCR-VL-1.8 & No & Not fine-tuned in Seshat \\
 TrOCR's models of a Vision Transformer and TrOCR's decoder, TRIDIS v2, TrOCR Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model & No & Fine-tuned in Seshat and saved as transformers saves them \\
-cyrillic-large-handwritten, of DINOv2 and RoBERTa & No & Not fine-tuned in Seshat \\
+cyrillic-large-handwritten, of DINOv2 and RoBERTa & No & Its decoder fine-tuned in Seshat, its encoder kept as it is, and saved as transformers saves it \\
+NDLkotenOCR, of a Vision Transformer and RoBERTa & No & Fine-tuned in Seshat and saved in the folders of NDLkotenOCR's model, as transformers saves it \\
 NDLOCR-Lite and NDLkotenOCR-Lite & No & Published as ONNX files, and not fine-tuned in Seshat \\
 Character language models & No & Tables of n-grams of characters, not networks, saved as ARPA files \\
 \end{valuetable}
@@ -2426,8 +2427,9 @@ Epoch & Mean loss & mAP & mAP50 & Validation loss \\ \midrule
 
 \section{Fine-tuning TrOCR models}
 \fn{fine\_tune} trains the TrOCR models of a Vision Transformer encoder and TrOCR's decoder: TRIDIS v2, TrOCR
-Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model. It does not train cyrillic-large-handwritten,
-of a DINOv2 encoder and a RoBERTa decoder, nor NDLkotenOCR. A TrOCR model does not read a line into a prediction for
+Medieval Base, Gujarati OCR, ru-trocr-1700s and cyrillic-htr-model; NDLkotenOCR, of a Vision Transformer and a RoBERTa
+decoder; and the decoder of cyrillic-large-handwritten, a RoBERTa read from a DINOv2 encoder, which is kept as it is
+(\texttt{encoder = false}, which this model requires). A TrOCR model does not read a line into a prediction for
 each column, as the models trained with CTC do: its encoder reads the image and its decoder writes the text a token
 at a time (\nmcite{li2023}{Li et al., 2023}), and it is trained as transformers' Trainer trains a
 \texttt{VisionEncoderDecoderModel}.
@@ -2451,6 +2453,23 @@ trains the decoder alone, the encoder kept as it is. After each epoch the valida
 beam search, and the model of the lowest character error rate is returned. \fn{save\_model} writes it as a folder that
 transformers and Seshat read: the weights in the file's own names, the configuration with the token its texts start
 from and its beam search, and where it comes from.
+
+\subsection{RoBERTa decoders}
+NDLkotenOCR and cyrillic-large-handwritten write with a RoBERTa, trained as transformers' \texttt{RobertaForCausalLM}
+is: each token's embedding is added to the embedding of the token type 0 and to that of its position, numbered from
+RoBERTa's padding index; each layer normalises after its attention, cross-attention and feed-forward parts, not
+before them as TrOCR's decoder does; and the output layer comes after a dense layer, GELU and a normalisation. When the
+encoder is wider than the decoder, as NDLkotenOCR's, 768 against 256, a linear layer takes the encoder's output to the
+decoder's width, and is trained with it. NDLkotenOCR's output layer is its input embeddings, so that one array is
+trained for both; cyrillic-large-handwritten's is its own. NDLkotenOCR writes a line in tokens of one character each, of a
+WordPiece vocabulary of 4,802 tokens, its special tokens among them; a character the vocabulary lacks is written as the
+unknown token, and spaces and control characters are dropped, as BERT's normaliser and pre-tokenizer drop them. The dropout of RoBERTa's attention probabilities is not applied, only that of its
+hidden states. \fn{save\_model} saves NDLkotenOCR as the folders of its published model, the weights as PyTorch's
+\texttt{pytorch\_model.bin}, which \fn{load\_model} reads again. Against transformers 5.27.1 and PyTorch 2.14.0 in Float32,
+dropout off, on the first two lines of the test page of NDLkotenOCR with the tokens transformers read them in, its
+loss is 0.1048583 (transformers 0.1048634), and the gradients of its 486 tensors of weights, the encoder's and the
+decoder's, differ from transformers' by a median of 3.9e-5 and at most 1.4e-4, measured as above; trained without the
+encoder, the decoder's 324 by a median of 4.3e-5 and at most 8.2e-5. The biases of the keys are left out, as for TrOCR.
 
 \subsection{The gradient, checked against transformers}
 The backward pass is written by hand, in products and sums of arrays, as for Seshat's other models. Its loss and

@@ -21,11 +21,13 @@ end
 
 The tokenizer of the `tokenizer.json` at `path` of a TrOCR model whose tokens are RoBERTa's: a byte-level BPE, its
 pre-tokenizer GPT-2's, without a space put before the text, and its post-processor RoBERTa's, which puts the start and
-the end around a text; or of one whose tokens are XLM-RoBERTa's, a Unigram ([`unigram_tokenizer`](@ref)).
+the end around a text; or of one whose tokens are XLM-RoBERTa's, a Unigram ([`unigram_tokenizer`](@ref)); or
+NDLkotenOCR's, a WordPiece of single characters ([`character_tokenizer`](@ref)).
 """
 function trocr_tokenizer(path::AbstractString)
 	t = JSON.parse(read(path, String))
 	unigram_model(t["model"]) && return unigram_tokenizer(t, path)
+	get(t["model"], "type", "") == "WordPiece" && return character_tokenizer(t, path)
 	model, pre, post = t["model"], t["pre_tokenizer"], t["post_processor"]
 	model["type"] == "BPE" || error("$(path) is not a BPE tokenizer.")
 	pre !== nothing && get(pre, "type", "") == "ByteLevel" && !get(pre, "add_prefix_space", false) && get(pre, "use_regex", true) ||
@@ -93,11 +95,12 @@ function trocr_drop!(x::AbstractArray{Float32}, seed, p::Float32, site::Int)
 	x
 end
 
-"""Whether the output layer of `network` is its input embeddings, as transformers ties them, with no bias."""
-trocr_tied(network::TrOCRNetwork) = !any(t -> t.name == "decoder.output_projection.weight", network.tensors)
+"""Whether the output layer of `network` is its input embeddings' transpose, as transformers ties them ([`TrOCRNetwork`](@ref))."""
+trocr_tied(network::TrOCRNetwork) = network.tied
 
 trocr_zero_like(x::Array{Float32}) = zeros(Float32, size(x))
-trocr_zero_like(x::Union{Int, Float32}) = x
+trocr_zero_like(x::Union{Int, Float32, Nothing}) = x
+trocr_zero_like(x::Tuple) = map(trocr_zero_like, x)
 trocr_zero_like(x::T) where {T <: Union{LayerNorm, PARSeqAttention, PARSeqBlock, TrOCRDecoderLayer}} =
 	T((trocr_zero_like(getfield(x, f)) for f in fieldnames(T))...)
 
@@ -113,8 +116,8 @@ function trocr_gradient_buffer(network::TrOCRNetwork; encoder::Bool = true)
 	TrOCRNetwork(network.size, network.patch, e(network.patch_weight), e(network.patch_bias), e(network.cls), e(network.position),
 		encoder ? map(z, network.blocks) : PARSeqBlock[], z(network.norm), z(network.embedding), z(network.positions),
 		z(network.embedding_norm), map(z, network.layers), trocr_tied(network) ? none(network.output_weight) : z(network.output_weight),
-		z(network.output_bias), network.start, network.eos, network.pad, network.tensors, nothing, nothing, network.padding_token,
-		network.width, network.height, network.filter, network.mean, network.std, network.dinov2)
+		z(network.output_bias), network.start, network.eos, network.pad, network.tensors, z(network.bridge), z(network.head), network.padding_token,
+		network.width, network.height, network.filter, network.mean, network.std, network.dinov2, z(network.token_type), network.tied)
 end
 
 """
@@ -122,7 +125,9 @@ The weights of `network` that fine-tuning trains, in one order, each with its na
 and whether it is held as the transpose of the file's tensor (`transposed`, a weight of a linear layer, as PyTorch holds
 it (outputs, inputs) and Julia reads it, and the patches' embedding): those of the encoder (with `encoder`), but the
 biases of its queries, keys and values, which TrOCR's encoder does not have; those of the decoder; and the output
-layer, when it is not tied to the input embeddings. Of a gradient of [`trocr_gradient_buffer`](@ref), their gradients,
+layer, when it is not tied to the input embeddings. Of a RoBERTa decoder, as NDLkotenOCR's and cyrillic-large-handwritten's:
+the layer from the encoder's width to the decoder's (`enc_to_dec_proj`), the embeddings of the words, positions and token
+type 0, RoBERTa's layers, its head (`lm_head`) and the bias of its output layer, with its weights when they are not tied. Of a gradient of [`trocr_gradient_buffer`](@ref), their gradients,
 in the same order.
 """
 function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
@@ -148,6 +153,7 @@ function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
 		end
 		norm!("encoder.layernorm", network.norm)
 	end
+	network.head === nothing || return roberta_named_parameters!(w, network)
 	add!("decoder.model.decoder.embed_tokens.weight", network.embedding)
 	add!("decoder.model.decoder.embed_positions.weight", network.positions)
 	norm!("decoder.model.decoder.layernorm_embedding", network.embedding_norm)
@@ -166,6 +172,39 @@ function trocr_named_parameters(network::TrOCRNetwork; encoder::Bool = true)
 		norm!("$(d).final_layer_norm", l.final_norm)
 	end
 	isempty(network.output_weight) || trocr_tied(network) || linear!("decoder.output_projection", network.output_weight, network.output_bias)
+	w
+end
+
+"""The weights of the RoBERTa decoder of `network` that fine-tuning trains, added to `w` ([`trocr_named_parameters`](@ref))."""
+function roberta_named_parameters!(w::AbstractVector, network::TrOCRNetwork)
+	add!(name, array, transposed = false) = push!(w, (name = name, array = array, transposed = transposed))
+	linear!(name, weight, bias) = (add!("$(name).weight", weight, true); add!("$(name).bias", bias))
+	norm!(name, n::LayerNorm) = (add!("$(name).weight", n.weight); add!("$(name).bias", n.bias))
+	attention!(name, a::PARSeqAttention) = for (part, weight, bias) in (("self.query", a.q_weight, a.q_bias), ("self.key", a.k_weight, a.k_bias),
+			("self.value", a.v_weight, a.v_bias), ("output.dense", a.out_weight, a.out_bias))
+		linear!("$(name).$(part)", weight, bias)
+	end
+	network.bridge === nothing || linear!("enc_to_dec_proj", network.bridge...)
+	r = "decoder.roberta"
+	add!("$(r).embeddings.word_embeddings.weight", network.embedding)
+	add!("$(r).embeddings.position_embeddings.weight", network.positions)
+	add!("$(r).embeddings.token_type_embeddings.weight", network.token_type)
+	norm!("$(r).embeddings.LayerNorm", network.embedding_norm)
+	for (i, l) in enumerate(network.layers)
+		d = "$(r).encoder.layer.$(i - 1)"
+		attention!("$(d).attention", l.self_attention)
+		norm!("$(d).attention.output.LayerNorm", l.self_norm)
+		attention!("$(d).crossattention", l.cross_attention)
+		norm!("$(d).crossattention.output.LayerNorm", l.cross_norm)
+		linear!("$(d).intermediate.dense", l.fc1_weight, l.fc1_bias)
+		linear!("$(d).output.dense", l.fc2_weight, l.fc2_bias)
+		norm!("$(d).output.LayerNorm", l.final_norm)
+	end
+	weight, bias, norm = network.head
+	linear!("decoder.lm_head.dense", weight, bias)
+	norm!("decoder.lm_head.layer_norm", norm)
+	trocr_tied(network) ? add!("decoder.lm_head.decoder.bias", network.output_bias) :
+		linear!("decoder.lm_head.decoder", network.output_weight, network.output_bias)
 	w
 end
 
@@ -435,13 +474,19 @@ the embeddings, after each attention and after the feed-forward layer, each befo
 over the tokens of their cross-entropy; the gradients of the decoder's weights, times `scale`, added to `g`, and the
 gradient of `memory`, times `scale`, returned, in the arrays of `workspace`. The attention's probabilities, GELU and
 the dropout are computed again in the backward pass, not kept.
+
+A RoBERTa decoder, as transformers' `RobertaForCausalLM` in a `VisionEncoderDecoderModel`: `memory` through the layer
+from the encoder's width to the decoder's (`enc_to_dec_proj`) first, when it has one; each token's embedding its word's,
+that of the token type 0 and that of its position, RoBERTa's, numbered from its padding index as
+`create_position_ids_from_input_ids` numbers them (a token of that index at the padding position, the others counted
+without it); its head (dense, GELU, normalisation) before the output layer, which the dropout does not reach. RoBERTa's
+dropout of the attention's probabilities is not applied.
 """
 function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory::AbstractMatrix{Float32}, places::Int,
 		inputs::AbstractVector{<:AbstractVector{Int}}, targets::AbstractVector{<:AbstractVector{Int}}, seed, p::Float32, scale::Float32;
 		workspace = nothing)
-	network.bridge === nothing && network.head === nothing ||
-		throw(ArgumentError("Seshat trains TrOCR's own decoder, not RoBERTa's."))
 	lines = length(inputs)
+	roberta = network.head !== nothing
 	starts = cumsum([0; length.(inputs)])
 	columns = starts[end]
 	span(l) = starts[l] + 1:starts[l + 1]
@@ -449,10 +494,19 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	width, hidden_width = size(network.embedding, 1), size(first(network.layers).fc1_weight, 1)
 	wide() = kept_array(workspace, (width, columns))
 	tokens = reduce(vcat, inputs)
-	place = reduce(vcat, [collect(0:length(i) - 1) for i in inputs]) .+ positions_offset(network)
+	padding = network.padding_token
+	place = roberta ? reduce(vcat, [[t == padding ? padding + 1 : padding + 1 + c for (t, c) in zip(i, cumsum(i .!= padding))] for i in inputs]) :
+		reduce(vcat, [collect(0:length(i) - 1) for i in inputs]) .+ positions_offset(network)
+	# the image as the decoder's attention to it takes it, through the bridge from the encoder's width to the decoder's
+	cross = network.bridge === nothing ? memory :
+		affine_into!(kept_array(workspace, (width, size(memory, 2))), network.bridge[1], network.bridge[2], memory)
 	x0 = passed_array(workspace, 1, (width, columns))
 	for t in 1:columns
-		view(x0, :, t) .= view(network.embedding, :, tokens[t] + 1) .+ view(network.positions, :, place[t])
+		if isempty(network.token_type)
+			view(x0, :, t) .= view(network.embedding, :, tokens[t] + 1) .+ view(network.positions, :, place[t])
+		else
+			view(x0, :, t) .= view(network.embedding, :, tokens[t] + 1) .+ network.token_type .+ view(network.positions, :, place[t])
+		end
 	end
 	x, normed0 = wide(), wide()
 	_, _, inverse0 = layer_norm_forward(network.embedding_norm, x0; out = x, normed = normed0)
@@ -479,9 +533,9 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 		# the attention to the image
 		q2, a2 = wide(), wide()
 		affine_into!(q2, c.q_weight, c.q_bias, y1)
-		k2, v2 = kept_array(workspace, (width, size(memory, 2))), kept_array(workspace, (width, size(memory, 2)))
-		affine_into!(k2, c.k_weight, c.k_bias, memory)
-		affine_into!(v2, c.v_weight, c.v_bias, memory)
+		k2, v2 = kept_array(workspace, (width, size(cross, 2))), kept_array(workspace, (width, size(cross, 2)))
+		affine_into!(k2, c.k_weight, c.k_bias, cross)
+		affine_into!(v2, c.v_weight, c.v_bias, cross)
 		Threads.@threads for l in 1:lines
 			r, m = span(l), memory_span(l)
 			trocr_attention!(view(a2, :, r), view(q2, :, r), view(k2, :, m), view(v2, :, m), c.heads, false, cross_scores[l])
@@ -502,6 +556,16 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 			k2 = k2, v2 = v2, a2 = a2, normed2 = normed2, inverse2 = inverse2, y2 = y2, hidden = hidden, normed3 = normed3,
 			inverse3 = inverse3, site = site)
 		x = y3
+	end
+	# RoBERTa's head before the output layer: dense, GELU, normalisation
+	last_hidden = x
+	if roberta
+		head_weight, head_bias, head_norm = network.head
+		head_hidden = affine_into!(kept_array(workspace, (width, columns)), head_weight, head_bias, x)
+		activated, derivative = passed_array(workspace, 2, (width, columns)), passed_array(workspace, 3, (width, columns))
+		gelu_with_derivative!(copyto!(activated, head_hidden), derivative)
+		x, head_normed = wide(), wide()
+		_, _, head_inverse = layer_norm_forward(head_norm, activated; out = x, normed = head_normed)
 	end
 	# the cross-entropy of each token, and its gradient, the logits' softmax less 1 at the token to write
 	tied = trocr_tied(network)
@@ -524,14 +588,26 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	end
 	dlogits = logits
 	if tied
-		# the output layer, the embeddings' transpose: its gradient added to theirs
+		# the output layer, the embeddings' transpose: its gradient added to theirs; RoBERTa's keeps a bias of its own
 		LinearAlgebra.mul!(g.embedding, x, transpose(dlogits), 1.0f0, 1.0f0)
+		roberta && add_row_sums!(g.output_bias, dlogits)
 	else
 		LinearAlgebra.mul!(g.output_weight, dlogits, transpose(x), 1.0f0, 1.0f0)
 		add_row_sums!(g.output_bias, dlogits)
 	end
 	dx = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(network.output_weight), dlogits)
-	dmemory = fill!(kept_array(workspace, size(memory)), 0.0f0)
+	if roberta
+		# the head, GELU computed again from its input
+		gw, gb, gn = g.head
+		dnormed = trocr_norm_backward!(passed_array(workspace, 3, (width, columns)), gn, head_norm, head_normed, head_inverse, dx)
+		activated, derivative = passed_array(workspace, 4, (width, columns)), passed_array(workspace, 5, (width, columns))
+		gelu_with_derivative!(copyto!(activated, head_hidden), derivative)
+		dnormed .*= derivative
+		LinearAlgebra.mul!(gw, dnormed, transpose(last_hidden), 1.0f0, 1.0f0)
+		add_row_sums!(gb, dnormed)
+		dx = LinearAlgebra.mul!(passed_array(workspace, 2, (width, columns)), transpose(head_weight), dnormed)
+	end
+	dcross = fill!(kept_array(workspace, size(cross)), 0.0f0)
 	self_dscores = [kept_array(workspace, (length(i), length(i))) for i in inputs]
 	cross_dscores = [kept_array(workspace, (places, length(i))) for i in inputs]
 	for i in reverse(eachindex(network.layers))
@@ -562,12 +638,12 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 			trocr_attention_backward!(view(dq2, :, r), view(dk2, :, m), view(dv2, :, m), view(da2, :, r), view(s.q2, :, r),
 				view(s.k2, :, m), view(s.v2, :, m), c.heads, false, cross_scores[l], cross_dscores[l])
 		end
-		LinearAlgebra.mul!(gc.k_weight, dk2, transpose(memory), 1.0f0, 1.0f0)
+		LinearAlgebra.mul!(gc.k_weight, dk2, transpose(cross), 1.0f0, 1.0f0)
 		add_row_sums!(gc.k_bias, dk2)
-		LinearAlgebra.mul!(gc.v_weight, dv2, transpose(memory), 1.0f0, 1.0f0)
+		LinearAlgebra.mul!(gc.v_weight, dv2, transpose(cross), 1.0f0, 1.0f0)
 		add_row_sums!(gc.v_bias, dv2)
-		LinearAlgebra.mul!(dmemory, transpose(c.k_weight), dk2, 1.0f0, 1.0f0)
-		LinearAlgebra.mul!(dmemory, transpose(c.v_weight), dv2, 1.0f0, 1.0f0)
+		LinearAlgebra.mul!(dcross, transpose(c.k_weight), dk2, 1.0f0, 1.0f0)
+		LinearAlgebra.mul!(dcross, transpose(c.v_weight), dv2, 1.0f0, 1.0f0)
 		LinearAlgebra.mul!(gc.q_weight, dq2, transpose(s.y1), 1.0f0, 1.0f0)
 		add_row_sums!(gc.q_bias, dq2)
 		dy1 = LinearAlgebra.mul!(dz2, transpose(c.q_weight), dq2, 1.0f0, 1.0f0)
@@ -600,7 +676,12 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 		view(g.embedding, :, tokens[t] + 1) .+= view(dx0, :, t)
 		view(g.positions, :, place[t]) .+= view(dx0, :, t)
 	end
-	loss, dmemory
+	isempty(network.token_type) || add_row_sums!(g.token_type, dx0)
+	# the bridge from the encoder's width to the decoder's
+	network.bridge === nothing && return loss, dcross
+	LinearAlgebra.mul!(g.bridge[1], dcross, transpose(memory), 1.0f0, 1.0f0)
+	add_row_sums!(g.bridge[2], dcross)
+	loss, LinearAlgebra.mul!(kept_array(workspace, size(memory)), transpose(network.bridge[1]), dcross)
 end
 
 """
@@ -625,7 +706,7 @@ for as many lines, when given), and the gradient stops there. Returns the loss, 
 function trocr_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, images::AbstractVector{Array{Float32, 3}},
 		labels::AbstractVector{<:AbstractVector{Int}}; seed = nothing, dropout::Real = 0.1f0, scale::Real = 1.0f0, encoder::Bool = true,
 		workspace = nothing, encoder_buffers = nothing)
-	network.dinov2 && throw(ArgumentError("Seshat trains TrOCR's own Vision Transformer, not DINOv2."))
+	network.dinov2 && encoder && throw(ArgumentError("Seshat trains TrOCR's own Vision Transformer, not DINOv2: train the decoder alone (encoder = false)."))
 	workspace === nothing || (workspace.next = 1)
 	places = size(network.position, 2)
 	if encoder
@@ -715,9 +796,9 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	schedule in (:linear, :constant) || throw(ArgumentError("schedule is :linear or :constant, not $(repr(schedule))."))
 	clip === nothing || clip > 0 || throw(ArgumentError("clip is a norm greater than 0, or nothing, not $(repr(clip))."))
 	network = model.network
-	model.reading == :trocr && !network.dinov2 && network.bridge === nothing && network.head === nothing ||
-		throw(ArgumentError("Seshat fine-tunes TrOCR models of a Vision Transformer and TrOCR's decoder, not DINOv2, RoBERTa or NDLkotenOCR."))
-	tokenizer = trocr_tokenizer(joinpath(model.folder, "tokenizer.json"))
+	network.dinov2 && encoder && throw(ArgumentError("Seshat trains the decoder of a model of a DINOv2 encoder, as " *
+		"cyrillic-large-handwritten's, not its encoder: give encoder = false."))
+	tokenizer = trocr_tokenizer(trocr_tokenizer_path(model))
 	form = normalization === nothing ? nothing : Symbol(normalization)
 	train, skipped = training_set(model, pages, form; reorder = false)
 	valid, skipped_validation = training_set(model, validation, form; reorder = false)
@@ -734,7 +815,7 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	train, train_labels = train[fits], train_labels[fits]
 	isempty(train) && throw(ArgumentError("No lines to train on."))
 	isempty(valid) && throw(ArgumentError("No lines to validate on."))
-	weights_file = joinpath(model.folder, "model.safetensors")
+	weights_file = joinpath(model.folder, isfile(joinpath(model.folder, "model.safetensors")) ? "model.safetensors" : "pytorch_model.bin")
 	base = model_origin(model.metadata, isfile(weights_file) ? bytes2hex(open(SHA.sha256, weights_file)) : "")
 	isempty(base_label) && (base_label = isempty(base.label) ? "unknown" : base.label)
 	origin = Dict{String, Any}("label" => string(base_label, ":", label), "base_model" => base_label,
@@ -803,6 +884,10 @@ function fine_tune(model::TrOCRRecogniser, pages::AbstractVector; validation::Ab
 	tuned_model(best_network), report()
 end
 
+"""The `tokenizer.json` of the TrOCR model `model`: in its folder, or, of NDLkotenOCR's, in `decoder-roberta-v3` beside it."""
+trocr_tokenizer_path(model::TrOCRRecogniser) = model.reading == :ndlkotenocr ?
+	joinpath(dirname(model.folder), "decoder-roberta-v3", "tokenizer.json") : joinpath(model.folder, "tokenizer.json")
+
 """
 	save_model(folder, model::TrOCRRecogniser) -> folder
 
@@ -811,26 +896,43 @@ Writes the TrOCR model `model` to the folder `folder`, made when it is not there
 file it was read from with the weights as they now are, all named as there; `config.json`, its configuration, with the
 token its texts start from (`decoder_start_token_id`), its beam search and, for a model fine-tuned by Seshat, where it
 comes from (`seshat`); and the folder's `tokenizer.json`, `tokenizer_config.json`, `LICENSE.txt` and `NOTICE.md`, as they are.
+Of a RoBERTa decoder, its output layer's bias written under both its names (`decoder.lm_head.bias` and
+`decoder.lm_head.decoder.bias`), and, tied, its weights as the word embeddings' transpose.
+
+A model of NDLkotenOCR's is saved as its folder `model-ver2`, which NDLkotenOCR and [`load_ndlkotenocr`](@ref) read:
+`kotenseki-trocr-honkoku-ver2` with `pytorch_model.bin` (the tensors of 32-bit floats of the file it was read from,
+the weights as they now are, written as `torch.save` writes them), `config.json` and `generation_config.json`, with
+the token its texts start from and its beam search; `decoder-roberta-v3` with its `tokenizer.json`.
 """
 function save_model(folder::AbstractString, model::TrOCRRecogniser)
 	isfile(folder) && throw(ArgumentError("$(folder) is a file: a TrOCR model is saved as a folder."))
-	model.reading == :trocr || throw(ArgumentError("Seshat saves TrOCR models of transformers' folders, not NDLkotenOCR's."))
-	source = joinpath(model.folder, "model.safetensors")
-	isfile(source) || throw(ArgumentError("$(model.folder) has no model.safetensors to save the weights in place of."))
-	metadata, tensors = read_safetensors(read(source), source)
+	ndl = model.reading == :ndlkotenocr
+	source = joinpath(model.folder, isfile(joinpath(model.folder, "model.safetensors")) ? "model.safetensors" : "pytorch_model.bin")
+	isfile(source) || throw(ArgumentError("$(model.folder) has no model.safetensors or pytorch_model.bin to save the weights in place of."))
+	metadata, tensors = endswith(source, ".bin") ? (Dict{String, String}(), read_pytorch(source)) : read_safetensors(read(source), source)
 	network = model.network
-	for p in trocr_named_parameters(network)
+	# a DINOv2 encoder, never trained, keeps the file's tensors, its positions among them as published, not as interpolated
+	for p in trocr_named_parameters(network; encoder = !network.dinov2)
 		haskey(tensors, p.name) || error("$(source) has no tensor $(p.name) to put the trained one in place of.")
 		t = tensors[p.name]
 		values = vec(p.transposed ? permutedims(p.array) : p.array)
-		if p.name == "decoder.model.decoder.embed_tokens.weight"
-			# the embeddings of the tokens the model writes, the file's first
+		if p.name in ("decoder.model.decoder.embed_tokens.weight", "decoder.roberta.embeddings.word_embeddings.weight",
+				"decoder.roberta.embeddings.token_type_embeddings.weight")
+			# the embeddings of the tokens the model writes, the file's first; of the token types, the first
 			embedded = reshape(copy(t.values), size(p.array, 1), :)
 			embedded[:, 1:size(p.array, 2)] = p.array
 			values = vec(embedded)
 		end
 		length(values) == length(t.values) || error("$(p.name) has $(length(values)) values, and $(source) $(length(t.values)).")
 		tensors[p.name] = Tensor(t.shape, values)
+	end
+	if network.head !== nothing
+		# RoBERTa's output layer: its bias under its two names, its weights, tied, the word embeddings' transpose
+		for name in ("decoder.lm_head.bias", "decoder.lm_head.decoder.bias")
+			haskey(tensors, name) && (tensors[name] = Tensor(tensors[name].shape, copy(network.output_bias)))
+		end
+		name = "decoder.lm_head.decoder.weight"
+		trocr_tied(network) && haskey(tensors, name) && (tensors[name] = Tensor(tensors[name].shape, vec(permutedims(network.output_weight))))
 	end
 	config = JSON.parsefile(joinpath(model.folder, "config.json"))
 	config["decoder_start_token_id"] = network.start
@@ -841,10 +943,33 @@ function save_model(folder::AbstractString, model::TrOCRRecogniser)
 	haskey(model.metadata, "seshat") && (own["origin"] = model.metadata["seshat"])
 	haskey(model.metadata, "reads") && (own["reads"] = model.metadata["reads"])
 	config["seshat"] = own
+	if ndl
+		into = joinpath(folder, "kotenseki-trocr-honkoku-ver2")
+		mkpath(into)
+		mkpath(joinpath(folder, "decoder-roberta-v3"))
+		save_pytorch_object(joinpath(into, "pytorch_model.bin"), PickleDict(Pair{Any, Any}[name => tensors[name] for name in sort!(collect(keys(tensors)))], true))
+		write(joinpath(into, "config.json"), JSON.json(config))
+		generation = JSON.parsefile(joinpath(model.folder, "generation_config.json"))
+		merge!(generation, Dict("decoder_start_token_id" => network.start, "num_beams" => g.beams, "length_penalty" => g.length_penalty,
+			"no_repeat_ngram_size" => g.no_repeat, "max_length" => g.max_length, "early_stopping" => g.early_stopping))
+		write(joinpath(into, "generation_config.json"), JSON.json(generation))
+		tokenizer = trocr_tokenizer_path(model)
+		abspath(tokenizer) == abspath(joinpath(folder, "decoder-roberta-v3", "tokenizer.json")) ||
+			cp(tokenizer, joinpath(folder, "decoder-roberta-v3", "tokenizer.json"); force = true)
+		# the licence and notice of model-ver2, or of the artifact that holds it
+		for file in ("LICENSE.txt", "NOTICE.md"), at in (dirname(dirname(model.folder)), dirname(dirname(dirname(model.folder))))
+			from = joinpath(at, file)
+			if isfile(from) && abspath(from) != abspath(joinpath(folder, file))
+				cp(from, joinpath(folder, file); force = true)
+				break
+			end
+		end
+		return folder
+	end
 	mkpath(folder)
 	write_safetensors(joinpath(folder, "model.safetensors"), metadata, tensors)
 	write(joinpath(folder, "config.json"), JSON.json(config))
-	for file in ("tokenizer.json", "tokenizer_config.json", "LICENSE.txt", "NOTICE.md")
+	for file in ("tokenizer.json", "tokenizer_config.json", "processor_config.json", "preprocessor_config.json", "LICENSE.txt", "NOTICE.md")
 		isfile(joinpath(model.folder, file)) && abspath(model.folder) != abspath(folder) &&
 			cp(joinpath(model.folder, file), joinpath(folder, file); force = true)
 	end

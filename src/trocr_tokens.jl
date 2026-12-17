@@ -452,3 +452,71 @@ function bpe_tokenizer_json(template::AbstractDict, pieces::AbstractVector{<:Abs
 	post["sep"] = [post["sep"][1], findfirst(==(post["sep"][1]), pieces) - 1]
 	t
 end
+
+# ---------------------------------------------------------------------------------------------------------------------
+# A WordPiece tokenizer of single characters, as NDLkotenOCR's
+# ---------------------------------------------------------------------------------------------------------------------
+
+"""
+A WordPiece tokenizer whose pre-tokenizer cuts a text into single characters, as NDLkotenOCR's: the token of each piece
+(`ids`), the unknown token (`unk`), the added tokens, longest first (`added`), and the tokens that start (`bos`) and end
+(`eos`) a text.
+"""
+struct CharacterTokenizer
+	ids::Dict{String, Int}
+	unk::Int
+	added::Vector{Pair{String, Int}}
+	bos::Int
+	eos::Int
+end
+
+"""
+The WordPiece tokenizer of a `tokenizer.json` (`t`, read from `path`) as NDLkotenOCR's: BERT's normaliser, its text
+cleaned, without lower case or accents stripped; split at its spaces (Whitespace) and into single characters (Split of
+the pattern `.`, each isolated); a start and an end put around the text (TemplateProcessing).
+"""
+function character_tokenizer(t::AbstractDict, path::AbstractString)
+	model, normaliser, pre, post = t["model"], t["normalizer"], t["pre_tokenizer"], t["post_processor"]
+	normaliser isa AbstractDict && get(normaliser, "type", "") == "BertNormalizer" && get(normaliser, "clean_text", true) == true &&
+		get(normaliser, "lowercase", true) == false && get(normaliser, "strip_accents", nothing) in (false, nothing) ||
+		error("$(path) does not normalise its texts as BERT's normaliser, cleaned, without lower case, which Seshat encodes.")
+	split_one(p) = get(p, "type", "") == "Split" && get(p["pattern"], "Regex", nothing) == "." && get(p, "behavior", "") == "Isolated" &&
+		get(p, "invert", false) == false
+	pre isa AbstractDict && get(pre, "type", "") == "Sequence" && length(pre["pretokenizers"]) == 2 &&
+		get(pre["pretokenizers"][1], "type", "") == "Whitespace" && split_one(pre["pretokenizers"][2]) ||
+		error("$(path) does not cut its texts into single characters, which Seshat encodes of a WordPiece tokenizer.")
+	post isa AbstractDict && get(post, "type", "") == "TemplateProcessing" && length(post["single"]) == 3 ||
+		error("$(path) does not put a start and an end around a text, which Seshat encodes.")
+	special(k) = Int(only(post["special_tokens"][post["single"][k]["SpecialToken"]["id"]]["ids"]))
+	ids = Dict{String, Int}(String(piece) => Int(id) for (piece, id) in model["vocab"])
+	added = sort!([String(a["content"]) => Int(a["id"]) for a in t["added_tokens"]]; by = a -> -ncodeunits(first(a)))
+	CharacterTokenizer(ids, ids[model["unk_token"]], added, special(1), special(3))
+end
+
+# BERT's normaliser: a character of category other (control, format, unassigned, private use, surrogate) but a tab or a
+# line break dropped, as the NUL and U+FFFD are; the rest kept, spaces as they come, as the pre-tokenizer drops them
+bert_dropped(c::Char) = c == '\0' || c == '�' ||
+	(!(c in ('\t', '\n', '\r')) && Base.Unicode.category_code(c) in (Base.Unicode.UTF8PROC_CATEGORY_CC, Base.Unicode.UTF8PROC_CATEGORY_CF,
+		Base.Unicode.UTF8PROC_CATEGORY_CN, Base.Unicode.UTF8PROC_CATEGORY_CO, Base.Unicode.UTF8PROC_CATEGORY_CS))
+
+"""
+	encode(tokenizer::CharacterTokenizer, text) -> Vector{Int}
+
+The tokens of `text`, as tokenizers encodes it with NDLkotenOCR's tokenizer: its added tokens found first; in the rest,
+BERT's cleaning, then each character that is not a space its piece, or the unknown token; the start and the end
+around them.
+"""
+function encode(tokenizer::CharacterTokenizer, text::AbstractString)
+	tokens = [tokenizer.bos]
+	for (part, id) in split_added(tokenizer.added, text)
+		if id !== nothing
+			push!(tokens, id)
+			continue
+		end
+		for c in part
+			(bert_dropped(c) || white_space(c)) && continue
+			push!(tokens, get(tokenizer.ids, string(c), tokenizer.unk))
+		end
+	end
+	push!(tokens, tokenizer.eos)
+end

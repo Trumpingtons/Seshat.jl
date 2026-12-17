@@ -214,7 +214,9 @@ domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:%E0%A6%
 the networks of TrOCR as it builds them (`models/vit/modeling_vit.py`, `models/dinov2/modeling_dinov2.py`, `models/trocr/modeling_trocr.py`, `models/roberta/modeling_roberta.py`,
 `models/vision_encoder_decoder/modeling_vision_encoder_decoder.py`), its beam search and greedy search (`generation/utils.py`) and its
 ban of repeated n-grams (`generation/logits_process.py`), and the preparation of an image by its image processor of PIL
-(`image_processing_backends.py`, `image_transforms.py`), Copyright 2018–2026 The Hugging Face Team and Microsoft
+(`image_processing_backends.py`, `image_transforms.py`), and, in `src/trocr_training.jl`, the training of a RoBERTa decoder
+as `RobertaForCausalLM` (`models/roberta/modeling_roberta.py`: its embeddings, positions from `create_position_ids_from_input_ids`
+and output head) and the saving of NDLkotenOCR's weights in PyTorch's format, Copyright 2018–2026 The Hugging Face Team and Microsoft
 Research, under the Apache License 2.0 ([LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)), changed in being written
 in another language. The model TRIDIS v2, which `load_model(:tridis_v2)` installs, is Sergio Torres Aguilar's
 ([huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts](https://huggingface.co/magistermilitum/tridis_v2_HTR_historical_manuscripts)),
@@ -265,7 +267,8 @@ National Diet Library's, under the same licence.
 `src/trocr_tokens.jl` is a port to Julia of parts of Hugging Face's [tokenizers](https://github.com/huggingface/tokenizers)
 0.23.3: the BPE trainer (`models/bpe/trainer.rs`, `models/bpe/word.rs`), the Unigram model's best path
 (`encode_optimized` of `models/unigram/model.rs`, after SentencePiece's `unigram_model.cc`), the added tokens, the
-pre-tokenizers WhitespaceSplit and Metaspace and the decoder Metaspace, and of
+pre-tokenizers WhitespaceSplit and Metaspace and the decoder Metaspace, BERT's normaliser (`normalizers/bert.rs`) and the
+WordPiece tokens of one character each of NDLkotenOCR's tokenizer, and of
 [spm_precompiled](https://github.com/huggingface/spm_precompiled) 0.1.4, which reads SentencePiece's compiled rules of
 normalisation (Precompiled), Copyright The HuggingFace Team, under the Apache License 2.0, changed in being written in
 another language. XLM-RoBERTa's `tokenizer.json`, which `new_model(TrOCRRecogniser, folder; tokens = :xlm_roberta)`

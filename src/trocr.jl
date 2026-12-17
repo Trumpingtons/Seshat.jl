@@ -46,8 +46,10 @@ read from its file (`tensors`).
 A decoder of RoBERTa has three more: the layer from the encoder's width to its own (`bridge`, a weight and a bias,
 `nothing` for TrOCR's), the dense layer, GELU and normalisation before its output layer (`head`, `nothing` for TrOCR's),
 and the token whose position is RoBERTa's padding one (`padding_token`, the first column of `positions`, as RoBERTa
-numbers a token of its padding index; -1 for TrOCR's). Its token type embedding is in `embedding`, added to each
-token's as RoBERTa adds it.
+numbers a token of its padding index; -1 for TrOCR's), and the embedding of the token type 0 (`token_type`, empty for
+TrOCR's), added to each token's as RoBERTa adds it. Whether the output layer is the input embeddings' transpose
+(`tied`): for TrOCR's decoder when its file has no output layer of its own, for RoBERTa's as the `tie_word_embeddings` of
+its configuration says, as transformers ties them.
 
 The image its encoder reads is `width` by `height` pixels, scaled by Pillow's `filter` and normalised by `mean` and `std`,
 one of each for red, green and blue: TrOCR's square of `size` pixels, by the bilinear filter, 0.5 and 0.5. An encoder
@@ -84,6 +86,8 @@ struct TrOCRNetwork
 	mean::Vector{Float32}
 	std::Vector{Float32}
 	dinov2::Bool
+	token_type::Vector{Float32}
+	tied::Bool
 end
 
 """
@@ -296,7 +300,8 @@ function trocr_network(folder::AbstractString; start::Int = 2)
 	embedding = reshape(embeddings.values, width, :)[:, 1:outputs]
 	positions = reshape(copy(vector("decoder.model.decoder.embed_positions.weight")), width, :)
 	TrOCRNetwork(encoder..., embedding, positions, norm("decoder.model.decoder.layernorm_embedding", 1.0f-5), layers, output_weight,
-		output_bias, start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found, nothing, nothing, -1, image...)
+		output_bias, start, Int(get(config, "eos_token_id", 2)), Int(get(config, "pad_token_id", 1)), found, nothing, nothing, -1, image...,
+		Float32[], tied)
 end
 
 """
@@ -375,8 +380,8 @@ end
 The network of a `VisionEncoderDecoderModel` whose decoder is a RoBERTa, as NDLkotenOCR's, of the `encoder` read by
 [`trocr_network`](@ref) and the tensors of `path` (`tensor`, `vector`, `matrix` and `norm` read them): RoBERTa's layers,
 each normalised after its attention to the tokens before, its attention to the image and its feed-forward layer of
-GELU, with the epsilon of its configuration; its word embeddings with the token type 0 added, as RoBERTa adds them
-first; its positions, numbered from its padding index, a token of that index (`[UNK]` for NDLkotenOCR) at the padding
+GELU, with the epsilon of its configuration; its word embeddings, and that of the token type 0, which RoBERTa adds to
+each; its positions, numbered from its padding index, a token of that index (`[UNK]` for NDLkotenOCR) at the padding
 position, the first token at the next (the third row of its table for a padding index of 1, NDLkotenOCR's, the second
 for 0, cyrillic-large-handwritten's); its head before the output layer (`lm_head`: dense, GELU, normalisation), the output layer that of `lm_head`;
 and `enc_to_dec_proj`, from the encoder's width to the decoder's, when they differ.
@@ -400,8 +405,8 @@ function roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; st
 			vector("$(l).intermediate.dense.bias"), matrix("$(l).output.dense.weight"), vector("$(l).output.dense.bias"),
 			norm("$(l).output.LayerNorm", eps)))
 	end
-	words = reshape(vector("decoder.roberta.embeddings.word_embeddings.weight"), width, :)
-	embedding = words .+ reshape(vector("decoder.roberta.embeddings.token_type_embeddings.weight"), width, :)[:, 1]
+	embedding = copy(reshape(vector("decoder.roberta.embeddings.word_embeddings.weight"), width, :))
+	token_type = reshape(vector("decoder.roberta.embeddings.token_type_embeddings.weight"), width, :)[:, 1]
 	positions = reshape(copy(vector("decoder.roberta.embeddings.position_embeddings.weight")), width, :)
 	# RoBERTa's positions, from the row after its padding index on (the third for a padding index of 1, as TrOCR's), the
 	# padding position before them
@@ -411,7 +416,7 @@ function roberta_decoder(encoder, config, path, tensor, vector, matrix, norm; st
 	output_bias = vector("decoder.lm_head.decoder.bias")
 	TrOCRNetwork(encoder..., embedding, positions, norm("decoder.roberta.embeddings.LayerNorm", eps), layers,
 		matrix("decoder.lm_head.decoder.weight"), output_bias, start, Int(get(config, "eos_token_id", 2)),
-		Int(get(config, "pad_token_id", 1)), found, bridge, head, padding, image...)
+		Int(get(config, "pad_token_id", 1)), found, bridge, head, padding, image..., token_type, get(d, "tie_word_embeddings", true) == true)
 end
 
 """
@@ -458,7 +463,8 @@ Transformer and a RoBERTa, read from PyTorch's `pytorch_model.bin`, [`trocr_netw
 (`generation_config.json`: 4 beams, texts of 100 tokens at most, a length penalty of 2, no 3 tokens written twice);
 its lines cut and read as NDLkotenOCR reads them (`reading = :ndlkotenocr`, [`TrOCRRecogniser`](@ref)). Its origin
 (label, language and reference, those of its archive in `MODELS`) is in its metadata, as its folder is not the archive
-whose checksum `MODELS` holds.
+whose checksum `MODELS` holds; of a model fine-tuned and saved by Seshat ([`save_model`](@ref)), the origin its
+configuration keeps (`seshat`).
 """
 function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{String, Any}())
 	model_folder = joinpath(folder, "kotenseki-trocr-honkoku-ver2")
@@ -475,8 +481,11 @@ function load_ndlkotenocr(folder::AbstractString; metadata::AbstractDict = Dict{
 	generation = (beams = Int(g["num_beams"]), length_penalty = Float64(g["length_penalty"]), no_repeat = Int(g["no_repeat_ngram_size"]),
 		max_length = Int(g["max_length"]), early_stopping = g["early_stopping"])
 	published = MODELS[:ndlkotenocr_archive]
-	origin = Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
-		"training_data" => published.training_data, "references" => copy(published.references)))
+	# where a model fine-tuned by Seshat comes from, kept in its configuration; else the published archive's
+	own = get(JSON.parsefile(joinpath(model_folder, "config.json")), "seshat", nothing)
+	origin = own isa AbstractDict && haskey(own, "origin") ? Dict{String, Any}("seshat" => own["origin"]) :
+		Dict{String, Any}("seshat" => Dict{String, Any}("label" => published.label, "languages" => published.languages,
+			"training_data" => published.training_data, "references" => copy(published.references)))
 	TrOCRRecogniser(network, tokens, special, generation, :ndlkotenocr, merge(origin, Dict{String, Any}(metadata)), abspath(model_folder),
 		(metaspace = false, clean_up = true))
 end
@@ -835,7 +844,11 @@ function trocr_step!(caches::AbstractVector{TrOCRCache}, network::TrOCRNetwork, 
 	for (j, t) in enumerate(tokens)
 		# a token of RoBERTa's padding index at its padding position, as RoBERTa numbers it
 		place = t == network.padding_token ? network.padding_token + 1 : position + positions_offset(network)
-		view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, place)
+		if isempty(network.token_type)
+			view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, place)
+		else
+			view(x, :, j) .= view(network.embedding, :, t + 1) .+ network.token_type .+ view(network.positions, :, place)
+		end
 	end
 	layer_norm!(x, network.embedding_norm, x)
 	foreach(cache -> make_room!(cache, position + 1), caches)

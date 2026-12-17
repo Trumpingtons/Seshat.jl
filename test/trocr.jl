@@ -100,6 +100,32 @@ end
 			["ndlkotenocr", "TrOCR", "Japanese", "LLCCL...2023a"])
 end
 
+# NDLkotenOCR fine-tuned: its tokenizer, WordPiece of one character a token, against the tokens transformers wrote on
+# the page's lines after its starting one; one epoch on four of the page's lines, saved and read again
+
+@testset "NDLkotenOCR: its tokenizer, fine-tuned, saved and read again" begin
+	model = load_model(:ndlkotenocr)
+	n = model.network
+	reference = Seshat.TOML.parsefile(joinpath(DATA, "ndlkotenocr_transformers.toml"))
+	image = read_image(joinpath(DATA, "ndlkotenocr_page.jpg"))
+	page = segment(load_segmenter(:ndlkotenocr_lite_layout), image; text_direction = "vertical-rl")
+	tokenizer = Seshat.trocr_tokenizer(Seshat.trocr_tokenizer_path(model))
+	written = [ids[2:findnext(==(n.eos), ids, 2)] for ids in reference["ids"]]
+	# one epoch on four of the page's lines, the texts transformers read, saved as NDLkotenOCR's folder and read again
+	lines = [Seshat.TrainingLine(Seshat.line_cut(model, image, l), t) for (l, t) in zip(page.lines[1:4], reference["texts"][1:4])]
+	tuned, report = fine_tune(model, lines; validation = lines, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
+	folder = save_model(joinpath(mktempdir(), "tuned"), tuned)
+	saved = load_model(folder)
+	@test ([Seshat.encode(tokenizer, t) for t in reference["texts"]] == written,
+		length(report.epochs), tuned.network.embedding != n.embedding, saved.network.embedding == tuned.network.embedding,
+		saved.network.output_bias == tuned.network.output_bias, saved.network.token_type == tuned.network.token_type,
+		saved.network.bridge == tuned.network.bridge, saved.network.tied, sort(readdir(folder)),
+		saved.metadata["seshat"]["label"], [p.text for p in recognise(saved, image, page.lines[1:4])] ==
+		[p.text for p in recognise(tuned, image, page.lines[1:4])]) ==
+		(true, 1, true, true, true, true, true, true,
+			["NOTICE.md", "decoder-roberta-v3", "kotenseki-trocr-honkoku-ver2"], "ndlkotenocr:fine-tuned", true)
+end
+
 # Gujarati OCR through Seshat, downloaded the first time it is used (1.3 GB): a TrOCR model of TrOCR-base's design,
 # read by the greedy search of its model card, against transformers 5.8.1 (trocr_gujarati_transformers.toml) on
 # trocr_gujarati.png, a line of printed Gujarati of 1887: its eleven words, each alone, as the model was trained to read
@@ -291,4 +317,26 @@ end
 	end
 	@test (length(model.tokens), size(model.network.embedding), all(iszero, model.network.embedding[:, 2]), model.decoding,
 		texts == [u["decoded"] for u in reference["unigram"]]) == (250002, (1024, 250002), true, (metaspace = true, clean_up = false), true)
+end
+
+# cyrillic-large-handwritten fine-tuned: its RoBERTa decoder one epoch on four of the lines of Pushkin's autograph, the
+# texts transformers read, its DINOv2 encoder kept as it is; saved and read again. Training its encoder is refused.
+
+@testset "cyrillic-large-handwritten: its decoder fine-tuned, saved and read again" begin
+	model = CYRILLIC_LARGE
+	cases = Seshat.TOML.parsefile(joinpath(DATA, "trocr_cyrillic_hand_large_transformers.toml"))["cases"]
+	image = read_image(joinpath(DATA, "trocr_cyrillic_hand.png"))
+	lines = map(1:4) do k
+		left, top, right, bottom = cases["line$(k)"]["box"]
+		Seshat.TrainingLine(image[:, left + 1:right, top + 1:bottom], cases["line$(k)"]["text"])
+	end
+	tuned, report = fine_tune(model, lines; validation = lines, encoder = false, epochs = 1, batch_size = 2, verbose = false,
+		rng = Xoshiro(1))
+	saved = load_model(save_model(joinpath(mktempdir(), "tuned"), tuned))
+	read_line(m) = join(c.text for c in Seshat.decode(m, Seshat.network_output(m, Seshat.network_input(m, lines[1].image))))
+	@test (length(report.epochs), tuned.network.patch_weight == model.network.patch_weight,
+		tuned.network.output_weight != model.network.output_weight, saved.network.output_weight == tuned.network.output_weight,
+		saved.network.embedding == tuned.network.embedding, saved.network.tied, read_line(saved) == read_line(tuned)) ==
+		(1, true, true, true, true, false, true)
+	@test_throws ArgumentError fine_tune(model, lines; epochs = 1, verbose = false)
 end
