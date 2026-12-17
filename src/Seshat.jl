@@ -14,6 +14,7 @@ processors under Linux and Windows, or with the environment variable `SESHAT_BLA
 module Seshat
 
 import ADTypes
+using BFloat16s: BFloat16
 import ColorTypes
 import Dates
 import DifferentiationInterface

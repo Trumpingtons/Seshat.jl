@@ -28,7 +28,7 @@ const BANGLA = load_model(:paddleocr_vl_bangla)
 		function merged(weight, prefix, inputs, outputs)
 			a = permutedims(reshape(Float64.(tensors["$(prefix).lora_A.weight"].values), inputs, rank))
 			b = permutedims(reshape(Float64.(tensors["$(prefix).lora_B.weight"].values), rank, outputs))
-			Float64.(Seshat.bf16.(weight)) .+ scale .* permutedims(a) * permutedims(b)
+			Float64.(Float32.(weight)) .+ scale .* permutedims(a) * permutedims(b)
 		end
 		q = merged(n.layers[1].q_weight, "base_model.model.model.language_model.layers.0.self_attn.q_proj", q_inputs, q_outputs)
 		d = merged(n.layers[4].down_weight, "base_model.model.model.language_model.layers.3.mlp.down_proj", d_inputs, d_outputs)
@@ -37,7 +37,7 @@ const BANGLA = load_model(:paddleocr_vl_bangla)
 		# DoRA is not a plain LoRA
 		write(joinpath(folder, "adapter_config.json"), config(", \"use_dora\": true"))
 		@test (maximum(abs.(copied.layers[1].q_weight .- q)) < 1.0e-5, maximum(abs.(copied.layers[4].down_weight .- d)) < 1.0e-5, unchanged,
-			n.layers[1].q_weight isa Matrix{UInt16}) == (true, true, true, true)
+			n.layers[1].q_weight isa Matrix{Seshat.BFloat16}) == (true, true, true, true)
 		@test_throws ArgumentError Seshat.paddleocrvl_adapt(n, folder)
 	end
 end

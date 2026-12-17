@@ -16,22 +16,23 @@
 The low-rank adapter of one linear layer of a network: `name`, its module's name in transformers; `weight`, the array
 the network reads, whose rows `rows` are the layer's (outputs, inputs), kept equal to `base + scale * B * A` there
 ([`lora_merge!`](@ref)); `base`, the layer's own weights, of the size of `weight`, not trained, in `Float32` or, as a model's file holds them, in
-bfloat16 (its bits, `UInt16`), turned into `Float32` as they are merged; `A` (rank, inputs) and
+bfloat16, turned into `Float32` as they are merged; `A` (rank, inputs) and
 `B` (outputs, rank), which are, with `dA` and `dB` their gradients; `scale`, by which `B * A` is multiplied; and
 `transposed`, true when `weight` holds the layer's weights the other way round (inputs, outputs), its columns `rows`
 the layer's, as Julia holds a convolution's (its inputs times its kernel, by its outputs), the adapter's product then
-added as its transpose.
+added as its transpose. `weight` is of type `W`, `base` of type `S`, and `A`, `B` and their gradients of type `M`,
+arrays of the kind of `weight`.
 """
-struct LoRAAdapter
+struct LoRAAdapter{W <: AbstractMatrix, S <: AbstractMatrix, M <: AbstractMatrix}
 	name::String
-	weight::Matrix{Float32}
+	weight::W
 	rows::UnitRange{Int}
-	base::Union{Matrix{Float32}, Matrix{UInt16}}
-	A::Matrix{Float32}
-	B::Matrix{Float32}
+	base::S
+	A::M
+	B::M
 	scale::Float32
-	dA::Matrix{Float32}
-	dB::Matrix{Float32}
+	dA::M
+	dB::M
 	transposed::Bool
 end
 
@@ -84,13 +85,13 @@ function lora(layers::AbstractVector, bases::AbstractVector; rank::Int = 8, alph
 		name, weight, rows = layer
 		transposed = length(layer) > 3 && layer[4]
 		lora_target(name, targets) || continue
-		weight isa Matrix{Float32} || throw(ArgumentError("The weights of $(name) are not Float32, which LoRA merges its adapters into."))
+		weight isa AbstractMatrix{Float32} || throw(ArgumentError("The weights of $(name) are not Float32, which LoRA merges its adapters into."))
 		size(base) == size(weight) || throw(ArgumentError("$(name) has weights of $(size(weight)) and of its own $(size(base))."))
 		inputs = size(weight, transposed ? 1 : 2)
 		bound = 1.0f0 / sqrt(Float32(inputs))
-		A = (2.0f0 .* rand(rng, Float32, rank, inputs) .- 1.0f0) .* bound
-		push!(adapters, LoRAAdapter(name, weight, rows, base, A, zeros(Float32, length(rows), rank), scale,
-			zeros(Float32, rank, inputs), zeros(Float32, length(rows), rank), transposed))
+		A = copyto!(similar(weight, rank, inputs), (2.0f0 .* rand(rng, Float32, rank, inputs) .- 1.0f0) .* bound)
+		push!(adapters, LoRAAdapter(name, weight, rows, base, A, zeros_like(weight, length(rows), rank), scale,
+			zeros_like(weight, rank, inputs), zeros_like(weight, length(rows), rank), transposed))
 	end
 	isempty(adapters) && throw(ArgumentError("No linear layer is one of the layers of LoRA, $(repr(targets))."))
 	lora_merge!(LoRA(adapters, rank, Float64(alpha), rslora, targets, IdDict{Any, Vector{LoRAAdapter}}()))
@@ -116,8 +117,7 @@ function lora_merge!(a::LoRAAdapter)
 end
 
 # A layer's own weights copied into the weights its network reads, those of bfloat16 turned into Float32
-lora_base!(w::AbstractMatrix{Float32}, base::AbstractMatrix{Float32}) = copyto!(w, base)
-lora_base!(w::AbstractMatrix{Float32}, base::AbstractMatrix{UInt16}) = (w .= bf16.(base))
+lora_base!(w::AbstractMatrix, base::AbstractMatrix) = (w .= base)
 
 """
 The gradients of the A and B of `adapter` from `g`, the gradient of the weights its network reads (of the size of its
@@ -126,7 +126,7 @@ the gradients of A and B of the product added to the weights. For a network whos
 of the weights, as those of Kraken's, PyLaia's and PP-OCRv6's models do; a network that does not
 uses [`add_weight_gradient!`](@ref).
 """
-function lora_project!(adapter::LoRAAdapter, g::AbstractMatrix{Float32})
+function lora_project!(adapter::LoRAAdapter, g::AbstractMatrix)
 	s = adapter.scale
 	if adapter.transposed
 		G = view(g, :, adapter.rows)
@@ -173,7 +173,7 @@ a column of each place, added to `gw`. Of a layer that `lora` adapts, whose plac
 adapters' A and B are added instead ([`lora_gradient!`](@ref)), each from its rows of `d`; of another empty `gw`, a
 layer not trained, nothing.
 """
-function add_weight_gradient!(gw::AbstractMatrix{Float32}, d::AbstractMatrix{Float32}, x::AbstractMatrix{Float32}, lora = nothing)
+function add_weight_gradient!(gw::AbstractMatrix, d::AbstractMatrix, x::AbstractMatrix, lora = nothing)
 	isempty(gw) || return LinearAlgebra.mul!(gw, d, transpose(x), 1.0f0, 1.0f0)
 	lora === nothing && return gw
 	for adapter in get(lora.gradients, gw, LoRAAdapter[])
@@ -186,7 +186,7 @@ end
 The gradients of the A and B of `adapter` from `d`, the gradient of its layer's output, and `x`, its input, added to
 `dA` and `dB`: with u = A x, dB += s d uᵀ and dA += s (Bᵀ d) xᵀ, without the gradient of the layer's weights.
 """
-function lora_gradient!(adapter::LoRAAdapter, d::AbstractMatrix{Float32}, x::AbstractMatrix{Float32})
+function lora_gradient!(adapter::LoRAAdapter, d::AbstractMatrix, x::AbstractMatrix)
 	u = adapter.A * x
 	LinearAlgebra.mul!(adapter.dB, d, transpose(u), adapter.scale, 1.0f0)
 	v = transpose(adapter.B) * d
@@ -195,10 +195,10 @@ function lora_gradient!(adapter::LoRAAdapter, d::AbstractMatrix{Float32}, x::Abs
 end
 
 """The arrays `lora` trains, each adapter's A and B, in that order."""
-lora_parameters(lora::LoRA) = Matrix{Float32}[w for a in lora.adapters for w in (a.A, a.B)]
+lora_parameters(lora::LoRA) = [w for a in lora.adapters for w in (a.A, a.B)]
 
 """The gradients of the arrays `lora` trains, in the order of [`lora_parameters`](@ref)."""
-lora_gradients(lora::LoRA) = Matrix{Float32}[w for a in lora.adapters for w in (a.dA, a.dB)]
+lora_gradients(lora::LoRA) = [w for a in lora.adapters for w in (a.dA, a.dB)]
 
 """The number of values `lora` trains."""
 lora_size(lora::LoRA) = sum(length(a.A) + length(a.B) for a in lora.adapters)

@@ -14,44 +14,48 @@
 A layer of PaddleOCR-VL's vision encoder, as SigLIP's: attention among the patches after a layer normalisation
 (`norm1`), its queries, keys and values (`q_weight`... `v_bias`) turned by the patches' rotary positions, then an MLP
 of GELU (tanh) after another (`norm2`), each added to its input. Weights are held as PyTorch stores them, (inputs,
-outputs), and applied transposed.
+outputs), and applied transposed, of type `W`; the biases and normalisations of element type `T`, in vectors of type `V`.
 """
-# A weight as the file holds it: Float32, or bfloat16 as its bits (UInt16), turned into Float32 as it is used
-const PaddleWeight = Union{Matrix{Float32}, Matrix{UInt16}}
-
-struct PaddleVisionLayer
-	norm1::LayerNorm32
-	q_weight::PaddleWeight
-	q_bias::Vector{Float32}
-	k_weight::PaddleWeight
-	k_bias::Vector{Float32}
-	v_weight::PaddleWeight
-	v_bias::Vector{Float32}
-	out_weight::PaddleWeight
-	out_bias::Vector{Float32}
-	norm2::LayerNorm32
-	fc1_weight::PaddleWeight
-	fc1_bias::Vector{Float32}
-	fc2_weight::PaddleWeight
-	fc2_bias::Vector{Float32}
+struct PaddleVisionLayer{T, W <: AbstractMatrix, V <: AbstractVector{T}}
+	norm1::LayerNorm{T, V}
+	q_weight::W
+	q_bias::V
+	k_weight::W
+	k_bias::V
+	v_weight::W
+	v_bias::V
+	out_weight::W
+	out_bias::V
+	norm2::LayerNorm{T, V}
+	fc1_weight::W
+	fc1_bias::V
+	fc2_weight::W
+	fc2_bias::V
 end
+
+"""
+The weights of PaddleOCR-VL as Seshat holds them in the CPU's memory: in bfloat16, as the file holds them, turned
+into Float32 as they are used, or in Float32, those of a model trained or adapted beside those it keeps in bfloat16.
+"""
+const PaddleWeight = Union{Matrix{Float32}, Matrix{BFloat16}}
 
 """
 A layer of ERNIE-4.5, PaddleOCR-VL's decoder: attention to the tokens before after an RMS normalisation
 (`input_norm`), its queries in `heads` heads and its keys and values in fewer (grouped-query attention), all turned by
 rotary positions, then a SwiGLU feed-forward layer (`gate`, `up`, `down`) after another (`post_norm`), each added to
-its input; no biases. Weights as PyTorch stores them, (inputs, outputs).
+its input; no biases. Weights as PyTorch stores them, (inputs, outputs), of type `W`; the normalisations' weights of
+type `V`.
 """
-struct PaddleDecoderLayer
-	input_norm::Vector{Float32}
-	q_weight::PaddleWeight
-	k_weight::PaddleWeight
-	v_weight::PaddleWeight
-	o_weight::PaddleWeight
-	post_norm::Vector{Float32}
-	gate_weight::PaddleWeight
-	up_weight::PaddleWeight
-	down_weight::PaddleWeight
+struct PaddleDecoderLayer{W <: AbstractMatrix, V <: AbstractVector}
+	input_norm::V
+	q_weight::W
+	k_weight::W
+	v_weight::W
+	o_weight::W
+	post_norm::V
+	gate_weight::W
+	up_weight::W
+	down_weight::W
 end
 
 """
@@ -63,29 +67,34 @@ the `layers`, `heads` heads of queries and `kv_heads` of keys and values, each o
 `rms_eps`, the last `norm` and the output layer, `output_weight`); the rotary frequencies of the decoder (`inv_freq`,
 in the three `sections` of time, row and column) and of the encoder (`vision_inv_freq`); the tokens of the image and
 of the text's end; and the tensors read from its file (`tensors`).
+
+Its weight matrices and embeddings are of type `W` ([`PaddleWeight`](@ref) as it is read); its other arrays of element
+type `T`, in matrices of type `M`, vectors of type `V` and the positions' array of type `A` (`Float32`, `Matrix{Float32}`,
+`Vector{Float32}` and `Array{Float32, 3}` as it is read); its rotary frequencies, from which the angles are computed,
+in `Float32`.
 """
-struct PaddleOCRVLNetwork
+struct PaddleOCRVLNetwork{T, W <: AbstractMatrix, M <: AbstractMatrix{T}, V <: AbstractVector{T}, A <: AbstractArray{T, 3}}
 	patch::Int
-	patch_weight::Matrix{Float32}
-	patch_bias::Vector{Float32}
-	position::Array{Float32, 3}
-	vision_layers::Vector{PaddleVisionLayer}
+	patch_weight::M
+	patch_bias::V
+	position::A
+	vision_layers::Vector{PaddleVisionLayer{T, W, V}}
 	vision_heads::Int
-	post_norm::LayerNorm32
+	post_norm::LayerNorm{T, V}
 	merge::Int
-	pre_norm::LayerNorm32
-	linear1_weight::PaddleWeight
-	linear1_bias::Vector{Float32}
-	linear2_weight::PaddleWeight
-	linear2_bias::Vector{Float32}
-	embedding::PaddleWeight
-	layers::Vector{PaddleDecoderLayer}
+	pre_norm::LayerNorm{T, V}
+	linear1_weight::W
+	linear1_bias::V
+	linear2_weight::W
+	linear2_bias::V
+	embedding::W
+	layers::Vector{PaddleDecoderLayer{W, V}}
 	heads::Int
 	kv_heads::Int
 	head_size::Int
-	rms_eps::Float32
-	norm::Vector{Float32}
-	output_weight::PaddleWeight
+	rms_eps::T
+	norm::V
+	output_weight::W
 	inv_freq::Vector{Float32}
 	sections::NTuple{3, Int}
 	vision_inv_freq::Vector{Float32}
@@ -129,7 +138,8 @@ function paddleocrvl_network(folder::AbstractString)
 		# a weight of bfloat16 kept as the file holds it, turned into Float32 as it is used: mapped from the file, so that
 		# the system reads it again from the file when memory is short, rather than keep it in swap
 		values = if keep && entry["dtype"] == "BF16"
-			ENDIAN_BOM == 0x04030201 ? Mmap.mmap(io, Vector{UInt16}, (to - from) ÷ 2, 8 + n + from) : ltoh.(reinterpret(UInt16, read(io, to - from)))
+			ENDIAN_BOM == 0x04030201 ? Mmap.mmap(io, Vector{BFloat16}, (to - from) ÷ 2, 8 + n + from) :
+				collect(reinterpret(BFloat16, ltoh.(reinterpret(UInt16, read(io, to - from)))))
 		else
 			tensor_values(read(io, to - from), entry["dtype"])
 		end
@@ -149,16 +159,15 @@ function paddleocrvl_network(folder::AbstractString)
 	patch_weight = reshape(tensor("$(e)embeddings.patch_embedding.weight", [width, channels, patch, patch]), channels * patch * patch, width)
 	patch_bias = vector("$(e)embeddings.patch_embedding.bias", width)
 	position = reshape(tensor("$(e)embeddings.position_embedding.weight", [grid * grid, width]), width, grid, grid)
-	vision_layers = PaddleVisionLayer[]
-	for i in 0:Int(v["num_hidden_layers"]) - 1
+	vision_layers = map(0:Int(v["num_hidden_layers"]) - 1) do i
 		l = "$(e)encoder.layers.$(i)"
-		push!(vision_layers, PaddleVisionLayer(layer_norm("$(l).layer_norm1", width, eps),
+		PaddleVisionLayer{Float32, PaddleWeight, Vector{Float32}}(layer_norm("$(l).layer_norm1", width, eps),
 			weight("$(l).self_attn.q_proj.weight", width, width), vector("$(l).self_attn.q_proj.bias", width),
 			weight("$(l).self_attn.k_proj.weight", width, width), vector("$(l).self_attn.k_proj.bias", width),
 			weight("$(l).self_attn.v_proj.weight", width, width), vector("$(l).self_attn.v_proj.bias", width),
 			weight("$(l).self_attn.out_proj.weight", width, width), vector("$(l).self_attn.out_proj.bias", width),
 			layer_norm("$(l).layer_norm2", width, eps), weight("$(l).mlp.fc1.weight", inner, width), vector("$(l).mlp.fc1.bias", inner),
-			weight("$(l).mlp.fc2.weight", width, inner), vector("$(l).mlp.fc2.bias", width)))
+			weight("$(l).mlp.fc2.weight", width, inner), vector("$(l).mlp.fc2.bias", width))
 	end
 	post_norm = layer_norm("$(e)post_layernorm", width, eps)
 	merge = Int(v["spatial_merge_size"])
@@ -172,16 +181,15 @@ function paddleocrvl_network(folder::AbstractString)
 	head_size = Int(get(config, "head_dim", hidden ÷ decoder_heads))
 	feed = Int(config["intermediate_size"])
 	embedding = reshape(tensor("model.embed_tokens.weight", [tokens, hidden]; keep = true), hidden, tokens)
-	layers = PaddleDecoderLayer[]
-	for i in 0:Int(config["num_hidden_layers"]) - 1
+	layers = map(0:Int(config["num_hidden_layers"]) - 1) do i
 		l = "model.layers.$(i)"
-		push!(layers, PaddleDecoderLayer(vector("$(l).input_layernorm.weight", hidden),
+		PaddleDecoderLayer{PaddleWeight, Vector{Float32}}(vector("$(l).input_layernorm.weight", hidden),
 			weight("$(l).self_attn.q_proj.weight", decoder_heads * head_size, hidden),
 			weight("$(l).self_attn.k_proj.weight", kv_heads * head_size, hidden),
 			weight("$(l).self_attn.v_proj.weight", kv_heads * head_size, hidden),
 			weight("$(l).self_attn.o_proj.weight", hidden, decoder_heads * head_size),
 			vector("$(l).post_attention_layernorm.weight", hidden), weight("$(l).mlp.gate_proj.weight", feed, hidden),
-			weight("$(l).mlp.up_proj.weight", feed, hidden), weight("$(l).mlp.down_proj.weight", hidden, feed)))
+			weight("$(l).mlp.up_proj.weight", feed, hidden), weight("$(l).mlp.down_proj.weight", hidden, feed))
 	end
 	norm = vector("model.norm.weight", hidden)
 	output_weight = weight("lm_head.weight", tokens, hidden)
@@ -194,7 +202,7 @@ function paddleocrvl_network(folder::AbstractString)
 	inv_freq = [1.0f0 / theta^(Float32(i) / head_size) for i in 0:2:head_size - 1]
 	vision_rotary = width ÷ heads ÷ 2
 	vision_inv_freq = [1.0f0 / 10000.0f0^(Float32(i) / vision_rotary) for i in 0:2:vision_rotary - 1]
-	PaddleOCRVLNetwork(patch, patch_weight, patch_bias, position, vision_layers, heads, post_norm, merge, pre_norm,
+	PaddleOCRVLNetwork{Float32, PaddleWeight, Matrix{Float32}, Vector{Float32}, Array{Float32, 3}}(patch, patch_weight, patch_bias, position, vision_layers, heads, post_norm, merge, pre_norm,
 		linear1_weight, linear1_bias, linear2_weight, linear2_bias, embedding, layers, decoder_heads, kv_heads, head_size,
 		Float32(config["rms_norm_eps"]), norm, output_weight, inv_freq, sections, vision_inv_freq,
 		Int(config["image_token_id"]), Int(config["vision_start_token_id"]), Int(config["vision_end_token_id"]),
@@ -254,8 +262,7 @@ end
 """The embeddings of the tokens `tokens` (ids from 0), one column each, as Float32."""
 paddleocrvl_embedding(network, tokens::AbstractVector{Int}) = paddleocrvl_widen(network.embedding[:, tokens .+ 1])
 
-paddleocrvl_widen(w::Matrix{Float32}) = w
-paddleocrvl_widen(w::Matrix{UInt16}) = bf16.(w)
+paddleocrvl_widen(w::AbstractMatrix{T}) where {T} = accumulate_type(T) === T ? w : accumulate_copy(w)
 
 """
 	paddleocrvl_embed_patches(network, x) -> (embedded, patches, rows, columns)
@@ -265,11 +272,11 @@ embedded by the vision encoder of `network` (`embedded`, one column for each pat
 (`patches`) by `patch_weight` and `patch_bias`, plus the learned positions interpolated to the grid
 ([`bilinear_grid`](@ref)).
 """
-function paddleocrvl_embed_patches(network::PaddleOCRVLNetwork, x::AbstractArray{Float32, 3})
+function paddleocrvl_embed_patches(network::PaddleOCRVLNetwork, x::AbstractArray{<:Any, 3})
 	p = network.patch
 	columns, rows = size(x, 1) ÷ p, size(x, 2) ÷ p
 	patches = image_patches(x, p)
-	embedded = project_transposed!(Matrix{Float32}(undef, length(network.patch_bias), rows * columns), network.patch_weight,
+	embedded = project_transposed!(similar(patches, length(network.patch_bias), rows * columns), network.patch_weight,
 		network.patch_bias, patches)
 	embedded .+= bilinear_grid(network.position, rows, columns)
 	embedded, patches, rows, columns
@@ -293,7 +300,7 @@ The image `x` (width, height, 3), as `paddleocrvl_input` prepares it, encoded by
 [`vision_encoder_forward`](@ref) computes one of the SigLIP family: one column for each patch, row by row, after the
 last normalisation; or, with fewer `layers`, the output of that layer, before it.
 """
-function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::Array{Float32, 3}; layers::Int = length(network.vision_layers))
+function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::AbstractArray{<:Any, 3}; layers::Int = length(network.vision_layers))
 	embedded, _, rows, columns = paddleocrvl_embed_patches(network, x)
 	cosines, sines = paddleocrvl_vision_angles(network, rows, columns)
 	first(vision_encoder_forward(view(network.vision_layers, 1:layers), embedded; heads = network.vision_heads, cosines, sines,
@@ -308,25 +315,25 @@ decoder's tokens of the image, as [`patch_merger_forward`](@ref) joins them: nor
 side by side (its top row, then its bottom one), then `linear1`, GELU and `linear2`; one column for each block, row by
 row.
 """
-paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatrix{Float32}, rows::Int, columns::Int) =
+paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatrix, rows::Int, columns::Int) =
 	first(patch_merger_forward(network, encoded, rows, columns; activation = :gelu, keep = false))
 
 """
 The keys and values the decoder's layers have computed of the tokens so far (`keys[l]` and `values[l]`, (kv heads ×
 size, places), of layer `l`, rotated), `length` of their columns filled, made longer as the text grows; and the
-position of the next token (`next`).
+position of the next token (`next`). They are of the kind of the network's arrays (`M`).
 """
-mutable struct PaddleOCRVLCache
-	keys::Vector{Matrix{Float32}}
-	values::Vector{Matrix{Float32}}
+mutable struct PaddleOCRVLCache{M <: AbstractMatrix}
+	keys::Vector{M}
+	values::Vector{M}
 	length::Int
 	next::Int
 end
 
 function PaddleOCRVLCache(network::PaddleOCRVLNetwork, places::Int)
 	rows = network.kv_heads * network.head_size
-	PaddleOCRVLCache([Matrix{Float32}(undef, rows, places) for _ in network.layers],
-		[Matrix{Float32}(undef, rows, places) for _ in network.layers], 0, 0)
+	like = network.norm
+	PaddleOCRVLCache([similar(like, rows, places) for _ in network.layers], [similar(like, rows, places) for _ in network.layers], 0, 0)
 end
 
 function make_room!(cache::PaddleOCRVLCache, places::Int)
@@ -334,8 +341,8 @@ function make_room!(cache::PaddleOCRVLCache, places::Int)
 	n = max(places, 2size(cache.keys[1], 2))
 	for l in eachindex(cache.keys)
 		keys, values = cache.keys[l], cache.values[l]
-		cache.keys[l] = Matrix{Float32}(undef, size(keys, 1), n)
-		cache.values[l] = Matrix{Float32}(undef, size(values, 1), n)
+		cache.keys[l] = similar(keys, size(keys, 1), n)
+		cache.values[l] = similar(values, size(values, 1), n)
 		copyto!(view(cache.keys[l], :, 1:cache.length), view(keys, :, 1:cache.length))
 		copyto!(view(cache.values[l], :, 1:cache.length), view(values, :, 1:cache.length))
 	end
@@ -343,7 +350,7 @@ function make_room!(cache::PaddleOCRVLCache, places::Int)
 end
 
 """The RMS normalisation of each column of `x` by `weight`, written into `y`, in `Float32` as ERNIE-4.5 computes it."""
-function paddleocrvl_rms!(y::AbstractMatrix{Float32}, weight::Vector{Float32}, x::AbstractMatrix{Float32}, eps::Float32)
+function paddleocrvl_rms!(y::AbstractMatrix, weight::AbstractVector, x::AbstractMatrix, eps::Real)
 	n = Float32(size(x, 1))
 	@inbounds for j in axes(x, 2)
 		s = 0.0f0
@@ -369,7 +376,7 @@ paddleocrvl_angles(network::PaddleOCRVLNetwork, positions::AbstractMatrix{Int}) 
 The decoder of `network` on the embedded tokens `x` (width, tokens), of `positions` (3, tokens), after those of
 `cache`, which it extends: the logits of the last token.
 """
-function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwork, x::AbstractMatrix{Float32}, positions::AbstractMatrix{Int})
+function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwork, x::AbstractMatrix, positions::AbstractMatrix{Int})
 	tokens = size(x, 2)
 	start = cache.length
 	make_room!(cache, start + tokens)
@@ -377,13 +384,13 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 	width = size(x, 1)
 	h = copy(x)
 	normed = similar(h)
-	q = Matrix{Float32}(undef, network.heads * network.head_size, tokens)
+	q = similar(h, network.heads * network.head_size, tokens)
 	heads = similar(q)
 	kv = network.kv_heads * network.head_size
 	feed = size(first(network.layers).gate_weight, 2)
-	gate, up = Matrix{Float32}(undef, feed, tokens), Matrix{Float32}(undef, feed, tokens)
+	gate, up = similar(h, feed, tokens), similar(h, feed, tokens)
 	projected = similar(h)
-	scores = Matrix{Float32}(undef, start + tokens, tokens)
+	scores = similar(h, start + tokens, tokens)
 	for (l, layer) in enumerate(network.layers)
 		paddleocrvl_rms!(normed, layer.input_norm, h, network.rms_eps)
 		rotate_half!(project_transposed!(q, layer.q_weight, nothing, normed), cosines, sines, network.head_size)
@@ -405,8 +412,8 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 	end
 	cache.length = start + tokens
 	cache.next = maximum(positions) + 1
-	final = paddleocrvl_rms!(Matrix{Float32}(undef, width, 1), network.norm, view(h, :, tokens:tokens), network.rms_eps)
-	vec(project_transposed!(Matrix{Float32}(undef, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
+	final = paddleocrvl_rms!(similar(h, width, 1), network.norm, view(h, :, tokens:tokens), network.rms_eps)
+	vec(project_transposed!(similar(h, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
 end
 
 """
@@ -415,7 +422,7 @@ projector's tokens, of a grid of `rows` by `columns` blocks), embedded, and thei
 the same in the three sections, counting on; the image's (0, row, column) after the text before it; the text after it
 counting on from the greatest position before.
 """
-function paddleocrvl_embed(network::PaddleOCRVLNetwork, prompt::AbstractVector{Int}, image::AbstractMatrix{Float32}, rows::Int, columns::Int)
+function paddleocrvl_embed(network::PaddleOCRVLNetwork, prompt::AbstractVector{Int}, image::AbstractMatrix, rows::Int, columns::Int)
 	x = paddleocrvl_embedding(network, prompt)
 	places = findall(==(network.image_token), prompt)
 	length(places) == size(image, 2) || error("The prompt has $(length(places)) tokens of the image for its $(size(image, 2)) tokens.")
@@ -447,7 +454,7 @@ The tokens PaddleOCR-VL writes after `prompt`, its image tokens standing for `im
 of `rows` by `columns` blocks), each the most probable, until the end of the text or `max_tokens`; the probability of
 each; and the logits of the first.
 """
-function paddleocrvl_generate(network::PaddleOCRVLNetwork, prompt::AbstractVector{Int}, image::AbstractMatrix{Float32},
+function paddleocrvl_generate(network::PaddleOCRVLNetwork, prompt::AbstractVector{Int}, image::AbstractMatrix,
 		rows::Int, columns::Int; max_tokens::Int = 4096)
 	x, positions = paddleocrvl_embed(network, prompt, image, rows, columns)
 	cache = PaddleOCRVLCache(network, length(prompt) + 64)
@@ -481,8 +488,8 @@ pixels each way, its area between 112,896 and 1,003,520 pixels, keeping its aspe
 it read a character: its characters are spread evenly along the line. Its `network_output` is the probability of
 each token written (rows, token 0 first), with the probability of the others 0, one column for each token.
 """
-struct PaddleOCRVLRecogniser <: AbstractRecogniser
-	network::PaddleOCRVLNetwork
+struct PaddleOCRVLRecogniser{N <: PaddleOCRVLNetwork} <: AbstractRecogniser
+	network::N
 	tokenizer::PaddleOCRVLTokenizer
 	token_bytes::Vector{Vector{UInt8}}
 	task::String
@@ -584,7 +591,7 @@ function paddleocrvl_with(network::PaddleOCRVLNetwork, arrays::AbstractDict)
 		end
 	end
 	found == length(arrays) || throw(ArgumentError("PaddleOCR-VL has no tensors $(join(sort!(setdiff(collect(keys(arrays)), first.(paddleocrvl_named_arrays(network)))), ", "))."))
-	PaddleOCRVLNetwork((f === :vision_layers ? vision : f === :layers ? decoder : get(fields, f, getfield(network, f))
+	typeof(network)((f === :vision_layers ? vision : f === :layers ? decoder : get(fields, f, getfield(network, f))
 		for f in fieldnames(PaddleOCRVLNetwork))...)
 end
 
@@ -626,7 +633,7 @@ function paddleocrvl_adapt(network::PaddleOCRVLNetwork, folder::AbstractString)
 		(a.shape == [rank, inputs] && b.shape == [outputs, rank]) ||
 			throw(ArgumentError("The matrices of $(layer) in $(folder) have the shapes $(a.shape) and $(b.shape), not ($(rank), $(inputs)) and ($(outputs), $(rank))."))
 		# PyTorch's (rows, columns) read in Julia's order: Aᵀ (inputs, r) and Bᵀ (r, outputs)
-		w = weight isa Matrix{UInt16} ? bf16.(weight) : copy(weight)
+		w = accumulate_copy(weight)
 		LinearAlgebra.mul!(w, reshape(a.values, inputs, rank), reshape(b.values, rank, outputs), scale, 1.0f0)
 		merged[file] = w
 	end
@@ -741,7 +748,7 @@ The characters of the text of the tokens of `output`, each the token of its colu
 not, U+FFFD); each character's confidence the probability of its token, its `first` and `last` the columns of the
 tokens of its bytes.
 """
-function decode(model::PaddleOCRVLRecogniser, output::AbstractMatrix{Float32})
+function decode(model::PaddleOCRVLRecogniser, output::AbstractMatrix)
 	bytes = UInt8[]
 	owner = Int[]
 	for (i, column) in enumerate(eachcol(output))

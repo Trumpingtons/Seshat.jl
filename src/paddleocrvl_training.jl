@@ -121,14 +121,14 @@ from the gradient of the image's tokens, those of the projector and of the visio
 image's tokens are computed as in reading and the encoder and projector are not trained.
 """
 function paddleocrvl_gradient!(gradients::ParameterGradients, network::PaddleOCRVLNetwork, prompt::AbstractVector{Int},
-		x::AbstractArray{Float32, 3}, text::AbstractVector{Int}; scale::Real = 1, encoder::Bool = true)
+		x::AbstractArray{<:Any, 3}, text::AbstractVector{Int}; scale::Real = 1, encoder::Bool = true)
 	m = network.merge
 	if encoder
 		image, saved = paddleocrvl_image_forward(network, x)
 		rows, columns = saved.rows, saved.columns
 	else
 		rows, columns = size(x, 2) ÷ network.patch, size(x, 1) ÷ network.patch
-		image = paddleocrvl_project(network, paddleocrvl_encode(network, Array{Float32, 3}(x)), rows, columns)
+		image = paddleocrvl_project(network, paddleocrvl_encode(network, x), rows, columns)
 	end
 	sequence, positions, outputs = paddleocrvl_sequence(network, prompt, image, rows ÷ m, columns ÷ m, text)
 	loss, dx = paddleocrvl_decoder_gradient!(gradients, network, sequence, positions, outputs, text .+ 1; scale)
@@ -161,12 +161,11 @@ training every weight changes them by steps smaller than bfloat16's: every array
 tokens, which are not trained.
 """
 function paddleocrvl_float32(network::PaddleOCRVLNetwork)
-	own(x::Matrix{UInt16}) = bf16.(x)
-	own(x::Array) = copy(x)
+	own(x::AbstractArray) = accumulate_copy(x)
 	own(x::LayerNorm) = LayerNorm(copy(x.weight), copy(x.bias), x.eps)
 	own(x) = x
 	rebuild(s) = typeof(s)((own(getfield(s, f)) for f in fieldnames(typeof(s)))...)
-	PaddleOCRVLNetwork((f in (:vision_layers, :layers) ? map(rebuild, getfield(network, f)) : f in (:embedding, :tensors) ?
+	typeof(network)((f in (:vision_layers, :layers) ? map(rebuild, getfield(network, f)) : f in (:embedding, :tensors) ?
 		getfield(network, f) : own(getfield(network, f)) for f in fieldnames(PaddleOCRVLNetwork))...)
 end
 
@@ -218,7 +217,7 @@ training_cut(model::PaddleOCRVLRecogniser, image::Array{UInt8, 3}, line::TextLin
 # Float32, copies, the others shared with the model as its file holds them; without it, every array trained a copy
 function token_training_network(model::PaddleOCRVLRecogniser; encoder::Bool = true, lora::Bool = false)
 	lora || return paddleocrvl_float32(model.network)
-	widened = Dict{String, Any}(paddleocrvl_file_name(name) * ".weight" => (w isa Matrix{UInt16} ? bf16.(w) : copy(w))
+	widened = Dict{String, Any}(paddleocrvl_file_name(name) * ".weight" => accumulate_copy(w)
 		for (name, w, _, _) in paddleocrvl_linear_layers(model.network; encoder))
 	paddleocrvl_with(model.network, widened)
 end
@@ -228,10 +227,10 @@ token_labeller(model::PaddleOCRVLRecogniser) = (text -> paddleocrvl_targets(mode
 token_linear_layers(model::PaddleOCRVLRecogniser, network; encoder::Bool = true) = paddleocrvl_linear_layers(network; encoder)
 
 function token_gradient_place(model::PaddleOCRVLRecogniser, network, adapters; encoder::Bool = true)
-	adapters === nothing || return ParameterGradients(; lora = adapters), lora_parameters(adapters), lora_gradients(adapters), Array{Float32}[]
+	adapters === nothing || return ParameterGradients(; lora = adapters), lora_parameters(adapters), lora_gradients(adapters), AbstractArray[]
 	parameters = paddleocrvl_trained_arrays(network; encoder)
-	arrays = IdDict{Any, Any}(p => zeros(Float32, size(p)) for p in parameters)
-	ParameterGradients(; arrays), parameters, [arrays[p] for p in parameters], Array{Float32}[]
+	arrays = IdDict{Any, Any}(p => fill!(similar(p, accumulate_type(eltype(p))), 0) for p in parameters)
+	ParameterGradients(; arrays), parameters, [arrays[p] for p in parameters], AbstractArray[]
 end
 
 # Each line on its own: its image scaled as PaddleOCR-VL reads it, after the prompt of its task
@@ -284,7 +283,7 @@ function save_model(folder::AbstractString, model::PaddleOCRVLRecogniser)
 			array = get(arrays, name, nothing)
 			array === nothing && return header[name]["dtype"]
 			length(array) == prod(Int.(header[name]["shape"]); init = 1) || error("$(name) has $(length(array)) values, and $(source) $(prod(header[name]["shape"])).")
-			array isa AbstractArray{UInt16} || exact(array) ? "BF16" : "F32"
+			array isa AbstractArray{BFloat16} || exact(array) ? "BF16" : "F32"
 		end
 		out = Dict{String, Any}()
 		haskey(header, "__metadata__") && (out["__metadata__"] = header["__metadata__"])
@@ -307,8 +306,8 @@ function save_model(folder::AbstractString, model::PaddleOCRVLRecogniser)
 					first, last = header[name]["data_offsets"]
 					seek(from, 8 + n + first)
 					write(io, read(from, last - first))
-				elseif array isa AbstractArray{UInt16}
-					write(io, htol.(vec(array)))
+				elseif array isa AbstractArray{BFloat16}
+					write(io, htol.(reinterpret(UInt16, vec(array))))
 				elseif kind == "BF16"
 					write(io, htol.(UInt16.(reinterpret.(UInt32, vec(array)) .>> 16)))
 				else

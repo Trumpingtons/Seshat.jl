@@ -436,7 +436,7 @@ end
 		_, w = Seshat.read_safetensors(read(joinpath(folder, "weights.safetensors")), "weights")
 		_, want = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
 		tensor(name) = reshape(copy(w[name].values), reverse(w[name].shape)...)
-		bits(x::Matrix{Float32}) = UInt16.(reinterpret.(UInt32, x) .>> 16)
+		bits(x::Matrix{Float32}) = reinterpret.(Seshat.BFloat16, UInt16.(reinterpret.(UInt32, x) .>> 16))
 		function decoder(widen)
 			layers = map(0:1) do l
 				p = "model.layers.$(l)."
@@ -556,14 +556,14 @@ end
 		tuned, report = fine_tune(model, lines; validation = lines, epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
 		old, new = Seshat.paddleocrvl_named_arrays(model.network), Seshat.paddleocrvl_named_arrays(tuned.network)
 		adapted = Set(Seshat.paddleocrvl_file_name(a.name) * ".weight" for a in report.lora.adapters)
-		widened(x) = x isa Matrix{UInt16} ? Seshat.bf16.(x) : x
+		widened(x) = Float32.(x)
 		changed = Set(name for ((name, a), (_, b)) in zip(old, new) if widened(a) != widened(b))
 		# the adapter as peft saves it, merged into the model again; the model saved and read again
 		again = load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora))
 		merged = maximum(maximum(abs.(widened(a) .- widened(b))) for ((_, a), (_, b)) in zip(new, Seshat.paddleocrvl_named_arrays(again.network)))
 		saved = load_paddleocr_vl(save_model(joinpath(mktempdir(), "tuned"), tuned))
 		read_back = all(widened(a) == widened(b) for ((_, a), (_, b)) in zip(new, Seshat.paddleocrvl_named_arrays(saved.network)))
-		kept = saved.network.embedding isa Matrix{UInt16} && saved.network.vision_layers[1].q_weight isa Matrix{Float32}
+		kept = saved.network.embedding isa Matrix{Seshat.BFloat16} && saved.network.vision_layers[1].q_weight isa Matrix{Float32}
 		# every weight of the decoder, the encoder and projector kept
 		full, _ = fine_tune(model, lines; validation = lines, lora = nothing, encoder = false, epochs = 1, batch_size = 2,
 			verbose = false, rng = Xoshiro(1))

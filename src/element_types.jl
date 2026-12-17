@@ -12,3 +12,9 @@ accumulate_type(::Type{T}) where {T <: AbstractFloat} = sizeof(T) >= 4 ? T : Flo
 
 """An array of zeros like `x`, of its element type and kind (in the CPU's memory or a device's), of size `dims`."""
 zeros_like(x::AbstractArray, dims::Integer...) = fill!(similar(x, dims...), zero(eltype(x)))
+
+"""
+A copy of the array `x` in its accumulation type ([`accumulate_type`](@ref)), as training holds the weights it changes:
+of bfloat16 in Float32, exactly, as bfloat16 is Float32 cut to its first 16 bits.
+"""
+accumulate_copy(x::AbstractArray{T}) where {T} = accumulate_type(T) === T ? copy(x) : accumulate_type(T).(x)
