@@ -587,6 +587,8 @@ function edit_distance(x::AbstractVector, y::AbstractVector)
 end
 
 """
+	read_lines(model, lines::Vector{TrainingLine}, batch_size) -> Vector{String}
+
 The texts `model` reads on `lines`, read in batches of `batch_size` as Kraken validates: each line padded to the widest
 of its batch, and lines of different heights below to the highest, as PyLaia validates.
 """
