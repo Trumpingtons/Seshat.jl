@@ -1311,6 +1311,31 @@ end
 		@test results == [nameof(A) => ntuple(_ -> (true, true, true), 3) for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Fixed shapes on a GPU: groups padded, a cache of fixed size its places not written hidden, and TrOCR's lines read two at a time, on a GPU's arrays as on the CPU's" begin
+		# a group of 2 padded to 4; queries of 0 seeing the cache's keys equally, its values 2, 6 and 100 in its three
+		# places: with 2 places written, the mean of the first two, 4; with 3, 36, within 1e-5
+		attention = first(Seshat.trocr_network(joinpath(DATA, "vit_registers")).layers).self_attention
+		width = attention.heads * 4
+		v = repeat(Float32[2 6 100], width)
+		# three lines of the network of the DINOv2 test, read two at a time: on a device the second group padded with a
+		# blank image, every step of the decoder of both lines, their caches of all of max_length's places
+		network = Seshat.trocr_network(joinpath(DATA, "vit_registers"))
+		generation = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_length = 6, early_stopping = true)
+		inputs = [Float32.(rand(Xoshiro(l), 0:255, 3, 60, 30)) for l in 1:3]
+		cpu = Seshat.trocr_read_lines(network, generation, inputs; together = 2)
+		results = map([Array; gpu_arrays()]) do A
+			heads(written) = Array(Seshat.trocr_heads!(A(zeros(Float32, width, 1)), attention, A(zeros(Float32, width, 1)),
+				A(randn(Xoshiro(1), Float32, width, 3)), A(v); written))
+			Seshat.reset_transfers!()
+			read = Seshat.trocr_read_lines(Seshat.Adapt.adapt(A, network), generation, inputs; together = 2)
+			nameof(A) => (Seshat.padded_group([1, 2], 4, 0), maximum(abs, heads(2) .- 4) < 1.0e-5 * 4, maximum(abs, heads(3) .- 36) < 1.0e-5 * 36, length(read),
+				[[argmax(c) for c in eachcol(o)] for o in read] == [[argmax(c) for c in eachcol(o)] for o in cpu],
+				maximum(maximum(abs, a .- b) for (a, b) in zip(read, cpu)) < 1.0e-4, (Seshat.transfers().bytes > 0) == (A !== Array))
+		end
+		@test results == [nameof(A) => ([1, 2, 0, 0], true, true, 3, true, true, true)
+			for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin
 		# test/data/lora_vit_registers and lora_vit_dinov3_gated: adapters of peft 0.22.0 of rank 4 and alpha 8 on every linear
 		# layer ("all-linear") of the models of test/data/vit_registers and vit_dinov3_gated, their B drawn at random, the

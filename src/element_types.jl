@@ -74,3 +74,12 @@ of its parent's bits.
 """
 bfloat16_bits(x::AbstractArray{BFloat16}) = reinterpret(UInt16, x)
 bfloat16_bits(x::SubArray{BFloat16}) = view(bfloat16_bits(parent(x)), parentindices(x)...)
+
+"""
+	padded_group(items, size, filler)
+
+`items` followed by `filler` up to `size` of them, so that every group of a device's work is of one size and keeps
+the shapes of its arrays; `items` as they are when there are `size` or more.
+"""
+padded_group(items::AbstractVector, size::Int, filler) =
+	length(items) >= size ? items : [items; fill(filler, size - length(items))]
