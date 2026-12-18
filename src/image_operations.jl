@@ -1,0 +1,243 @@
+# Convolutions, pooling and normalisations of images (width, height, channels, batch), forward and backward, on any
+# array: on the CPU's by NNlib and Seshat's own code, as before; on a device's by products and broadcasts alone, which
+# every backend runs and Reactant can trace. Each place of a kernel (or of a pooling's window) is a strided view of
+# the padded image, so that a convolution is one product a place, its backward pass the transposed products, and no
+# value is written by two threads at once: no im2col matrix, no scatter and no atomic adds.
+
+"""The padding `pad` as NNlib's four numbers (left, right, top, bottom), from one, two or four."""
+four_pads(pad::Integer) = (pad, pad, pad, pad)
+four_pads(pad::NTuple{2, Integer}) = (pad[1], pad[1], pad[2], pad[2])
+four_pads(pad::NTuple{4, Integer}) = pad
+
+"""The places along an axis of the image of a kernel's place `i` for `n` outputs at stride `s`."""
+kernel_places(i::Int, s::Int, n::Int) = i:s:i + s * (n - 1)
+
+"""`x` (width, height, channels, batch) padded with zeros by `pad` (left, right, top, bottom), as (width, height, batch, channels)."""
+function padded_batch_last(x::AbstractArray{T, 4}, pad::NTuple{4, Int}) where {T}
+	width, height, channels, batch = size(x)
+	left, right, top, bottom = pad
+	padded = fill!(similar(x, width + left + right, height + top + bottom, batch, channels), zero(T))
+	view(padded, left + 1:left + width, top + 1:top + height, :, :) .= permutedims(x, (1, 2, 4, 3))
+	padded
+end
+
+"""
+	convolution(x, weight; stride = (1, 1), pad = 0, groups = 1) -> y
+
+PyTorch's convolution of `x` (width, height, channels, batch) by `weight` (kernel width, kernel height, input channels
+of a group, output channels), without bias: NNlib's `conv` with `flipped = true`, `stride` (width, height) and `pad`
+NNlib's (one, two or four numbers, left, right, top, bottom). On the CPU's arrays NNlib computes it; on a device's,
+[`shifted_convolution`](@ref).
+"""
+function convolution(x::AbstractArray{T, 4}, weight::AbstractArray{T, 4}; stride::NTuple{2, Int} = (1, 1), pad = 0,
+		groups::Int = 1) where {T}
+	host_array(x) && return NNlib.conv(x, weight; stride, pad, groups, flipped = true)
+	shifted_convolution(x, weight; stride, pad, groups)
+end
+
+"""
+	shifted_convolution(x, weight; stride = (1, 1), pad = 0, groups = 1) -> y
+
+[`convolution`](@ref) by products and broadcasts: for each place of the kernel, the image's values it meets at every
+output (a strided view of the padded image) times the kernel's weights at that place, one product for all the
+outputs, images and channels of a group, added to the output; a depthwise convolution (a group for each channel, one
+output each) by a broadcast in place of the product.
+"""
+function shifted_convolution(x::AbstractArray{T, 4}, weight::AbstractArray{T, 4}; stride::NTuple{2, Int} = (1, 1),
+		pad = 0, groups::Int = 1) where {T}
+	width, height, channels, batch = size(x)
+	kw, kh, per, outputs = size(weight)
+	channels == per * groups || throw(DimensionMismatch("$(channels) channels for $(groups) groups of $(per)."))
+	pads = four_pads(pad)
+	sw, sh = stride
+	ow, oh = (width + pads[1] + pads[2] - kw) ÷ sw + 1, (height + pads[3] + pads[4] - kh) ÷ sh + 1
+	padded = padded_batch_last(x, pads)
+	taps = permutedims(weight, (3, 4, 1, 2))
+	depthwise = per == 1 && outputs == channels
+	each = outputs ÷ groups
+	out = fill!(similar(x, ow * oh * batch, outputs), zero(T))
+	values = similar(x, ow, oh, batch, channels)
+	for j in 1:kh, i in 1:kw
+		values .= view(padded, kernel_places(i, sw, ow), kernel_places(j, sh, oh), :, :)
+		patch = reshape(values, :, channels)
+		tap = taps[:, :, i, j]
+		if depthwise
+			out .+= patch .* tap
+		elseif groups == 1
+			LinearAlgebra.mul!(out, patch, tap, true, true)
+		else
+			for g in 1:groups
+				view(out, :, (g - 1) * each + 1:g * each) .+= patch[:, (g - 1) * per + 1:g * per] * tap[:, (g - 1) * each + 1:g * each]
+			end
+		end
+	end
+	permutedims(reshape(out, ow, oh, batch, outputs), (1, 2, 4, 3))
+end
+
+"""
+	convolution_backward(dy, x, weight; stride = (1, 1), pad = 0, groups = 1, data = true) -> (dx, dweight)
+
+The gradients of [`convolution`](@ref) with respect to its input `x` (`nothing` without `data`) and to its `weight`,
+from `dy`, the gradient with respect to its output: NNlib's `∇conv_data` and `∇conv_filter` on the CPU's arrays; on a
+device's, for each place of the kernel, the transposed products of its forward pass, the input's gradient added to
+the strided view of the padded image that place met.
+"""
+function convolution_backward(dy::AbstractArray{T, 4}, x::AbstractArray{T, 4}, weight::AbstractArray{T, 4};
+		stride::NTuple{2, Int} = (1, 1), pad = 0, groups::Int = 1, data::Bool = true) where {T}
+	if host_array(x)
+		dims = NNlib.DenseConvDims(x, weight; stride, padding = pad, groups, flipkernel = true)
+		return data ? NNlib.∇conv_data(dy, weight, dims) : nothing, NNlib.∇conv_filter(x, dy, dims)
+	end
+	width, height, channels, batch = size(x)
+	kw, kh, per, outputs = size(weight)
+	pads = four_pads(pad)
+	sw, sh = stride
+	ow, oh = size(dy, 1), size(dy, 2)
+	padded = padded_batch_last(x, pads)
+	dpadded = data ? fill!(similar(padded), zero(T)) : nothing
+	taps = permutedims(weight, (3, 4, 1, 2))
+	dtaps = similar(taps)
+	depthwise = per == 1 && outputs == channels
+	each = outputs ÷ groups
+	d = reshape(permutedims(dy, (1, 2, 4, 3)), :, outputs)
+	values = similar(x, ow, oh, batch, channels)
+	dpatch = data ? similar(x, ow * oh * batch, channels) : nothing
+	for j in 1:kh, i in 1:kw
+		places = (kernel_places(i, sw, ow), kernel_places(j, sh, oh))
+		values .= view(padded, places..., :, :)
+		patch = reshape(values, :, channels)
+		tap = taps[:, :, i, j]
+		if depthwise
+			view(dtaps, 1, :, i, j) .= vec(sum(patch .* d; dims = 1))
+			data && (dpatch .= d .* tap)
+		elseif groups == 1
+			view(dtaps, :, :, i, j) .= transpose(patch) * d
+			data && LinearAlgebra.mul!(dpatch, d, transpose(tap))
+		else
+			for g in 1:groups
+				ins, outs = (g - 1) * per + 1:g * per, (g - 1) * each + 1:g * each
+				view(dtaps, :, outs, i, j) .= transpose(patch[:, ins]) * d[:, outs]
+				data && (view(dpatch, :, ins) .= d[:, outs] * transpose(tap[:, outs]))
+			end
+		end
+		data && (view(dpadded, places..., :, :) .+= reshape(dpatch, ow, oh, batch, channels))
+	end
+	dx = data ? permutedims(dpadded[pads[1] + 1:pads[1] + width, pads[3] + 1:pads[3] + height, :, :], (1, 2, 4, 3)) : nothing
+	dx, permutedims(dtaps, (3, 4, 1, 2))
+end
+
+"""The size of a pooling's output, NNlib's, for `x` and the window `window` at `stride`, without padding."""
+pooled_size(x::AbstractArray, window::NTuple{2, Int}, stride::NTuple{2, Int}) =
+	((size(x, 1) - window[1]) ÷ stride[1] + 1, (size(x, 2) - window[2]) ÷ stride[2] + 1)
+
+"""
+	max_pool(x, window; stride = window) -> y
+
+NNlib's `maxpool` of `x` (width, height, channels, batch), without padding: NNlib on the CPU's arrays; on a device's,
+the greatest of the strided views of each place of the window.
+"""
+function max_pool(x::AbstractArray{T, 4}, window::NTuple{2, Int}; stride::NTuple{2, Int} = window) where {T}
+	host_array(x) && return NNlib.maxpool(x, window; stride, pad = 0)
+	ow, oh = pooled_size(x, window, stride)
+	y = fill!(similar(x, ow, oh, size(x, 3), size(x, 4)), typemin(T))
+	for j in 1:window[2], i in 1:window[1]
+		y .= max.(y, view(x, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :, :))
+	end
+	y
+end
+
+"""
+	max_pool_backward(dy, y, x, window; stride = window) -> dx
+
+The gradient of [`max_pool`](@ref) with respect to `x`, from `dy` and the pooling's output `y`: each window's gradient
+to its first greatest value, its places in NNlib's order (along the width first), as NNlib's `∇maxpool` gives it.
+"""
+function max_pool_backward(dy::AbstractArray{T, 4}, y::AbstractArray{T, 4}, x::AbstractArray{T, 4},
+		window::NTuple{2, Int}; stride::NTuple{2, Int} = window) where {T}
+	host_array(x) && return NNlib.∇maxpool(dy, y, x, NNlib.PoolDims(x, window; stride, padding = 0))
+	ow, oh = size(y, 1), size(y, 2)
+	dx = fill!(similar(x), zero(T))
+	chosen = fill!(similar(y, Bool), false)
+	for j in 1:window[2], i in 1:window[1]
+		places = (kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh))
+		hit = (view(x, places..., :, :) .== y) .& .!chosen
+		view(dx, places..., :, :) .+= ifelse.(hit, dy, zero(T))
+		chosen .|= hit
+	end
+	dx
+end
+
+"""
+	mean_pool(x, window; stride = window) -> y
+
+NNlib's `meanpool` of `x` (width, height, channels, batch), without padding: NNlib on the CPU's arrays; on a device's,
+the sum of the strided views of each place of the window over their number.
+"""
+function mean_pool(x::AbstractArray{T, 4}, window::NTuple{2, Int}; stride::NTuple{2, Int} = window) where {T}
+	host_array(x) && return NNlib.meanpool(x, window; stride, pad = 0)
+	ow, oh = pooled_size(x, window, stride)
+	y = fill!(similar(x, ow, oh, size(x, 3), size(x, 4)), zero(T))
+	for j in 1:window[2], i in 1:window[1]
+		y .+= view(x, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :, :)
+	end
+	y .*= inv(T(prod(window)))
+end
+
+"""
+	batch_norm(x, mean, variance, weight, bias, eps) -> y
+
+PyTorch's batch normalisation of `x` (width, height, channels, batch) in inference, as [`BatchNorm`](@ref) computes it:
+each channel times `weight / sqrt(variance + eps)`, plus `bias - mean` times that, the vectors of the array's kind.
+"""
+function batch_norm(x::AbstractArray{T, 4}, mean::AbstractVector, variance::AbstractVector, weight::AbstractVector,
+		bias::AbstractVector, eps::Real) where {T}
+	scale = weight ./ sqrt.(variance .+ T(eps))
+	shift = bias .- mean .* scale
+	x .* reshape(scale, 1, 1, :, 1) .+ reshape(shift, 1, 1, :, 1)
+end
+
+"""
+	group_norm(x, groups, weight, bias; eps = 1e-5) -> (y, means, rstds)
+
+A group normalisation of `x` (width, height, channels, batch) on a device's arrays, by reductions over each group of
+each image: its values less their mean, times the reciprocal of their standard deviation (`rstd`, with PyTorch's
+epsilon), scaled and shifted by each channel's `weight` and `bias`, of the array's kind; with the means and `rstd`s
+(groups × images), which [`group_norm_backward`](@ref) needs. The CPU's is [`normalise`](@ref), PyTorch's own order of
+sums.
+"""
+function group_norm(x::AbstractArray{T, 4}, groups::Int, weight::AbstractVector, bias::AbstractVector; eps::Real = 1e-5) where {T}
+	width, height, channels, batch = size(x)
+	per = channels ÷ groups
+	n = T(width * height * per)
+	values = reshape(x, width * height * per, groups, batch)
+	means = sum(values; dims = 1) ./ n
+	rstds = inv.(sqrt.(sum(abs2.(values .- means); dims = 1) ./ n .+ T(eps)))
+	y = reshape((values .- means) .* rstds, width, height, channels, batch) .* reshape(weight, 1, 1, :, 1) .+
+		reshape(bias, 1, 1, :, 1)
+	y, reshape(means, groups, batch), reshape(rstds, groups, batch)
+end
+
+"""
+	group_norm_backward(dy, x, means, rstds, groups, weight) -> (dx, dweight, dbias)
+
+The gradients of [`group_norm`](@ref) with respect to `x`, its `weight` and its `bias`, from `dy`, as PyTorch's
+backward pass of group normalisation computes them: for each channel, the sums of dy x and dy over the image give the
+gradients of its weight and bias; for each group, those sums weighted by the channels' weights give the two terms the
+mean and the variance add to the gradient of every value of the group. By reductions and broadcasts, in `x`'s type.
+"""
+function group_norm_backward(dy::AbstractArray{T, 4}, x::AbstractArray{T, 4}, means::AbstractMatrix, rstds::AbstractMatrix,
+		groups::Int, weight::AbstractVector) where {T}
+	width, height, channels, batch = size(x)
+	per = channels ÷ groups
+	n = T(width * height * per)
+	x5, dy5 = reshape(x, width, height, per, groups, batch), reshape(dy, width, height, per, groups, batch)
+	m, r = reshape(means, 1, 1, 1, groups, batch), reshape(rstds, 1, 1, 1, groups, batch)
+	w = reshape(weight, 1, 1, per, groups, 1)
+	sx, sd = sum(dy5 .* x5; dims = (1, 2)), sum(dy5; dims = (1, 2))
+	dweight = vec(sum((sx .- sd .* m) .* r; dims = 5))
+	dbias = vec(sum(sd; dims = 5))
+	ds, db = sum(sx .* w; dims = 3), sum(sd .* w; dims = 3)
+	c2 = (db .* m .- ds) .* r .^ 3 ./ n
+	c3 = .-c2 .* m .- db .* r ./ n
+	reshape(r .* w .* dy5 .+ c2 .* x5 .+ c3, width, height, channels, batch), dweight, dbias
+end

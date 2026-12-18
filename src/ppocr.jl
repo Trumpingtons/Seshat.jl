@@ -46,11 +46,7 @@ end
 `x` (width, height, channels, batch) normalised as PyTorch's batch normalisation computes it in inference: each
 channel times `weight / sqrt(variance + eps)`, plus `bias - mean` times that.
 """
-function (norm::BatchNorm)(x::Array{Float32, 4})
-	scale = norm.weight ./ sqrt.(norm.variance .+ norm.eps)
-	shift = norm.bias .- norm.mean .* scale
-	x .* reshape(scale, 1, 1, :, 1) .+ reshape(shift, 1, 1, :, 1)
-end
+(norm::BatchNorm)(x::Array{Float32, 4}) = batch_norm(x, norm.mean, norm.variance, norm.weight, norm.bias, norm.eps)
 
 """
 A convolution without bias, then a batch normalisation and an activation (`:none`, `:relu`, `:gelu`, `:silu`):

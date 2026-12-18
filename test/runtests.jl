@@ -871,6 +871,62 @@ end
 		@test results == [nameof(A) => ntuple(_ -> true, 12) for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Images: convolutions, pooling, batch and group normalisation, forward and backward, on a GPU's arrays as on the CPU's" begin
+		# the image 1 to 9 (3 by 3, its values along the width first) and a kernel of ones of 2 by 2: each output the sum of
+		# its window, (12, 16; 24, 28) by columns; from an output gradient of ones, each weight's gradient the sum of the
+		# values it met, the same, and each value's the number of windows it is in, 1 at a corner, 2 at an edge, 4 at
+		# the centre; the max pooling of 2 by 2 at stride 1, the windows' last values (5, 6; 8, 9), its gradient on them;
+		# the mean pooling, (3, 4; 6, 7)
+		x = reshape(Float32.(1:9), 3, 3, 1, 1)
+		sums, counts = reshape(Float32[12 24; 16 28], 2, 2, 1, 1), reshape(Float32[1 2 1; 2 4 2; 1 2 1], 3, 3, 1, 1)
+		greatest, chosen = reshape(Float32[5 8; 6 9], 2, 2, 1, 1), reshape(Float32[0 0 0; 0 1 1; 0 1 1], 3, 3, 1, 1)
+		means = reshape(Float32[3 6; 4 7], 2, 2, 1, 1)
+		hand = map([Array; gpu_arrays()]) do A
+			y = Seshat.convolution(A(x), A(ones(Float32, 2, 2, 1, 1)))
+			dx, dw = Seshat.convolution_backward(A(ones(Float32, 2, 2, 1, 1)), A(x), A(ones(Float32, 2, 2, 1, 1)))
+			p = Seshat.max_pool(A(x), (2, 2); stride = (1, 1))
+			nameof(A) => (Array(y), Array(dx), Array(dw), Array(p), Array(Seshat.max_pool_backward(A(ones(Float32, 2, 2, 1, 1)), p, A(x), (2, 2); stride = (1, 1))),
+				Array(Seshat.mean_pool(A(x), (2, 2); stride = (1, 1))))
+		end
+		@test hand == [nameof(A) => (sums, counts, sums, greatest, chosen, means) for A in [Array; gpu_arrays()]]
+		# against the CPU's, NNlib's and Kraken's: convolutions with padding, strides, groups and a depthwise one, Kraken's
+		# blocked convolution with its bias and ReLU, poolings, PP-OCR's batch normalisation, Kraken's group normalisation
+		NNlib = Seshat.NNlib
+		rng = Xoshiro(3)
+		x = randn(rng, Float32, 7, 6, 4, 2)
+		cases = [(randn(rng, Float32, 3, 3, 4, 5), (1, 1), 1, 1), (randn(rng, Float32, 3, 2, 4, 3), (2, 1), (1, 1, 0, 1), 1),
+			(randn(rng, Float32, 3, 3, 2, 6), (1, 2), (1, 1), 2), (randn(rng, Float32, 3, 3, 1, 4), (1, 1), 1, 4)]
+		gradients = [randn(rng, Float32, size(NNlib.conv(x, w; stride, pad, groups, flipped = true))) for (w, stride, pad, groups) in cases]
+		bias = randn(rng, Float32, 5)
+		layer = Seshat.Convolution(cases[1][1], bias, (1, 1), (1, 1), :relu)
+		norm = Seshat.BatchNorm(randn(rng, Float32, 4), rand(rng, Float32, 4) .+ 0.5f0, randn(rng, Float32, 4), randn(rng, Float32, 4), 1.0f-5)
+		groupnorm, dy = Seshat.GroupNorm(2, randn(rng, Float32, 4), randn(rng, Float32, 4)), randn(rng, Float32, size(x))
+		ny, nmeans, nrstds = Seshat.normalise(groupnorm, x, 1)
+		gn = Seshat.GroupNorm(2, zeros(Float32, 4), zeros(Float32, 4))
+		ndx = Seshat.layer_backward!(gn, groupnorm, (x, nmeans, nrstds, size(x, 1)), dy, false)
+		pooled = NNlib.maxpool(x, (3, 2); stride = (1, 1))
+		dpooled = randn(rng, Float32, size(pooled))
+		cpu = (map(((w, stride, pad, groups),) -> NNlib.conv(x, w; stride, pad, groups, flipped = true), cases),
+			map(((w, stride, pad, groups), g) -> (NNlib.∇conv_data(g, w, NNlib.DenseConvDims(x, w; stride, padding = pad, groups, flipkernel = true)),
+				NNlib.∇conv_filter(x, g, NNlib.DenseConvDims(x, w; stride, padding = pad, groups, flipkernel = true))), cases, gradients),
+			Seshat.blocked_convolution(layer, x), NNlib.maxpool(x, (2, 2)), pooled, NNlib.∇maxpool(dpooled, pooled, x, NNlib.PoolDims(x, (3, 2); stride = (1, 1))),
+			NNlib.meanpool(x, (2, 6)), norm(x), ny, nmeans, nrstds, ndx, gn.weight, gn.bias)
+		near(a, b) = size(a) == size(b) && maximum(abs.(Array(a) .- b)) <= 1.0e-5 * max(1, maximum(abs, b))
+		results = map([Array; gpu_arrays()]) do A
+			ys = map(((w, stride, pad, groups),) -> Seshat.convolution(A(x), A(w); stride, pad, groups), cases)
+			backs = map(((w, stride, pad, groups), g) -> Seshat.convolution_backward(A(g), A(x), A(w); stride, pad, groups), cases, gradients)
+			p = Seshat.max_pool(A(x), (3, 2); stride = (1, 1))
+			y, m, r = Seshat.group_norm(A(x), 2, A(groupnorm.weight), A(groupnorm.bias))
+			gx, gw, gb = Seshat.group_norm_backward(A(dy), A(x), m, r, 2, A(groupnorm.weight))
+			got = (ys, backs, NNlib.relu.(Seshat.convolution(A(x), A(layer.weight); pad = layer.pad) .+ reshape(A(bias), 1, 1, :, 1)),
+				Seshat.max_pool(A(x), (2, 2)), p, Seshat.max_pool_backward(A(dpooled), p, A(x), (3, 2); stride = (1, 1)), Seshat.mean_pool(A(x), (2, 6)),
+				Seshat.batch_norm(A(x), A(norm.mean), A(norm.variance), A(norm.weight), A(norm.bias), norm.eps), y, m, r, gx, gw, gb)
+			nameof(A) => (all(near.(got[1], cpu[1])), all(near(a[1], b[1]) && near(a[2], b[2]) for (a, b) in zip(got[2], cpu[2])),
+				[near(a, b) for (a, b) in zip(got[3:end], cpu[3:end])]...)
+		end
+		@test results == [nameof(A) => ntuple(_ -> true, 14) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
