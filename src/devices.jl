@@ -155,3 +155,72 @@ function on_device(model, device; task::Symbol = :reading)
 	device = check_device(model, device, task)
 	device isa CPUDevice ? model : device(model)
 end
+
+# How far a device's results may be from the CPU's: its gradients by a relative norm, within a tolerance set by the
+# element type of the model's arithmetic, and its reading by CER and by the lines whose text changes. The checks run
+# with each device's exact arithmetic (with_exact_arithmetic).
+
+"""
+	gradient_tolerance(T) -> Float64
+
+The largest relative difference ([`relative_difference`](@ref)) allowed between a gradient computed on a device and
+the CPU's, when the model's arithmetic is in `T`: 1e-4 in Float32, 1e-2 in bfloat16, whose 8 bits of significand
+round each value to about 0.4%.
+"""
+gradient_tolerance(::Type{Float32}) = 1e-4
+gradient_tolerance(::Type{BFloat16}) = 1e-2
+
+"""
+	relative_difference(x, reference) -> Float64
+
+‖x − reference‖ / ‖reference‖, the norms taken over every number of their arrays together, in Float64 on the CPU:
+`x` and `reference` are arrays, tuples, named tuples or vectors of them, or Seshat's structs (a model, a gradient),
+alike in form, each on any device. Their other fields (sizes, names, settings) are not compared.
+"""
+function relative_difference(x, reference)
+	sums = [0.0, 0.0]
+	each_array_pair(x, reference) do a, b
+		a, b = Array(a), Array(b)
+		size(a) == size(b) || throw(DimensionMismatch("arrays of sizes $(size(a)) and $(size(b)) compared"))
+		sums[1] += sum(i -> abs2(Float64(a[i]) - Float64(b[i])), eachindex(a, b); init = 0.0)
+		sums[2] += sum(v -> abs2(Float64(v)), b; init = 0.0)
+	end
+	sqrt(sums[1]) / sqrt(sums[2])
+end
+
+# `f` on each pair of arrays of numbers that stand at the same place in `x` and `y`
+function each_array_pair(f, x, y)
+	if x isa AbstractArray{<:Number}
+		y isa AbstractArray{<:Number} || throw(ArgumentError("an array compared with a $(typeof(y))"))
+		f(x, y)
+	elseif x isa Union{AbstractArray, Tuple, NamedTuple}
+		length(x) == length(y) || throw(ArgumentError("$(length(x)) values compared with $(length(y))"))
+		foreach((a, b) -> each_array_pair(f, a, b), collect(x), collect(y))
+	elseif parentmodule(typeof(x)) === Seshat && isstructtype(typeof(x))
+		nameof(typeof(x)) === nameof(typeof(y)) || throw(ArgumentError("a $(nameof(typeof(x))) compared with a $(nameof(typeof(y)))"))
+		foreach(name -> each_array_pair(f, getfield(x, name), getfield(y, name)), fieldnames(typeof(x)))
+	end
+	nothing
+end
+
+"""
+	reading_difference(texts, reference) -> NamedTuple
+
+The lines `texts` read on a device against the same lines read on the CPU, `reference`: `cer`, the CER of `texts`
+against `reference` ([`error_rates`](@ref)), and `changed`, the indices of the lines whose text is not the same.
+"""
+function reading_difference(texts::AbstractVector{<:AbstractString}, reference::AbstractVector{<:AbstractString})
+	length(texts) == length(reference) || throw(ArgumentError("$(length(texts)) lines compared with $(length(reference))"))
+	(cer = error_rates(texts, reference).cer, changed = findall(texts .!= reference))
+end
+
+"""
+	with_exact_arithmetic(f, device)
+
+`f()` with the arithmetic of `device` as exact as it goes, for checking its results against the CPU's: on CUDA.jl,
+its math mode at its default, without TensorFloat-32 (TF32) in products; on Reactant.jl, the products and
+convolutions of XLA at their highest precision. The CPU, Metal.jl, AMDGPU.jl, oneAPI.jl and OpenCL.jl compute in the
+element type asked for already; Metal.jl's approximate functions are used only where code asks for them
+(`@fastmath`), and Metal has no Float64, so a sum kept in Float64 is kept on the CPU.
+"""
+with_exact_arithmetic(f, ::AbstractDevice) = f()

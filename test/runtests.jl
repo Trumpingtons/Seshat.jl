@@ -14,9 +14,10 @@
 # of its own.
 using Seshat, Test, JSON, Random
 using JLArrays: JLArray, GPUArrays
-# OpenCL's arrays on pocl, the CPU compiled for as a GPU is; scalar indexing, which a GPU cannot do, fails on them and on JLArrays
-using OpenCL: CLArray
+# OpenCL's arrays on pocl, the CPU compiled for as a GPU is; scalar indexing, which a GPU cannot do, fails on them and on
+# JLArrays. pocl is loaded first: OpenCL.jl looks for its drivers once, when it is first used
 import pocl_jll
+using OpenCL: CLArray
 GPUArrays.allowscalar(false)
 
 const BACKENDS = get(ENV, "SESHAT_TEST_BACKENDS", "false") == "true"
@@ -628,6 +629,16 @@ end
 				"ArgumentError: device is :auto, :cpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
 				"ArgumentError: PaddleOCRVLRecogniser reads only on the CPU in this version of Seshat; use device = :cpu.",
 				"ArgumentError: PaddleOCRVLRecogniser is trained only on the CPU in this version of Seshat; use device = :cpu.")
+	end
+
+	@testset "Tolerances: the relative difference of arrays on a GPU's arrays and the CPU's, and the CER and the lines changed of a reading against another" begin
+		# ‖(1, 2, 2, 0, 0, 0) − (1, 2, 3, 0, 0, 0)‖ / ‖(1, 2, 3, 0, 0, 0)‖ = 1 / √14; "abc de" against "abd de", 1 error in 6 characters
+		x = (JLArray(Float32[1, 2]), (weight = JLArray(Float32[2 0; 0 0]),))
+		reference = (Float32[1, 2], (weight = Float32[3 0; 0 0],))
+		vit = Seshat.trocr_network(joinpath(DATA, "vit_dinov3_gated"))
+		@test (Seshat.relative_difference(x, reference), Seshat.relative_difference(Seshat.Adapt.adapt(JLArray, vit), vit),
+			Seshat.reading_difference(["abc", "de"], ["abd", "de"]), Seshat.with_exact_arithmetic(() -> 2, Seshat.cpu_device())) ==
+			(1 / sqrt(14), 0.0, (cer = 1 / 6, changed = [1]), 2)
 	end
 
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
