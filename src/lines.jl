@@ -49,8 +49,7 @@ function rotate(patch::Array{UInt8, 3}, angle::Float64)
 	rows, cols = size(patch, 3), size(patch, 2)
 	c, s = cos(angle), sin(angle)
 	params = [c -s 0.0; s c 0.0; 0.0 0.0 1.0]
-	# scikit-image inverts the matrix with numpy.linalg.inv, a LAPACK solve against the identity
-	inverse = LinearAlgebra.LAPACK.gesv!(copy(params), Matrix{Float64}(LinearAlgebra.I, 3, 3))[1]
+	inverse = LinearAlgebra.inv(params)
 	corners = [0.0 0.0; 0.0 rows - 1; cols - 1 rows - 1; cols - 1 0.0]
 	mapped = [corners ones(4)] * permutedims(inverse)
 	mapped = mapped[:, 1:2] ./ mapped[:, 3]
@@ -63,8 +62,7 @@ function rotate(patch::Array{UInt8, 3}, angle::Float64)
 end
 
 """
-scikit-image's `approximate_polygon` (Douglas-Peucker) of `coords` with `tolerance`, its trigonometry the C
-library's, as NumPy's.
+scikit-image's `approximate_polygon` (Douglas-Peucker) of `coords` with `tolerance`.
 """
 function approximate_polygon(coords::Vector{NTuple{2, Float64}}, tolerance::Float64)
 	n = length(coords)
@@ -77,8 +75,8 @@ function approximate_polygon(coords::Vector{NTuple{2, Float64}}, tolerance::Floa
 		r0, c0 = coords[start]
 		r1, c1 = coords[stop]
 		dr, dc = r1 - r0, c1 - c0
-		segment_angle = -libm_atan2(dr, dc)
-		sine, cosine = libm_sin(segment_angle), libm_cos(segment_angle)
+		segment_angle = -atan(dr, dc)
+		sine, cosine = sincos(segment_angle)
 		segment_dist = c0 * sine + r0 * cosine
 		for k in start + 1:stop - 1
 			r, c = coords[k]

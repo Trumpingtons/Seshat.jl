@@ -31,13 +31,12 @@ end
 # segmentation model of medieval Hebrew manuscripts, which load_segmenter(:biblialong02) downloads, on the drawn page of
 # nlbin.jl against Kraken 7.2's lines of it (biblialong02_kraken.json, by nlbin_reference.py of the Kraken reference):
 # the model takes binarised pages, which segment binarises with nlbin, as Kraken's users binarise a page before Kraken
-# segments it, and finds toplines, whose outlines lie below them; read right to left, with 8 of PyTorch's threads, as
-# one of its group normalisations sums in an order that depends on them.
+# segments it, and finds toplines, whose outlines lie below them; read right to left.
 
 @testset "BiblIAlong02 on a drawn page, as Kraken 7.2 finds its toplines and outlines" begin
 	model = load_segmenter(:biblialong02)
 	case = JSON.parsefile(joinpath(DATA, "biblialong02_kraken.json"))
-	found = segment(model, read_image(joinpath(DATA, case["page"])); text_direction = "horizontal-rl", torch_threads = 8)
+	found = segment(model, read_image(joinpath(DATA, case["page"])); text_direction = "horizontal-rl")
 	@test (model.topline, Seshat.binarised(model)) == (true, true)
 	@test [(l.baseline, l.boundary) for l in found.lines] == [(points(l["baseline"]), points(l["boundary"])) for l in case["lines"]]
 	@test [(r.kind, r.boundary) for r in found.regions] == [(kind, points(b)) for (kind, boundaries) in case["regions"] for b in boundaries]

@@ -393,9 +393,9 @@ WeightMatrix::InitWeightsFloat draws it, uniform within `range` (TRand::SignedRa
 flags `flags` (SetNetworkFlags) and told whether it passes its errors back (SetupNeedsBackprop(false) on the whole
 network: a layer does once a layer below it has weights). Gives the layer, and whether the layers above it pass errors back.
 """
-function tess_build(plan, random::TessRandom, range::Float64, flags::Int32, backprop::Bool)
+function tess_build(plan, random::Random.AbstractRNG, range::Float64, flags::Int32, backprop::Bool)
 	header(weights, b) = TessHeader(plan.kind, Int8(1), Int8(b), flags, Int32(plan.ni), Int32(plan.no), Int32(weights), plan.name)
-	draw(no, ni) = TessWeights(reshape(Float32[tess_signed(random, range) for _ in 1:(ni + 1) * no], ni + 1, no), TESS_ADAM_MODE, nothing, nothing)
+	draw(no, ni) = TessWeights(reshape(Float32[range * tess_signed(random) for _ in 1:(ni + 1) * no], ni + 1, no), TESS_ADAM_MODE, nothing, nothing)
 	if plan.kind in ("Series", "ParBidiLSTM", "RTLReversed", "XYTranspose")
 		series = plan.kind == "Series"
 		needs, built = backprop, TessLayer[]
@@ -436,8 +436,7 @@ VGSL specification `spec`, tesstrain's default when none is given, its `###` the
 fills it in, built as Tesseract's NetworkBuilder builds it (convolutions `C`, max-pooling `Mp`, reshaping `S`, LSTMs
 `L[frb][xy][s]` and the output `O1`); and lstmtraining's settings (`--net_mode 192`, Adam, a learning rate of 0.001, a
 momentum of 0.5). Tesseract draws every weight, the biases among them, uniformly between -0.1 and 0.1 (`--weight_range`),
-with its own random numbers (TRand), seeded with `seed`; lstmtraining's is 1, so that the same characters and
-specification give the same weights as its own. [`fine_tune`](@ref) trains it and [`save_model`](@ref) writes it as a
+drawn here from Julia's generator, seeded with `seed`. [`fine_tune`](@ref) trains it and [`save_model`](@ref) writes it as a
 `.traineddata` file, without a lexicon, which Tesseract reads.
 """
 function new_model(::Type{TesseractRecogniser}, characters; spec::AbstractString = TESSERACT_SPEC,
@@ -450,7 +449,7 @@ function new_model(::Type{TesseractRecogniser}, characters; spec::AbstractString
 	recoder = tess_recoder(codes, normalised)
 	null_char = codes[(tess_special_codes(unicharset) ? 2 : length(unicharset)) + 1][1]
 	spec = replace(String(spec), r"#+" => string(length(unicharset)))
-	network, _ = tess_build(tess_plan(spec, recoder.code_range), TessRandom(seed), TESS_WEIGHT_RANGE, TESS_NET_MODE, false)
+	network, _ = tess_build(tess_plan(spec, recoder.code_range), Random.Xoshiro(seed), TESS_WEIGHT_RANGE, TESS_NET_MODE, false)
 	parts = Dict{Int, Vector{UInt8}}(21 => Vector{UInt8}(text), 22 => tess_recoder_bytes(codes, normalised),
 		23 => Vector{UInt8}("5.1.0:" * spec))
 	model = TessModel(network, spec, Int32(TESS_RECODING), Int32(0), Int32(0), Int32(null_char), 0.999f0, Float32(10.0e-4),

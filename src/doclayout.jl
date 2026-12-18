@@ -1,7 +1,6 @@
 # Ported from Transformers 5.27 (models/pp_doclayout_v4, models/hgnet_v2), Copyright The PaddlePaddle Team and The
-# HuggingFace Team, Apache License 2.0, with PyTorch's grid_sample and linspace as it calls them (BSD 3-Clause); and
-# from OpenCV 4.10 (modules/imgproc/src/resize.cpp), Apache License 2.0: see NOTICE.md. PaddleX's post-processing is
-# in doclayoutpost.jl.
+# HuggingFace Team, Apache License 2.0, with PyTorch's grid_sample as it calls it (BSD 3-Clause): see NOTICE.md.
+# PaddleX's post-processing is in doclayoutpost.jl.
 #
 # PaddlePaddle's PP-DocLayoutV4 (the layout model of PaddleOCR-VL-1.8), which finds the regions of a page, a kind of
 # each (25: text, vertical text, a title, a table, an image, a formula, a header, a page number...), their reading
@@ -19,80 +18,6 @@
 # chains, each read in its order, and the chains are read in the order the relative head votes for.
 
 # --- The page as PP-DocLayoutV4 takes it -------------------------------------------------------------------------------
-
-"""OpenCV's bicubic weights of `interpolateCubic` (A = -0.75) for the fraction `x`, in its order of operations."""
-function opencv_cubic(x::Float32)
-	A = -0.75f0
-	c0 = ((A * (x + 1.0f0) - 5.0f0 * A) * (x + 1.0f0) + 8.0f0 * A) * (x + 1.0f0) - 4.0f0 * A
-	c1 = ((A + 2.0f0) * x - (A + 3.0f0)) * x * x + 1.0f0
-	c2 = ((A + 2.0f0) * (1.0f0 - x) - (A + 3.0f0)) * (1.0f0 - x) * (1.0f0 - x) + 1.0f0
-	(c0, c1, c2, 1.0f0 - c0 - c1 - c2)
-end
-
-"""
-The coefficients of OpenCV's `resize` of an axis of `n` pixels to `m` by bicubic interpolation (`INTER_CUBIC`), for each
-output pixel: the first of the four input pixels it reads (from 0, before they are kept inside the image) and their
-weights, in 2048ths, rounded from single precision as `saturate_cast<short>` rounds them. The scale is `1 / (m / n)`
-in double precision, as OpenCV computes it from the sizes.
-"""
-function opencv_cubic_coefficients(n::Int, m::Int)
-	scale = 1.0 / (m / n)
-	start = Vector{Int}(undef, m)
-	weights = Matrix{Int}(undef, 4, m)
-	for d in 0:m - 1
-		f = Float32((d + 0.5) * scale - 0.5)
-		s = floor(Int, f)
-		f -= Float32(s)
-		start[d + 1] = s - 1
-		for (k, c) in enumerate(opencv_cubic(f))
-			weights[k, d + 1] = clamp(round(Int, c * 2048.0f0), -32768, 32767)
-		end
-	end
-	start, weights
-end
-
-"""
-The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV 4.10 scales an image of bytes
-by bicubic interpolation on arm64: along the rows first, in integers, each pixel outside the image the nearest inside;
-then along the columns, the four rows nearest (kept inside the image) weighed in single precision, by NEON's fused
-multiply-adds, eight values at a time, and rounded to the nearest, ties to even; the values left over at the end of a
-row, fewer than eight, in integers, rounded up from a half.
-"""
-function opencv_resize_cubic(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
-	bands, w, h = size(image)
-	(w, h) == (width, height) && return Array{UInt8}(image)
-	xs, a = opencv_cubic_coefficients(w, width)
-	ys, b = opencv_cubic_coefficients(h, height)
-	rows = Array{Int32}(undef, bands, width, h)
-	@inbounds for y in 1:h, x in 1:width
-		s = xs[x]
-		for c in 1:bands
-			v = 0
-			for k in 1:4
-				v += Int(image[c, clamp(s + k, 1, w), y]) * a[k, x]
-			end
-			rows[c, x, y] = v
-		end
-	end
-	out = Array{UInt8}(undef, bands, width, height)
-	n = bands * width
-	vectorised = n - n % 8
-	scale = 1.0f0 / (2048.0f0 * 2048.0f0)
-	flat = reshape(rows, n, h)
-	@inbounds for y in 1:height
-		r = ntuple(k -> clamp(ys[y] + k, 1, h), 4)
-		w0, w1, w2, w3 = (Float32(b[k, y]) * scale for k in 1:4)
-		for i in 1:vectorised
-			v = fma(Float32(flat[i, r[1]]), w0, fma(Float32(flat[i, r[2]]), w1, fma(Float32(flat[i, r[3]]), w2, Float32(flat[i, r[4]]) * w3)))
-			out[i + n * (y - 1)] = clamp(round(Int, v), 0, 255)
-		end
-		for i in vectorised + 1:n
-			v = flat[i, r[1]] * b[1, y] + flat[i, r[2]] * b[2, y] + flat[i, r[3]] * b[3, y] + flat[i, r[4]] * b[4, y]
-			out[i + n * (y - 1)] = clamp((v + (1 << 21)) >> 22, 0, 255)
-		end
-	end
-	out
-end
 
 """
 The page `image` (bands, width, height) as PaddleX prepares it for PP-DocLayoutV4 (`ReadImage` in RGB, `Resize` to
@@ -362,9 +287,7 @@ from the location (`lx`, `ly`) in [0, 1], added times `weight` into `out` (chann
 """
 @inline function sample_bilinear!(out::AbstractVector{Float32}, values::AbstractMatrix{Float32}, rows::UnitRange{Int},
 		start::Int, width::Int, height::Int, lx::Float32, ly::Float32, weight::Float32)
-	gx, gy = 2.0f0 * lx - 1.0f0, 2.0f0 * ly - 1.0f0
-	ix = ((gx + 1.0f0) * Float32(width) - 1.0f0) / 2.0f0
-	iy = ((gy + 1.0f0) * Float32(height) - 1.0f0) / 2.0f0
+	ix, iy = lx * width - 0.5f0, ly * height - 0.5f0
 	x0, y0 = floor(ix), floor(iy)
 	x1, y1 = x0 + 1.0f0, y0 + 1.0f0
 	corners = ((x0, y0, (x1 - ix) * (y1 - iy)), (x1, y0, (ix - x0) * (y1 - iy)), (x0, y1, (x1 - ix) * (iy - y0)),
@@ -515,15 +438,6 @@ function s2r_closure(successor::Matrix{Float32}, steps::Int, damping::Float32)
 end
 
 """
-`n` values from -`a` to `a` evenly spaced in single precision, as PyTorch's `linspace` computes them: the first half
-from the start, the second from the end.
-"""
-function torch_linspace(a::Float32, b::Float32, n::Int)
-	step = (b - a) / Float32(n - 1)
-	[i < n ÷ 2 ? a + step * Float32(i) : b - step * Float32(n - 1 - i) for i in 0:n - 1]
-end
-
-"""
 The page's geometry from the encoder's map `features` (channels, width, height): the map with the coordinates of its
 positions, from -1 to 1, through four convolutions (the middle two dilated), pooled by a softmax over the positions of
 the first output; the most likely quarter turn and the roll within it, the shear, and the expected perspective along
@@ -531,7 +445,7 @@ x and y over their bins: (roll in degrees in [-180, 180), the quarter's probabil
 """
 function page_geometry(net::DocLayoutNetwork, features::Array{Float32, 3})
 	channels, width, height = size(features)
-	xs, ys = torch_linspace(-1.0f0, 1.0f0, width), torch_linspace(-1.0f0, 1.0f0, height)
+	xs, ys = Float32.(range(-1, 1; length = width)), Float32.(range(-1, 1; length = height))
 	x = Array{Float32}(undef, width, height, channels + 2, 1)
 	x[:, :, 1:channels, 1] = permutedims(features, (2, 3, 1))
 	x[:, :, channels + 1, 1] .= xs

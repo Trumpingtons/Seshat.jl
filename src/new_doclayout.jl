@@ -5,26 +5,15 @@
 # ---------------------------------------------------------------------------------------------------------------------
 
 """
-`n` values evenly from `a` to `b`, in `Float32`, as PyTorch's `linspace` computes them on Apple's processors: the step
-(b − a)/(n − 1), the first half `a` plus the step times their place and the second `b` less it, each product and sum
-rounded once, as a fused multiply-add.
-"""
-function linspace_fused(a::Float32, b::Float32, n::Int)
-	step = (b - a) / Float32(n - 1)
-	[i < n ÷ 2 ? fma(step, Float32(i), a) : fma(-step, Float32(n - 1 - i), b) for i in 0:n - 1]
-end
-
-"""
 The offsets at which each head of a deformable attention first samples, as transformers sets the bias of its
 `sampling_offsets`: head h looks in the direction of the angle 2πh/heads, scaled so that its larger coordinate is 1,
 at 1, 2... `points` times that, the same at each of the `levels` scales; heads, scales, points and (x, y) in that
-order, the last fastest, each computed in `Float32`, as PyTorch computes them.
+order, the last fastest.
 """
 function sampling_grid(heads::Integer, levels::Integer, points::Integer)
 	values = Float32[]
 	for h in 0:heads - 1
-		theta = Float32(h) * Float32(2pi / heads)
-		x, y = cos(theta), sin(theta)
+		y, x = sincos(2pi * h / heads)
 		m = max(abs(x), abs(y))
 		for _ in 1:levels, p in 1:points
 			push!(values, x / m * p, y / m * p)
@@ -43,7 +32,7 @@ but the class heads (`enc_score_head`, `class_embed`) by Xavier's uniform draw, 
 `initializer_bias_prior_prob` p; in each deformable attention, the weights of its offsets and of its attention 0, the
 bias of its offsets the grid of [`sampling_grid`](@ref), that of its attention 0, and its value and output layers by
 Xavier's uniform draw, their biases 0; the weight of the S2R closure (`s2r_fusion.a`) `s2r_closure_weight_init`; and
-the centres of the geometry head's bins evenly from −`deform_krange` to `deform_krange` ([`linspace_fused`](@ref)).
+the centres of the geometry head's bins evenly from −`deform_krange` to `deform_krange`.
 """
 function doclayout_rule(name::AbstractString, shape, config::AbstractDict, header::AbstractDict)
 	prefix, field = (i = findlast('.', name); (name[1:i - 1], name[i + 1:end]))
@@ -54,7 +43,7 @@ function doclayout_rule(name::AbstractString, shape, config::AbstractDict, heade
 	end
 	std = Float64(config["initializer_range"])
 	name == "model.deform_head.bin_centers" &&
-		return (:values, linspace_fused(-Float32(config["deform_krange"]), Float32(config["deform_krange"]), Int(config["deform_kbins"])))
+		return (:values, Float32.(range(-config["deform_krange"], config["deform_krange"]; length = Int(config["deform_kbins"]))))
 	name == "model.s2r_fusion.a" && return (:constant, config["s2r_closure_weight_init"])
 	if batch_norm
 		return field == "weight" ? (:normal, std) : norm_rule(name)

@@ -326,59 +326,14 @@ end
 # height), so that a convolution of 1 by 1 is one product of matrices and a depthwise convolution runs along the
 # channels in memory; each batch normalisation folded into the convolution before it, and each `RepDepthwise` into
 # one depthwise convolution, as PaddleOCR reparametrises it for inference; the full convolutions of the stem run as
-# products, a block of rows at a time; and GELU and SiLU computed with an `exp` and an `erf` that vectorise.
-
-"""`exp` of a `Float32` by a polynomial alone, within 1 ulp, without a table, so that a loop of it vectorises."""
-@inline function exp32(x::Float32)
-	x = clamp(x, -87.0f0, 88.0f0)
-	k = round(x * 1.44269504f0)
-	r = fma(k, -0.693359375f0, x)
-	r = fma(k, 2.12194440f-4, r)
-	p = 1.98412698f-4
-	p = fma(p, r, 1.38888889f-3)
-	p = fma(p, r, 8.33333333f-3)
-	p = fma(p, r, 4.16666667f-2)
-	p = fma(p, r, 1.66666667f-1)
-	p = fma(p, r, 0.5f0)
-	p = fma(p, r, 1.0f0)
-	p = fma(p, r, 1.0f0)
-	p * reinterpret(Float32, (unsafe_trunc(Int32, k) + Int32(127)) << 23)
-end
-
-"""The argument of the `exp` of `erf` of `a`, for |`a`| above 0.927734375 (`t` = |`a`|, `s` = `a`²): Juffa's minimax polynomial."""
-@inline function erf_exponent(t::Float32, s::Float32)
-	r = fma(-1.72853470f-5, t, 3.83197126f-4)
-	u = fma(-3.88396438f-3, t, 2.42546219f-2)
-	r = fma(r, s, u)
-	r = fma(r, t, -1.06777877f-1)
-	r = fma(r, t, -6.34846687f-1)
-	r = fma(r, t, -1.28717512f-1)
-	fma(r, t, -t)
-end
-
-"""`erf` of `a`, for |`a`| up to 0.927734375 (`s` = `a`²): Juffa's minimax polynomial."""
-@inline function erf_small(a::Float32, s::Float32)
-	q = -5.96761703f-4
-	q = fma(q, s, 4.99119423f-3)
-	q = fma(q, s, -2.67681349f-2)
-	q = fma(q, s, 1.12819925f-1)
-	q = fma(q, s, -3.76125336f-1)
-	q = fma(q, s, 1.28379166f-1)
-	fma(q, a, a)
-end
-
-"""`erf` of `a` from the `exp` of its exponent `e` ([`erf_exponent`](@ref)), the branch of |`a`| chosen."""
-@inline erf_join(a::Float32, e::Float32) = ifelse(abs(a) > 0.927734375f0, copysign(1.0f0 - e, a), erf_small(a, a * a))
-
-"""`erf` of a `Float32` within 1 ulp (Juffa's minimax polynomials), both branches computed and one chosen, so that a loop of it vectorises."""
-@inline erf32(a::Float32) = erf_join(a, exp32(erf_exponent(abs(a), a * a)))
+# products, a block of rows at a time; GELU and SiLU by Julia's `exp` and SpecialFunctions' `erf`.
 
 const INVERSE_SQRT2 = Float32(1 / sqrt(2))
 
 @inline fast_activation(x, ::Val{:none}) = x
 @inline fast_activation(x, ::Val{:relu}) = max(x, zero(x))
-@inline fast_activation(x::Float32, ::Val{:gelu}) = x * 0.5f0 * (1.0f0 + erf32(x * INVERSE_SQRT2))
-@inline fast_activation(x::Float32, ::Val{:silu}) = x / (1.0f0 + exp32(-x))
+@inline fast_activation(x::Float32, ::Val{:gelu}) = x * 0.5f0 * (1.0f0 + SpecialFunctions.erf(x * INVERSE_SQRT2))
+@inline fast_activation(x::Float32, ::Val{:silu}) = x / (1.0f0 + exp(-x))
 @inline fast_activation(x, ::Val{:hardswish}) = x * clamp(x + 3.0f0, 0.0f0, 6.0f0) / 6.0f0
 
 """Each value of `y` (channels, ...) plus its channel's `bias`, through the activation `A`, in place."""
@@ -387,33 +342,6 @@ function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, ::Val{A}) wher
 	@inbounds for p in axes(m, 2)
 		@simd for o in axes(m, 1)
 			m[o, p] = fast_activation(m[o, p] + bias[o], Val(A))
-		end
-	end
-	y
-end
-
-"""
-GELU of each value of `y` (channels, ...) plus its channel's `bias`, in place, as `fast_activation` computes it, a
-column at a time in three loops, the exponent of `erf`, its `exp` and the rest, each with few constants, so that they
-vectorise without running out of registers.
-"""
-function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, ::Val{:gelu})
-	m = reshape(y, size(y, 1), :)
-	rows = size(m, 1)
-	e = Vector{Float32}(undef, rows)
-	@inbounds for p in axes(m, 2)
-		@simd ivdep for o in 1:rows
-			v = m[o, p] + bias[o]
-			m[o, p] = v
-			a = v * INVERSE_SQRT2
-			e[o] = erf_exponent(abs(a), a * a)
-		end
-		@simd ivdep for o in 1:rows
-			e[o] = exp32(e[o])
-		end
-		@simd ivdep for o in 1:rows
-			v = m[o, p]
-			m[o, p] = v * 0.5f0 * (1.0f0 + erf_join(v * INVERSE_SQRT2, e[o]))
 		end
 	end
 	y

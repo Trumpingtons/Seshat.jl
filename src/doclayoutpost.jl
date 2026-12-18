@@ -1,7 +1,6 @@
 # The regions of a page from the outputs of PP-DocLayoutV4, as PaddleX takes them (PaddleX 3.8,
 # inference/models/object_detection/processors.py, inference/models/layout_analysis/processors.py and utils.py, and the
-# page correction of inference/pipelines/components/common/page_rectify.py; Apache 2.0), with numpy 2.3's argsort and
-# pairwise sum as PaddleX calls them (BSD 3-Clause), see NOTICE.md: the best queries and kinds, the reading order
+# page correction of inference/pipelines/components/common/page_rectify.py; Apache 2.0), see NOTICE.md: the best queries and kinds, the reading order
 # PP-DocLayoutV4 predicts, then PaddleX's settings, each as PaddleX names it.
 
 """
@@ -67,141 +66,7 @@ function doclayout_candidates(logits::AbstractMatrix{Float32}, boxes::AbstractMa
 	(class = class, score = scores[best], query = query, quad = quads)
 end
 
-"""
-The permutation (from 1) that puts `v` in ascending order as numpy's `argsort` does by default, its introsort, which
-does not keep the order of equal values: quicksort with the median of three, insertion sort below 17 values, and
-heapsort past a depth of twice the base-2 logarithm of their number. PaddleX sorts its regions by score and by their
-place in the reading order with it, and a query kept as two kinds has one place for both.
-"""
-function numpy_argsort(v::AbstractVector)
-	n = length(v)
-	t = collect(1:n)
-	n <= 1 && return t
-	less(a, b) = v[a] < v[b]
-	swap!(i, j) = begin t[i], t[j] = t[j], t[i] end
-	pl, pr = 1, n
-	stack, depths = Int[], Int[]
-	depth = 2 * (8 * sizeof(n) - leading_zeros(n) - 1)
-	while true
-		if depth < 0
-			numpy_heapsort!(t, pl, pr, v)
-		else
-			while pr - pl > 15
-				pm = pl + ((pr - pl) >> 1)
-				less(t[pm], t[pl]) && swap!(pm, pl)
-				less(t[pr], t[pm]) && swap!(pr, pm)
-				less(t[pm], t[pl]) && swap!(pm, pl)
-				pivot = v[t[pm]]
-				pi, pj = pl, pr - 1
-				swap!(pm, pj)
-				while true
-					pi += 1
-					while v[t[pi]] < pivot
-						pi += 1
-					end
-					pj -= 1
-					while pivot < v[t[pj]]
-						pj -= 1
-					end
-					pi >= pj && break
-					swap!(pi, pj)
-				end
-				swap!(pi, pr - 1)
-				# the larger part waits on the stack
-				if pi - pl < pr - pi
-					push!(stack, pi + 1, pr)
-					pr = pi - 1
-				else
-					push!(stack, pl, pi - 1)
-					pl = pi + 1
-				end
-				depth -= 1
-				push!(depths, depth)
-			end
-			for pi in pl + 1:pr
-				vi = t[pi]
-				pj = pi
-				while pj > pl && v[vi] < v[t[pj - 1]]
-					t[pj] = t[pj - 1]
-					pj -= 1
-				end
-				t[pj] = vi
-			end
-		end
-		isempty(stack) && break
-		pr, pl = pop!(stack), pop!(stack)
-		depth = pop!(depths)
-	end
-	t
-end
-
-"""numpy's heapsort of the indices `t[pl:pr]` by their values in `v`, where its introsort goes too deep."""
-function numpy_heapsort!(t::Vector{Int}, pl::Int, pr::Int, v::AbstractVector)
-	n = pr - pl + 1
-	a(i) = t[pl + i - 1]
-	set!(i, x) = (t[pl + i - 1] = x)
-	sift!(top, i, n) = begin
-		j = 2i
-		while j <= n
-			j < n && v[a(j)] < v[a(j + 1)] && (j += 1)
-			v[top] < v[a(j)] || break
-			set!(i, a(j))
-			i, j = j, 2j
-		end
-		set!(i, top)
-	end
-	for l in n >> 1:-1:1
-		sift!(a(l), l, n)
-	end
-	while n > 1
-		top = a(n)
-		set!(n, a(1))
-		n -= 1
-		sift!(top, 1, n)
-	end
-	t
-end
-
 # --- The reading order --------------------------------------------------------------------------------------------
-
-"""
-The sum of `x` as numpy's `add.reduce` gives it in the precision of its values: the first value, plus the pairwise sum
-of the rest (eight running sums up to 128 values, halves above).
-"""
-function numpy_sum(x::AbstractVector{T}) where {T <: AbstractFloat}
-	isempty(x) && return zero(T)
-	length(x) == 1 && return x[1]
-	x[1] + numpy_pairwise(view(x, 2:length(x)))
-end
-
-function numpy_pairwise(a::AbstractVector{T}) where {T <: AbstractFloat}
-	n = length(a)
-	if n < 8
-		s = -zero(T)
-		for v in a
-			s += v
-		end
-		return s
-	elseif n <= 128
-		r = a[1:8]
-		i = 9
-		while i <= n - n % 8
-			for k in 1:8
-				r[k] += a[i + k - 1]
-			end
-			i += 8
-		end
-		s = ((r[1] + r[2]) + (r[3] + r[4])) + ((r[5] + r[6]) + (r[7] + r[8]))
-		while i <= n
-			s += a[i]
-			i += 1
-		end
-		return s
-	end
-	half = n ÷ 2
-	half -= half % 8
-	numpy_pairwise(view(a, 1:half)) + numpy_pairwise(view(a, half + 1:n))
-end
 
 """
 The first cycle a depth-first search finds among the `edges` (pairs, in their order) of a graph of `n` nodes, from the
@@ -292,7 +157,7 @@ function doclayout_reading_order(queries::AbstractVector{Int}, relative::Abstrac
 	groups = [members[r] for r in roots]
 	# the sigmoid of the relative logits, the diagonal 0, and each query's votes, the sum of its column
 	scores = [i == j ? 0.0f0 : sigmoid_stable(rel[i, j]) for i in 1:n, j in 1:n]
-	votes = [foldl(+, view(scores, :, j); init = 0.0f0) for j in 1:n]
+	votes = [sum(view(scores, :, j)) for j in 1:n]
 	sequences = map(groups) do group
 		length(group) == 1 && return group
 		inside = Set(group)
@@ -300,7 +165,7 @@ function doclayout_reading_order(queries::AbstractVector{Int}, relative::Abstrac
 		local_edges = [(local_index[u], local_index[v]) for (u, v) in edges if u in inside && v in inside]
 		group[kahn_borda(length(group), local_edges, scores[group, group])]
 	end
-	means = [Float32(Float64(numpy_sum(votes[g])) / length(g)) for g in groups]
+	means = [mean(votes[g]) for g in groups]
 	place = zeros(Int, n)
 	rank = 0
 	for g in sortperm(means)
@@ -393,8 +258,7 @@ candidate is dropped when its overlap (intersection over union) with one kept is
 kind, or `different` or more, for one of another. `overlap(i, j)` gives the overlap of candidates `i` and `j`.
 """
 function layout_suppression(classes::Vector{Int}, scores::Vector{Float32}, overlap::Function; same = 0.6, different = 0.98)
-	# numpy's argsort of the scores, reversed
-	indices = reverse(numpy_argsort(scores))
+	indices = sortperm(scores; rev = true)
 	selected = Int[]
 	while !isempty(indices)
 		current = popfirst!(indices)
@@ -591,7 +455,7 @@ function doclayout_regions(logits::AbstractMatrix{Float32}, boxes::AbstractMatri
 	end
 	isempty(keep) && return LayoutRegion[]
 	# in reading order
-	sorted = numpy_argsort(order)
+	sorted = sortperm(order)
 	keep = keep[sorted]
 	# the boxes widened
 	regions = LayoutRegion[]

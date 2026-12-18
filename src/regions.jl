@@ -229,9 +229,6 @@ page, and the lines in Kraken's reading order.
 - `path`: the name of the page's image, written in the result.
 - `text_direction`: as Kraken's, `"horizontal-lr"`, `"horizontal-rl"`, `"vertical-lr"` or `"vertical-rl"`: the
   direction of the lines, then that of the reading order.
-- `torch_threads`, for a model in Kraken's format: the number of PyTorch's threads to compute the network as, since one of the group normalisations of BLLA
-  sums in an order that depends on it. Kraken leaves it to PyTorch's default, which depends on the computer;
-  `kraken --threads 1` sets it to 1.
 """
 function segment(model::AbstractSegmenter, image::Array{UInt8, 3}; path::AbstractString = "",
 		text_direction::AbstractString = "horizontal-lr", kwargs...)

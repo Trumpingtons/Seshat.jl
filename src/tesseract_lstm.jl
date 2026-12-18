@@ -1,8 +1,7 @@
-# Tesseract's LSTM networks computed in Julia, as Tesseract 5.1.0 computes them on an ARM processor (its FAST_FLOAT
-# build, in Float32): a model of tessdata_best read from its .traineddata file, its network, its characters
-# (unicharset) and the recoder that turns the network's codes into characters. Each layer is computed as Tesseract's
-# own code computes it: the dot products in the order of its NEON kernel, tanh and the logistic function from its
-# tables, the random numbers it puts beyond the borders of a convolution from its generator and seed.
+# Tesseract's LSTM networks computed in Julia, as Tesseract 5.1.0 defines them: a model of tessdata_best read from its
+# .traineddata file, its network, its characters (unicharset) and the recoder that turns the network's codes into
+# characters. Each layer computes what Tesseract's layer computes, in Julia's own arithmetic, in Float32; the random
+# numbers Tesseract puts beyond the borders of a convolution are drawn from Julia's generator.
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Reading Tesseract's serialised objects (TFile): little-endian numbers, strings as a length and their bytes
@@ -383,89 +382,27 @@ function read_tesseract_model(path::AbstractString)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Tesseract's arithmetic: its random numbers, its tables of tanh and the logistic function, its dot product
+# The random numbers beyond the borders of a convolution, the logistic function and the dot product
 # ---------------------------------------------------------------------------------------------------------------------
 
 """
-Tesseract's random numbers (TRand): the C++ standard library's minstd_rand, x ← 48271 x mod (2³¹ - 1), seeded with
-a 64-bit number cut to the 32 bits of its state, as libc++ seeds it.
+The random numbers of reading or of training sample `iteration`: Julia's generator seeded with its number, as
+Tesseract seeds its own by the sample (LSTMRecognizer::SetRandomSeed).
 """
-mutable struct TessRandom
-	state::UInt32
-end
+tess_random(iteration::Integer) = Random.Xoshiro(iteration)
 
-function TessRandom(seed::Integer)
-	s = UInt32(UInt64(seed) & 0xffffffff) % UInt32(2147483647)
-	TessRandom(s == 0 ? UInt32(1) : s)
-end
+"""The random numbers of reading with `model`, seeded by its sample iteration."""
+tess_random(model::TessModel) = tess_random(model.sample_iteration)
 
-"""The random numbers of a model as LSTMRecognizer::SetRandomSeed sets them: seeded by its sample iteration, one drawn."""
-function tess_random(model::TessModel)
-	random = TessRandom(reinterpret(UInt64, Int64(model.sample_iteration) * Int64(0x10000001)))
-	tess_int(random)
-	random
-end
+"""A random number in [-1, 1), as Tesseract puts beyond the borders of a convolution (TRand::SignedRand)."""
+tess_signed(random::Random.AbstractRNG) = 2rand(random) - 1
 
-function tess_int(random::TessRandom)
-	random.state = UInt32((UInt64(random.state) * 48271) % 2147483647)
-	Int32(random.state)
-end
+"""The logistic function, 1 / (1 + e^-x)."""
+tess_logistic(x::Float32) = 1 / (1 + exp(-x))
 
-"""A random number in [-range, range], as TRand::SignedRand computes it in double precision."""
-tess_signed(random::TessRandom, range::Float64 = 1.0) = range * 2.0 * tess_int(random) / 2147483647 - range
-
-const TESS_TABLE_SIZE = 4096
-const TESS_SCALE = 256f0
-# The tables of functions.cpp, written by generate_lut.py: tanh and the logistic function at i/256, in Float32
-const TESS_TANH = Float32[tanh(i / 256.0) for i in 0:TESS_TABLE_SIZE - 1]
-const TESS_LOGISTIC = Float32[1 / (1 + exp(-i / 256.0)) for i in 0:TESS_TABLE_SIZE - 1]
-
-"""tanh as Tesseract computes it: from its table, linearly interpolated between i/256 and (i+1)/256."""
-function tess_tanh(x::Float32)
-	x < 0 && return -tess_tanh(-x)
-	x *= TESS_SCALE
-	index = unsafe_trunc(UInt32, x)
-	index >= TESS_TABLE_SIZE - 1 && return 1f0
-	@inbounds a, b = TESS_TANH[index + 1], TESS_TANH[index + 2]
-	a + (b - a) * (x - Float32(index))
-end
-
-"""The logistic function as Tesseract computes it, from its table."""
-function tess_logistic(x::Float32)
-	x < 0 && return 1f0 - tess_logistic(-x)
-	x *= TESS_SCALE
-	index = unsafe_trunc(UInt32, x)
-	index >= TESS_TABLE_SIZE - 1 && return 1f0
-	@inbounds a, b = TESS_LOGISTIC[index + 1], TESS_LOGISTIC[index + 2]
-	a + (b - a) * (x - Float32(index))
-end
-
-"""
-The dot product of `w[:, column]` (its first `n` values) and `u`, as Tesseract's DotProductNEON computes it: eight
-products at a time fused into two vectors of four sums, each summed in pairs, then the rest added one by one.
-"""
-@inline function tess_dot(w::Matrix{Float32}, column::Int, u::AbstractVector{Float32}, n::Int)
-	a1 = a2 = a3 = a4 = b1 = b2 = b3 = b4 = 0f0
-	k = 0
-	base = (column - 1) * size(w, 1)
-	@inbounds while n - k > 7
-		a1 = fma(w[base + k + 1], u[k + 1], a1)
-		a2 = fma(w[base + k + 2], u[k + 2], a2)
-		a3 = fma(w[base + k + 3], u[k + 3], a3)
-		a4 = fma(w[base + k + 4], u[k + 4], a4)
-		b1 = fma(w[base + k + 5], u[k + 5], b1)
-		b2 = fma(w[base + k + 6], u[k + 6], b2)
-		b3 = fma(w[base + k + 7], u[k + 7], b3)
-		b4 = fma(w[base + k + 8], u[k + 8], b4)
-		k += 8
-	end
-	total = ((a1 + a2) + (a3 + a4)) + ((b1 + b2) + (b3 + b4))
-	@inbounds while k < n
-		total += w[base + k + 1] * u[k + 1]
-		k += 1
-	end
-	total
-end
+"""The dot product of `w[:, column]` (its first `n` values) and `u`."""
+tess_dot(w::Matrix{Float32}, column::Int, u::AbstractVector{Float32}, n::Int) =
+	LinearAlgebra.dot(view(w, 1:n, column), view(u, 1:n))
 
 """The outputs of a matrix of weights on `u`, each its dot product and its bias, as MatrixDotVector computes them."""
 function tess_matrix_vector!(v::AbstractVector{Float32}, w::Matrix{Float32}, u::AbstractVector{Float32})
@@ -476,16 +413,13 @@ function tess_matrix_vector!(v::AbstractVector{Float32}, w::Matrix{Float32}, u::
 	v
 end
 
-"""expf of Apple's libm, which Tesseract's softmax calls."""
-tess_exp(x::Float32) = ccall(:expf, Float32, (Float32,), x)
-
 """The softmax of `v` in place, as SoftmaxInPlace: its largest value subtracted, each exponent at least -86."""
 function tess_softmax!(v::AbstractVector{Float32})
 	isempty(v) && return v
 	largest = maximum(v)
 	total = 0f0
 	@inbounds for i in eachindex(v)
-		p = tess_exp(clamp(v[i] - largest, -86f0, 0f0))
+		p = exp(clamp(v[i] - largest, -86f0, 0f0))
 		total += p
 		v[i] = p
 	end
@@ -498,11 +432,10 @@ function tess_softmax!(v::AbstractVector{Float32})
 end
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The fast forward pass (exact = false): the same layers, their sums not in Tesseract's order but as Seshat's other
-# models take them, through the matrix library of the session (Accelerate on macOS, oneMKL on Intel and AMD processors, else
-# OpenBLAS): the products of the inputs of every step one product, the rows of an LSTM (sequences of their own) a step
-# at a time together, those of each of Julia's threads, so that the outputs differ from Tesseract's in the last digits
-# of single precision
+# The forward pass of the layers with weights: their sums taken as Seshat's other models take them, through
+# the matrix library of the session (Accelerate on macOS, oneMKL on Intel and AMD processors, else OpenBLAS): the
+# products of the inputs of every step one product, the rows of an LSTM (sequences of their own) a step at a time
+# together, those of each of Julia's threads
 # ---------------------------------------------------------------------------------------------------------------------
 
 """The outputs (outputs, steps) of a fully connected layer on every step of `input` at once, one product."""
@@ -551,7 +484,7 @@ function tess_fast_lstm(layer::TessLSTM, input::Array{Float32, 3}; keep::Bool = 
 end
 
 """
-The rows `part` of an LSTM's forward pass (exact = false), a step at a time together: the products of their last
+The rows `part` of an LSTM's forward pass, a step at a time together: the products of their last
 outputs with the recurrent weights `recurrent` (4 × states, states) one product, for a single row too (Accelerate's
 is 8 to 13 times as fast as a loop over the columns of the weights at the sizes of tessdata_best); then each gate's
 activation in `nodes` (4 × states, steps), which hold the products of the inputs, and the outputs; and in training, the
@@ -573,7 +506,7 @@ function tess_fast_rows!(nodes::Matrix{Float32}, states::Union{Nothing, Matrix{F
 				end
 			end
 			for i in 1:ns
-				cg = tess_tanh(nodes[i, t] + z[i, j])
+				cg = tanh(nodes[i, t] + z[i, j])
 				ig = tess_logistic(nodes[ns + i, t] + z[ns + i, j])
 				fg = tess_logistic(nodes[2ns + i, t] + z[2ns + i, j])
 				og = tess_logistic(nodes[3ns + i, t] + z[3ns + i, j])
@@ -581,7 +514,7 @@ function tess_fast_rows!(nodes::Matrix{Float32}, states::Union{Nothing, Matrix{F
 				s = clamp(c[i, j] * fg + cg * ig, -100f0, 100f0)
 				c[i, j] = s
 				states === nothing || (states[i, t] = s)
-				h[i, j] = tess_tanh(s) * og
+				h[i, j] = tanh(s) * og
 			end
 			if summary
 				x == width && (@views output[:, 1, y] .= h[:, j])
@@ -599,49 +532,48 @@ end
 # ---------------------------------------------------------------------------------------------------------------------
 
 """
-	tess_forward(layer, input, random, exact = true) -> Array{Float32, 3}
+	tess_forward(layer, input, random) -> Array{Float32, 3}
 
-The output of `layer` on `input` (features, width, height), as its Forward computes it; `random`, Tesseract's random
-numbers, drawn where it draws them (beyond the borders of a convolution). With `exact`, every sum in Tesseract's own
-order, so that the outputs are Tesseract's to the bit; else by the fast pass, and the layers of a Parallel on Julia's
-threads when none of them draws random numbers.
+The output of `layer` on `input` (features, width, height), as its Forward computes it; `random`, the random numbers
+drawn where Tesseract draws them (beyond the borders of a convolution). The layers of a Parallel run on Julia's threads when none of them draws
+random numbers; an LSTM with a softmax of its own, whose output goes into its next step, a step at a time.
 """
 function tess_forward end
 
-tess_forward(layer::TessInput, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true) = input
+tess_forward(layer::TessInput, input::Array{Float32, 3}, random::Random.AbstractRNG) = input
 
 """Whether `layer` draws random numbers (a convolution, beyond the borders), so that its layers run in their order."""
 tess_draws(layer::TessLayer) = layer isa TessConvolve || (layer isa TessPlumbing && any(tess_draws, layer.layers)) ||
 	(layer isa TessReversed && tess_draws(layer.layer))
 
-function tess_forward(layer::TessPlumbing, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
+function tess_forward(layer::TessPlumbing, input::Array{Float32, 3}, random::Random.AbstractRNG)
 	if tess_kind(layer) == "Series"
 		x = input
 		for sub in layer.layers
-			x = tess_forward(sub, x, random, exact)
+			x = tess_forward(sub, x, random)
 		end
 		return x
 	end
 	# Parallel: each layer on the same input, their outputs side by side as features
-	if !exact && !tess_draws(layer)
-		tasks = [Threads.@spawn tess_forward(sub, input, random, false) for sub in layer.layers[2:end]]
-		outputs = Array{Float32, 3}[tess_forward(first(layer.layers), input, random, false); fetch.(tasks)]
+	if !tess_draws(layer)
+		tasks = [Threads.@spawn tess_forward(sub, input, random) for sub in layer.layers[2:end]]
+		outputs = Array{Float32, 3}[tess_forward(first(layer.layers), input, random); fetch.(tasks)]
 		return cat(outputs...; dims = 1)
 	end
-	outputs = [tess_forward(sub, input, random, exact) for sub in layer.layers]
+	outputs = [tess_forward(sub, input, random) for sub in layer.layers]
 	cat(outputs...; dims = 1)
 end
 
-function tess_forward(layer::TessReversed, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
+function tess_forward(layer::TessReversed, input::Array{Float32, 3}, random::Random.AbstractRNG)
 	if tess_kind(layer) == "RTLReversed"
-		return reverse(tess_forward(layer.layer, reverse(input; dims = 2), random, exact); dims = 2)
+		return reverse(tess_forward(layer.layer, reverse(input; dims = 2), random); dims = 2)
 	elseif tess_kind(layer) == "TTBReversed"
-		return reverse(tess_forward(layer.layer, reverse(input; dims = 3), random, exact); dims = 3)
+		return reverse(tess_forward(layer.layer, reverse(input; dims = 3), random); dims = 3)
 	end
-	permutedims(tess_forward(layer.layer, permutedims(input, (1, 3, 2)), random, exact), (1, 3, 2))
+	permutedims(tess_forward(layer.layer, permutedims(input, (1, 3, 2)), random), (1, 3, 2))
 end
 
-function tess_forward(layer::TessConvolve, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
+function tess_forward(layer::TessConvolve, input::Array{Float32, 3}, random::Random.AbstractRNG)
 	ni, width, height = size(input)
 	hx, hy = Int(layer.half_x), Int(layer.half_y)
 	ys = 2hy + 1
@@ -671,7 +603,7 @@ function tess_forward(layer::TessConvolve, input::Array{Float32, 3}, random::Tes
 	output
 end
 
-function tess_forward(layer::TessReconfig, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
+function tess_forward(layer::TessReconfig, input::Array{Float32, 3}, random::Random.AbstractRNG)
 	ni, width, height = size(input)
 	xs, ys = Int(layer.x_scale), Int(layer.y_scale)
 	ow, oh = width ÷ xs, height ÷ ys
@@ -702,7 +634,7 @@ end
 function tess_activate!(kind::String, v::AbstractVector{Float32})
 	if kind == "Tanh"
 		@inbounds for i in eachindex(v)
-			v[i] = tess_tanh(v[i])
+			v[i] = tanh(v[i])
 		end
 	elseif kind == "Logistic"
 		@inbounds for i in eachindex(v)
@@ -720,22 +652,14 @@ function tess_activate!(kind::String, v::AbstractVector{Float32})
 	v
 end
 
-function tess_forward(layer::TessFullyConnected, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
+function tess_forward(layer::TessFullyConnected, input::Array{Float32, 3}, random::Random.AbstractRNG)
 	_, width, height = size(input)
-	exact || return reshape(tess_fast_fc(layer, input), :, width, height)
-	w = layer.weights.weights
-	output = Array{Float32}(undef, size(w, 2), width, height)
-	for y in 1:height, x in 1:width
-		v = @view output[:, x, y]
-		tess_matrix_vector!(v, w, @view input[:, x, y])
-		tess_activate!(tess_kind(layer), v)
-	end
-	output
+	reshape(tess_fast_fc(layer, input), :, width, height)
 end
 
-function tess_forward(layer::TessLSTM, input::Array{Float32, 3}, random::TessRandom, exact::Bool = true)
-	# an LSTM with a softmax of its own, whose output goes back into its next step, by Tesseract's own steps
-	exact || layer.softmax !== nothing || return first(tess_fast_lstm(layer, input))
+function tess_forward(layer::TessLSTM, input::Array{Float32, 3}, random::Random.AbstractRNG)
+	# an LSTM with a softmax of its own, whose output goes back into its next step, a step at a time
+	layer.softmax === nothing && return first(tess_fast_lstm(layer, input))
 	ni, width, height = size(input)
 	ci, gi, gf, go = (g.weights for g in layer.gates)
 	ns = size(ci, 2)
@@ -755,7 +679,7 @@ function tess_forward(layer::TessLSTM, input::Array{Float32, 3}, random::TessRan
 			nf > 0 && (@views source[ni + 1:ni + nf] .= softmax_output)
 			@views source[ni + nf + 1:end] .= out
 			tess_matrix_vector!(lines[1], ci, source)
-			lines[1] .= tess_tanh.(lines[1])
+			lines[1] .= tanh.(lines[1])
 			tess_matrix_vector!(lines[2], gi, source)
 			lines[2] .= tess_logistic.(lines[2])
 			tess_matrix_vector!(lines[3], gf, source)
@@ -770,7 +694,7 @@ function tess_forward(layer::TessLSTM, input::Array{Float32, 3}, random::TessRan
 			end
 			state .= clamp.(state, -100f0, 100f0)
 			@inbounds for i in 1:ns
-				out[i] = tess_tanh(state[i]) * lines[4][i]
+				out[i] = tanh(state[i]) * lines[4][i]
 			end
 			if softmax !== nothing
 				tess_matrix_vector!(softmax_output, softmax.weights.weights, out)
@@ -901,21 +825,21 @@ function tess_output_mean(model::TessModel, output::AbstractMatrix{Float32})
 end
 
 """
-	tess_outputs(model, pix; invert = true, exact = false) -> (output, input, inverted)
+	tess_outputs(model, pix; invert = true) -> (output, input, inverted)
 
 The network's output (classes, steps) on a line prepared at its height, as LSTMRecognizer::RecognizeLine computes
 it: when its mean best output is below one half, the line is read again inverted, and that reading kept if it is
-surer. `exact` as [`tess_forward`](@ref).
+surer.
 """
-function tess_outputs(model::TessModel, pix::Matrix{UInt8}; invert::Bool = true, exact::Bool = false)
+function tess_outputs(model::TessModel, pix::Matrix{UInt8}; invert::Bool = true)
 	input = tess_input(pix)
-	output = dropdims(tess_forward(model.network, input, tess_random(model), exact); dims = 3)
+	output = dropdims(tess_forward(model.network, input, tess_random(model)); dims = 3)
 	inverted = false
 	if invert
 		mean = tess_output_mean(model, output)
 		if mean < 0.5f0
 			inverse_input = tess_input(0xff .- pix)
-			inverse = dropdims(tess_forward(model.network, inverse_input, tess_random(model), exact); dims = 3)
+			inverse = dropdims(tess_forward(model.network, inverse_input, tess_random(model)); dims = 3)
 			if tess_output_mean(model, inverse) > mean
 				output, input, inverted = inverse, inverse_input, true
 			end

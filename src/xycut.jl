@@ -24,22 +24,10 @@ XYBlock(x0, y0, x1, y1) = XYBlock(x0, y0, x1, y1, XYBlock[], Int[], 0, 0)
 
 xy_box(b::XYBlock) = (b.x0, b.y0, b.x1, b.y1)
 
-"""NumPy's floor division of two `Float64`s (`npy_divmod`), which can differ from `floor(a / b)` by one."""
-function numpy_floordiv(a::Float64, b::Float64)
-	mod = rem(a, b)
-	div = (a - mod) / b
-	if mod != 0 && ((b < 0) != (mod < 0))
-		div -= 1.0
-	end
-	div == 0 && return copysign(0.0, a / b)
-	f = floor(div)
-	div - f > 0.5 ? f + 1.0 : f
-end
-
 """
 The boxes `boxes` (rows (x0, y0, x1, y1)) on a grid of `grid` cells along the shorter side of the box around them all,
 as `normalize_bboxes` draws them: each box at least as wide and high as nothing, moved to the grid's corner and scaled
-down by NumPy's floor division, none below 0.
+down to whole cells, none below 0.
 """
 function xy_grid(boxes::Matrix{Int}, grid::Float64)
 	b = copy(boxes)
@@ -50,7 +38,7 @@ function xy_grid(boxes::Matrix{Int}, grid::Float64)
 	w_page, h_page = max(w_page, 1), max(h_page, 1)
 	x_grid = w_page < h_page ? grid : grid * (w_page / h_page)
 	y_grid = h_page < w_page ? grid : grid * (h_page / w_page)
-	scale(v, low, g, span) = trunc(Int, numpy_floordiv(Float64(v - low) * g, Float64(span)))
+	scale(v, low, g, span) = trunc(Int, fld(Float64(v - low) * g, Float64(span)))
 	for i in axes(b, 1)
 		b[i, 1] = scale(b[i, 1], x_min, x_grid, w_page)
 		b[i, 2] = scale(b[i, 2], y_min, y_grid, h_page)

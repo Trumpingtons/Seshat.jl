@@ -156,10 +156,8 @@ end
 
 TessStep() = TessStep([TessHeap{Float64, TessNode}() for _ in 1:TESS_BEAMS], Union{Nothing, TessNode}[nothing, nothing, nothing])
 
-tess_logf(x::Float32) = ccall(:logf, Float32, (Float32,), x)
-
 """NetworkIO::ProbToCertainty: the log of a probability, -20 below exp(-20)."""
-tess_certainty(p::Float32) = p > tess_exp(TESS_MIN_CERTAINTY) ? tess_logf(p) : TESS_MIN_CERTAINTY
+tess_certainty(p::Float32) = p > exp(TESS_MIN_CERTAINTY) ? log(p) : TESS_MIN_CERTAINTY
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The characters' scripts: where words break

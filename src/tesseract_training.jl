@@ -1,8 +1,8 @@
 # Fine-tuning the models of tessdata_best as Tesseract 5's lstmtraining fine-tunes them (--continue_from a model): its
 # training steps (LSTMTrainer::TrainOnLine), the network's forward pass in training, keeping what its backward pass
 # needs, the backward pass of each kind of layer, Tesseract's CTC targets (training/common/ctc.cpp) and its update of
-# the weights (WeightMatrix::Update: Adam, the momentum, a learning rate for each layer), in Tesseract's arithmetic,
-# float where it computes in float and double where it computes in double, so that the steps are Tesseract's.
+# the weights (WeightMatrix::Update: Adam, the momentum, a learning rate for each layer). The steps follow Tesseract's
+# logic; their sums are Julia's, through the matrix library of the session, the rows of a layer on Julia's threads.
 
 const TESS_ADAM_CORRECTION = 200000 # kAdamCorrectionIterations
 const TESS_ADAM_EPSILON = 1f-8 # kAdamEpsilon
@@ -10,19 +10,17 @@ const TESS_ERROR_CLIP = 1f0 # kErrClip
 
 """
 The training state of a matrix of weights (WeightMatrix): the deltas of the last backward pass (`dw`), the updates
-with their momentum, Adam's sums of squares, all of the shape of the weights (inputs + 1, outputs), and the weights
-transposed (outputs, inputs + 1), through which the errors go back (VectorDotMatrix).
+with their momentum and Adam's sums of squares, all of the shape of the weights (inputs + 1, outputs).
 """
 struct TessWeightState
 	dw::Matrix{Float32}
 	updates::Matrix{Float32}
 	squares::Matrix{Float32}
-	transposed::Matrix{Float32}
 end
 
 TessWeightState(w::TessWeights) = TessWeightState(zeros(Float32, size(w.weights)),
 	w.updates === nothing ? zeros(Float32, size(w.weights)) : copy(w.updates),
-	w.squares === nothing ? zeros(Float32, size(w.weights)) : copy(w.squares), permutedims(w.weights))
+	w.squares === nothing ? zeros(Float32, size(w.weights)) : copy(w.squares))
 
 """
 A model of Tesseract in training (LSTMTrainer): its `model`, whose weights the steps change; the training state of
@@ -69,43 +67,29 @@ function TessTrainer(model::TessModel)
 	TessTrainer(model, states, model.learning_rate, model.momentum, model.adam_beta, 0, 0, 0, 0, tess_ids(model.characters))
 end
 
-"""Tesseract's random numbers as LSTMRecognizer::SetRandomSeed seeds them for a sample: by its number, one drawn."""
-function tess_random(iteration::Integer)
-	random = TessRandom(reinterpret(UInt64, Int64(iteration) * Int64(0x10000001)))
-	tess_int(random)
-	random
-end
-
 # ---------------------------------------------------------------------------------------------------------------------
 # The forward pass in training: the outputs of tess_forward, and on `tape` what each layer's backward pass needs
 # ---------------------------------------------------------------------------------------------------------------------
 
-function tess_train_forward(layer::TessLayer, input::Array{Float32, 3}, random::TessRandom, tape::IdDict{Any, Any},
-		exact::Bool = true)
+function tess_train_forward(layer::TessLayer, input::Array{Float32, 3}, random::Random.AbstractRNG, tape::IdDict{Any, Any})
 	if layer isa TessPlumbing
 		if tess_kind(layer) == "Series"
 			x = input
 			for sub in layer.layers
-				x = tess_train_forward(sub, x, random, tape, exact)
+				x = tess_train_forward(sub, x, random, tape)
 			end
 			return x
 		end
-		return cat([tess_train_forward(sub, input, random, tape, exact) for sub in layer.layers]...; dims = 1)
+		return cat([tess_train_forward(sub, input, random, tape) for sub in layer.layers]...; dims = 1)
 	elseif layer isa TessReversed
 		kind = tess_kind(layer)
-		kind == "RTLReversed" && return reverse(tess_train_forward(layer.layer, reverse(input; dims = 2), random, tape, exact); dims = 2)
-		kind == "TTBReversed" && return reverse(tess_train_forward(layer.layer, reverse(input; dims = 3), random, tape, exact); dims = 3)
-		return permutedims(tess_train_forward(layer.layer, permutedims(input, (1, 3, 2)), random, tape, exact), (1, 3, 2))
+		kind == "RTLReversed" && return reverse(tess_train_forward(layer.layer, reverse(input; dims = 2), random, tape); dims = 2)
+		kind == "TTBReversed" && return reverse(tess_train_forward(layer.layer, reverse(input; dims = 3), random, tape); dims = 3)
+		return permutedims(tess_train_forward(layer.layer, permutedims(input, (1, 3, 2)), random, tape), (1, 3, 2))
 	elseif layer isa TessFullyConnected
-		exact || return tess_fast_forward_fc(layer, input, tape)
-		output = tess_forward(layer, input, random)
-		ni, no = size(input, 1), size(output, 1)
-		steps = size(input, 2) * size(input, 3)
-		# the inputs of each step, transposed (source_t_), and the outputs, for the derivative of the activation
-		tape[layer] = (source = permutedims(reshape(input, ni, steps)), acts = reshape(output, no, steps))
-		return output
+		return tess_fast_forward_fc(layer, input, tape)
 	elseif layer isa TessLSTM
-		return exact ? tess_train_forward_lstm(layer, input, tape) : tess_fast_forward_lstm(layer, input, tape)
+		return tess_fast_forward_lstm(layer, input, tape)
 	elseif layer isa TessReconfig && tess_kind(layer) == "Maxpool"
 		return tess_train_forward_maxpool(layer, input, tape)
 	elseif layer isa TessReconfig || layer isa TessConvolve
@@ -142,63 +126,6 @@ function tess_train_forward_maxpool(layer::TessReconfig, input::Array{Float32, 3
 	output
 end
 
-# The LSTM's forward pass (as tess_forward), keeping the input of each step (source_), the values of its gates
-# (node_values_) and its state (state_), step by step in Tesseract's order: along the width, then the height
-function tess_train_forward_lstm(layer::TessLSTM, input::Array{Float32, 3}, tape::IdDict{Any, Any})
-	ni, width, height = size(input)
-	ci, gi, gf, go = (g.weights for g in layer.gates)
-	ns = size(ci, 2)
-	na = Int(layer.na)
-	no = Int(layer.header.no)
-	summary = tess_kind(layer) == "SummLSTM"
-	steps = width * height
-	output = summary ? Array{Float32}(undef, no, 1, height) : Array{Float32}(undef, no, width, height)
-	sources = Matrix{Float32}(undef, na, steps)
-	nodes = [Matrix{Float32}(undef, ns, steps) for _ in 1:4]
-	states = Matrix{Float32}(undef, ns, steps)
-	state, out = zeros(Float32, ns), zeros(Float32, ns)
-	lines = [zeros(Float32, ns) for _ in 1:4]
-	for y in 1:height
-		for x in 1:width
-			t = (y - 1) * width + x
-			source = view(sources, :, t)
-			@views source[1:ni] .= input[:, x, y]
-			@views source[ni + 1:end] .= out
-			tess_matrix_vector!(lines[1], ci, source)
-			lines[1] .= tess_tanh.(lines[1])
-			tess_matrix_vector!(lines[2], gi, source)
-			lines[2] .= tess_logistic.(lines[2])
-			tess_matrix_vector!(lines[3], gf, source)
-			lines[3] .= tess_logistic.(lines[3])
-			tess_matrix_vector!(lines[4], go, source)
-			lines[4] .= tess_logistic.(lines[4])
-			@inbounds for i in 1:ns
-				state[i] *= lines[3][i]
-			end
-			@inbounds for i in 1:ns
-				state[i] += lines[1][i] * lines[2][i]
-			end
-			state .= clamp.(state, -100f0, 100f0)
-			for g in 1:4
-				@views nodes[g][:, t] .= lines[g]
-			end
-			@inbounds for i in 1:ns
-				out[i] = tess_tanh(state[i]) * lines[4][i]
-			end
-			@views states[:, t] .= state
-			if summary
-				x == width && (@views output[:, 1, y] .= out)
-			else
-				@views output[:, x, y] .= out
-			end
-		end
-		state .= 0f0
-		out .= 0f0
-	end
-	tape[layer] = (size = size(input), sources = sources, nodes = nodes, states = states)
-	output
-end
-
 # ---------------------------------------------------------------------------------------------------------------------
 # The backward pass: each layer's Backward, from the deltas of its output (features, width, height) to those of its
 # input, or `nothing` where Tesseract's returns false (no layer before it needs them), the deltas of its weights kept
@@ -206,64 +133,34 @@ end
 
 tess_backprops(layer::TessLayer) = layer.header.backprop == 1
 
-"""
-The sums over the steps of the products of `errors` (steps, outputs) and `source` (steps, inputs), into `dw`
-(inputs + 1, outputs), the sums of the errors last: WeightMatrix::SumOuterTransposed.
-"""
-function tess_sum_outer!(dw::Matrix{Float32}, errors::Matrix{Float32}, source::Matrix{Float32})
-	steps = size(errors, 1)
-	ni = size(source, 2)
-	@inbounds for o in axes(errors, 2)
-		for j in 1:ni
-			dw[j, o] = tess_dot(errors, o, view(source, :, j), steps)
-		end
-		total = 0f0
-		for k in 1:steps
-			total += errors[k, o]
-		end
-		dw[ni + 1, o] = total
-	end
-	dw
-end
-
-"""The errors `u` of the outputs carried back to the inputs, through the transposed weights: VectorDotMatrix."""
-function tess_vector_dot_matrix!(v::AbstractVector{Float32}, state::TessWeightState, u::AbstractVector{Float32})
-	no = size(state.transposed, 1)
-	@inbounds for i in eachindex(v)
-		v[i] = tess_dot(state.transposed, i, u, no)
-	end
-	v
-end
-
-function tess_train_backward(trainer::TessTrainer, layer::TessLayer, deltas::Array{Float32, 3}, tape::IdDict{Any, Any},
-		exact::Bool = true)
+function tess_train_backward(trainer::TessTrainer, layer::TessLayer, deltas::Array{Float32, 3}, tape::IdDict{Any, Any})
 	if layer isa TessInput
 		return nothing
 	elseif layer isa TessPlumbing
 		if tess_kind(layer) == "Series"
 			d = deltas
 			for sub in Iterators.reverse(layer.layers)
-				d = tess_train_backward(trainer, sub, d, tape, exact)
+				d = tess_train_backward(trainer, sub, d, tape)
 				d === nothing && return nothing
 			end
 			return tess_backprops(layer) ? d : nothing
 		end
-		return tess_train_backward_parallel(trainer, layer, deltas, tape, exact)
+		return tess_train_backward_parallel(trainer, layer, deltas, tape)
 	elseif layer isa TessReversed
 		kind = tess_kind(layer)
 		if kind == "RTLReversed"
-			d = tess_train_backward(trainer, layer.layer, reverse(deltas; dims = 2), tape, exact)
+			d = tess_train_backward(trainer, layer.layer, reverse(deltas; dims = 2), tape)
 			return d === nothing ? nothing : reverse(d; dims = 2)
 		elseif kind == "TTBReversed"
-			d = tess_train_backward(trainer, layer.layer, reverse(deltas; dims = 3), tape, exact)
+			d = tess_train_backward(trainer, layer.layer, reverse(deltas; dims = 3), tape)
 			return d === nothing ? nothing : reverse(d; dims = 3)
 		end
-		d = tess_train_backward(trainer, layer.layer, permutedims(deltas, (1, 3, 2)), tape, exact)
+		d = tess_train_backward(trainer, layer.layer, permutedims(deltas, (1, 3, 2)), tape)
 		return d === nothing ? nothing : permutedims(d, (1, 3, 2))
 	elseif layer isa TessFullyConnected
-		return (exact ? tess_train_backward_fc : tess_fast_backward_fc)(trainer, layer, deltas, tape)
+		return tess_fast_backward_fc(trainer, layer, deltas, tape)
 	elseif layer isa TessLSTM
-		return (exact ? tess_train_backward_lstm : tess_fast_backward_lstm)(trainer, layer, deltas, tape)
+		return tess_fast_backward_lstm(trainer, layer, deltas, tape)
 	elseif layer isa TessReconfig && tess_kind(layer) == "Maxpool"
 		recorded = tape[layer]
 		back = zeros(Float32, recorded.size)
@@ -311,14 +208,13 @@ end
 
 # Parallel (not two-dimensional): each layer given its own features of the deltas, the deltas of their inputs added
 # and divided by their number
-function tess_train_backward_parallel(trainer::TessTrainer, layer::TessPlumbing, deltas::Array{Float32, 3}, tape::IdDict{Any, Any},
-		exact::Bool = true)
+function tess_train_backward_parallel(trainer::TessTrainer, layer::TessPlumbing, deltas::Array{Float32, 3}, tape::IdDict{Any, Any})
 	tess_kind(layer) == "Par2dLSTM" && error("Seshat does not train two-dimensional LSTMs.")
 	sum = nothing
 	offset = 0
 	for (i, sub) in enumerate(layer.layers)
 		n = Int(sub.header.no)
-		d = tess_train_backward(trainer, sub, deltas[offset + 1:offset + n, :, :], tape, exact)
+		d = tess_train_backward(trainer, sub, deltas[offset + 1:offset + n, :, :], tape)
 		offset += n
 		d === nothing && continue
 		if sum === nothing
@@ -337,132 +233,11 @@ tess_prime(kind::String, y::Float32) = kind == "Tanh" ? 1f0 - y * y : kind == "L
 	kind == "LinLogistic" ? (0 < y < 1 ? 1f0 : 0f0) : kind == "LinTanh" ? (-1 < y < 1 ? 1f0 : 0f0) :
 	kind == "Relu" ? (0 < y ? 1f0 : 0f0) : error("Tesseract's layer of kind $(kind) has no derivative.")
 
-function tess_train_backward_fc(trainer::TessTrainer, layer::TessFullyConnected, deltas::Array{Float32, 3}, tape::IdDict{Any, Any})
-	recorded = tape[layer]
-	kind = tess_kind(layer)
-	state = trainer.states[layer.weights.weights]
-	no, width, height = size(deltas)
-	steps = width * height
-	ni = size(recorded.source, 2)
-	flat = reshape(deltas, no, steps)
-	errors = Matrix{Float32}(undef, steps, no)
-	backprop = tess_backprops(layer)
-	back = backprop ? Array{Float32}(undef, ni, width, height) : nothing
-	errors_t = zeros(Float32, no)
-	for t in 1:steps
-		if kind in ("Softmax", "SoftmaxNoCTC", "Linear")
-			@views errors_t .= flat[:, t]
-		else
-			for i in 1:no
-				errors_t[i] = tess_prime(kind, recorded.acts[i, t]) * flat[i, t]
-			end
-		end
-		backprop && tess_vector_dot_matrix!(view(reshape(back, ni, steps), :, t), state, errors_t)
-		@views errors[t, :] .= errors_t
-	end
-	tess_sum_outer!(state.dw, errors, recorded.source)
-	back
-end
-
-function tess_train_backward_lstm(trainer::TessTrainer, layer::TessLSTM, deltas::Array{Float32, 3}, tape::IdDict{Any, Any})
-	recorded = tape[layer]
-	ni, width, height = recorded.size
-	ci, gi, gf, go = recorded.nodes
-	states = recorded.states
-	ns = size(ci, 1)
-	na = Int(layer.na)
-	steps = width * height
-	summary = tess_kind(layer) == "SummLSTM"
-	gate_states = [trainer.states[g.weights] for g in layer.gates]
-	back = Array{Float32}(undef, ni, width, height)
-	flat_back = reshape(back, ni, steps)
-	output_error = zeros(Float32, ns)
-	state_error = zeros(Float32, ns)
-	source_error = zeros(Float32, na)
-	gate_errors = [zeros(Float32, ns) for _ in 1:4]
-	source_temps = [zeros(Float32, na) for _ in 1:4]
-	gate_errors_t = [Matrix{Float32}(undef, steps, ns) for _ in 1:4]
-	state_clip = 4f0
-	for t in steps:-1:1
-		x = (t - 1) % width + 1
-		y = (t - 1) ÷ width + 1
-		at_last_x = x == width
-		if at_last_x
-			source_error .= 0f0
-			state_error .= 0f0
-		end
-		if summary
-			if at_last_x
-				@views output_error .= deltas[:, 1, y]
-			else
-				output_error .= 0f0
-			end
-		else
-			@views output_error .= deltas[:, x, y]
-		end
-		if !at_last_x
-			@inbounds for i in 1:ns
-				output_error[i] += source_error[ni + i]
-			end
-			@inbounds for i in 1:ns
-				state_error[i] *= gf[i, t + 1]
-			end
-		end
-		@inbounds for i in 1:ns
-			u = tess_tanh(states[i, t])
-			state_error[i] += (1f0 - u * u) * go[i, t] * output_error[i]
-		end
-		state_error .= clamp.(state_error, -state_clip, state_clip)
-		# CI
-		@inbounds for i in 1:ns
-			gate_errors[1][i] = (1f0 - ci[i, t] * ci[i, t]) * gi[i, t] * state_error[i]
-		end
-		gate_errors[1] .= clamp.(gate_errors[1], -TESS_ERROR_CLIP, TESS_ERROR_CLIP)
-		tess_vector_dot_matrix!(source_temps[1], gate_states[1], gate_errors[1])
-		# GI
-		@inbounds for i in 1:ns
-			gate_errors[2][i] = (gi[i, t] * (1f0 - gi[i, t])) * ci[i, t] * state_error[i]
-		end
-		gate_errors[2] .= clamp.(gate_errors[2], -TESS_ERROR_CLIP, TESS_ERROR_CLIP)
-		tess_vector_dot_matrix!(source_temps[2], gate_states[2], gate_errors[2])
-		# GF1, against the state of the step before (in Tesseract's order, the last of the row before at a row's start)
-		if t > 1
-			@inbounds for i in 1:ns
-				gate_errors[3][i] = (gf[i, t] * (1f0 - gf[i, t])) * states[i, t - 1] * state_error[i]
-			end
-			gate_errors[3] .= clamp.(gate_errors[3], -TESS_ERROR_CLIP, TESS_ERROR_CLIP)
-			tess_vector_dot_matrix!(source_temps[3], gate_states[3], gate_errors[3])
-		else
-			gate_errors[3] .= 0f0
-			source_temps[3] .= 0f0
-		end
-		# GO
-		@inbounds for i in 1:ns
-			gate_errors[4][i] = tess_tanh(states[i, t]) * (go[i, t] * (1f0 - go[i, t])) * output_error[i]
-		end
-		gate_errors[4] .= clamp.(gate_errors[4], -TESS_ERROR_CLIP, TESS_ERROR_CLIP)
-		tess_vector_dot_matrix!(source_temps[4], gate_states[4], gate_errors[4])
-		for g in 1:4
-			@views gate_errors_t[g][t, :] .= gate_errors[g]
-		end
-		@inbounds for i in 1:na
-			source_error[i] = source_temps[1][i] + source_temps[2][i] + source_temps[3][i] + source_temps[4][i] + 0f0
-		end
-		@views flat_back[:, t] .= source_error[1:ni]
-	end
-	sources_t = permutedims(recorded.sources)
-	for g in 1:4
-		tess_sum_outer!(gate_states[g].dw, gate_errors_t[g], sources_t)
-	end
-	tess_backprops(layer) ? back : nothing
-end
-
 # ---------------------------------------------------------------------------------------------------------------------
-# The fast forward and backward passes (exact = false): the forward pass of recognition's (tess_fast_lstm,
+# The forward and backward passes of the layers with weights: the forward pass of recognition's (tess_fast_lstm,
 # tess_fast_fc), keeping what the backward pass needs, and the backward pass taken as Seshat's other models take it,
 # through the matrix library of the session: the rows of a layer a step at a time together, those of each of Julia's
-# threads, and the deltas of the weights over every step one product; so that the weights differ from Tesseract's in
-# the last digits of single precision
+# threads, and the deltas of the weights over every step one product
 # ---------------------------------------------------------------------------------------------------------------------
 
 function tess_fast_forward_fc(layer::TessFullyConnected, input::Array{Float32, 3}, tape::IdDict{Any, Any})
@@ -520,7 +295,7 @@ function tess_fast_backward_lstm(trainer::TessTrainer, layer::TessLSTM, deltas::
 end
 
 """
-The rows `part` of an LSTM's backward pass (exact = false), from the last step to the first, a step at a time
+The rows `part` of an LSTM's backward pass, from the last step to the first, a step at a time
 together: the errors of the gates of each step into `errors` (4 × states, steps), clipped as Tesseract clips them, and
 the errors carried to the outputs of the step before through the recurrent weights `recurrent` (states, 4 × states),
 one product.
@@ -543,7 +318,7 @@ function tess_fast_rows_backward!(errors::Matrix{Float32}, nodes::Matrix{Float32
 					oe += carried[i, j]
 					se = state_error[i, j] * nodes[2ns + i, t + 1]
 				end
-				u = tess_tanh(states[i, t])
+				u = tanh(states[i, t])
 				se = clamp(se + (1f0 - u * u) * go * oe, -4f0, 4f0)
 				state_error[i, j] = se
 				# GF against the state of the step before (in Tesseract's order, the last of the row before at a row's start)
@@ -564,14 +339,10 @@ end
 # The update of the weights: WeightMatrix::Update, with the learning rate of each layer (Plumbing::Update)
 # ---------------------------------------------------------------------------------------------------------------------
 
-tess_pow(x::Float64, n::Integer) = ccall(:pow, Float64, (Float64, Float64), x, Float64(n))
-
 function tess_update_weights!(weights::TessWeights, state::TessWeightState, learning_rate::Float32, momentum::Float32,
-		beta::Float32, samples::Int, exact::Bool = true)
+		beta::Float32, samples::Int)
 	w = weights.weights
 	tess_step!(w, state.dw, state.updates, state.squares, weights.mode & TESS_ADAM_MODE != 0, learning_rate, momentum, beta, samples)
-	# the transposed weights only the exact backward pass reads
-	exact && permutedims!(state.transposed, w, (2, 1))
 	nothing
 end
 
@@ -583,8 +354,8 @@ momentum. `dw` is scaled in place.
 function tess_step!(w::AbstractArray{Float32}, dw::AbstractArray{Float32}, updates::AbstractArray{Float32},
 		squares::AbstractArray{Float32}, adam::Bool, learning_rate::Float32, momentum::Float32, beta::Float32, samples::Int)
 	if adam && momentum > 0 && 0 < samples < TESS_ADAM_CORRECTION
-		learning_rate = Float32(Float64(learning_rate) * sqrt(1.0 - tess_pow(Float64(beta), samples)))
-		learning_rate = Float32(Float64(learning_rate) / (1.0 - tess_pow(Float64(momentum), samples)))
+		learning_rate = Float32(Float64(learning_rate) * sqrt(1.0 - Float64(beta)^samples))
+		learning_rate = Float32(Float64(learning_rate) / (1.0 - Float64(momentum)^samples))
 	end
 	if adam && samples > 0 && momentum > 0
 		decay = 1f0 - beta
@@ -613,10 +384,10 @@ The step of the matrix of weights `g`, by its deltas of the backward pass: Tesse
 with LoRA (`lora`, [`tess_lora`](@ref)), of the A and B of its adapter, by their deltas from its own, then merged into
 its weights, its bias kept; a matrix without an adapter is kept, but the output layer trained in full (`lora.full`).
 """
-function tess_step_weights!(trainer::TessTrainer, g::TessWeights, learning_rate::Float32, samples::Int, exact::Bool, lora)
+function tess_step_weights!(trainer::TessTrainer, g::TessWeights, learning_rate::Float32, samples::Int, lora)
 	state = trainer.states[g.weights]
 	(lora === nothing || g.weights === lora.full) &&
-		return tess_update_weights!(g, state, learning_rate, trainer.momentum, trainer.adam_beta, samples, exact)
+		return tess_update_weights!(g, state, learning_rate, trainer.momentum, trainer.adam_beta, samples)
 	k = get(lora.places, g.weights, 0)
 	k == 0 && return nothing
 	a = lora.adapters.adapters[k]
@@ -629,7 +400,6 @@ function tess_step_weights!(trainer::TessTrainer, g::TessWeights, learning_rate:
 	tess_step!(a.B, a.dB, uB, sB, adam, learning_rate, trainer.momentum, trainer.adam_beta, samples)
 	lora_merge!(a)
 	copyto!(view(g.weights, 1:size(g.weights, 1) - 1, :), a.weight)
-	exact && permutedims!(state.transposed, g.weights, (2, 1))
 	nothing
 end
 
@@ -707,8 +477,7 @@ function load_adapter(model::TesseractRecogniser, folder::AbstractString)
 	tess_with_model(model, m)
 end
 
-function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Float32, samples::Int, exact::Bool = true,
-		lora = nothing)
+function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Float32, samples::Int, lora = nothing)
 	if layer isa TessPlumbing || layer isa TessReversed
 		subs = layer isa TessPlumbing ? layer.layers : [layer.layer]
 		for (i, sub) in enumerate(subs)
@@ -719,13 +488,13 @@ function tess_update!(trainer::TessTrainer, layer::TessLayer, learning_rate::Flo
 					push!(layer.learning_rates, learning_rate)
 				end
 			end
-			tess_update!(trainer, sub, learning_rate, samples, exact, lora)
+			tess_update!(trainer, sub, learning_rate, samples, lora)
 		end
 	elseif layer isa TessFullyConnected
-		tess_step_weights!(trainer, layer.weights, learning_rate, samples, exact, lora)
+		tess_step_weights!(trainer, layer.weights, learning_rate, samples, lora)
 	elseif layer isa TessLSTM
 		for g in layer.gates
-			tess_step_weights!(trainer, g, learning_rate, samples, exact, lora)
+			tess_step_weights!(trainer, g, learning_rate, samples, lora)
 		end
 	end
 	nothing
@@ -740,9 +509,6 @@ const TESS_MAX_EXP = 80.0 # kMaxExpArg_
 const TESS_MIN_TIME_PROB = 1e-8 # kMinTotalTimeProb_
 const TESS_MIN_FINAL_PROB = 1e-6 # kMinTotalFinalProb_
 const TESS_FLT_MAX = Float64(floatmax(Float32))
-
-# tess_logf, C's logf, is defined in tesseract_beam.jl
-tess_expf(x::Float32) = ccall(:expf, Float32, (Float32,), x)
 
 """CTC::NormalizeProbs: each step's probabilities divided by their sum, none below 1e-12, in place."""
 function tess_normalize_probs!(probs::AbstractMatrix{Float32})
@@ -888,7 +654,7 @@ function tess_ctc_targets(labels::Vector{Int}, null::Int, outputs::AbstractMatri
 			end
 		end
 	end
-	bias = total_labels == 0 ? 0f0 : tess_expf(Float32(max(true_pos - false_pos, 1)) * tess_logf(TESS_MIN_PROB) / Float32(total_labels))
+	bias = total_labels == 0 ? 0f0 : exp(Float32(max(true_pos - false_pos, 1)) * log(TESS_MIN_PROB) / Float32(total_labels))
 	probs = copy(outputs)
 	@inbounds for i in eachindex(probs)
 		probs[i] += simple[i] * bias
@@ -896,8 +662,8 @@ function tess_ctc_targets(labels::Vector{Int}, null::Int, outputs::AbstractMatri
 	tess_normalize_probs!(probs)
 	# Forward
 	alphas = fill(-TESS_FLT_MAX, steps, n)
-	alphas[1, 1] = Float64(tess_logf(probs[labels[1] + 1, 1]))
-	labels[1] == null && (alphas[1, 2] = Float64(tess_logf(probs[labels[2] + 1, 1])))
+	alphas[1, 1] = Float64(log(probs[labels[1] + 1, 1]))
+	labels[1] == null && (alphas[1, 2] = Float64(log(probs[labels[2] + 1, 1])))
 	for t in 2:steps, u in min_labels[t]:max_labels[t]
 		s = alphas[t - 1, u + 1]
 		u > 0 && (s = tess_log_sum_exp(s, alphas[t - 1, u]))
@@ -912,7 +678,7 @@ function tess_ctc_targets(labels::Vector{Int}, null::Int, outputs::AbstractMatri
 	betas[steps, n] = 0.0
 	labels[n] == null && (betas[steps, n - 1] = 0.0)
 	for t in steps - 1:-1:1, u in min_labels[t]:max_labels[t]
-		s = betas[t + 1, u + 1] + Float64(tess_logf(probs[labels[u + 1] + 1, t + 1]))
+		s = betas[t + 1, u + 1] + Float64(log(probs[labels[u + 1] + 1, t + 1]))
 		if u + 1 < n
 			s = tess_log_sum_exp(s, betas[t + 1, u + 2] + log(Float64(probs[labels[u + 2] + 1, t + 1])))
 		end
@@ -986,7 +752,7 @@ perfectly right after another), and the counters moved on. Gives the `status` (`
 `:unencodable` and `:untrainable` for a line not trained on), the `delta_error` (the share of steps with an output off
 by 0.5 or more), the normalised `outputs` and the `deltas`.
 """
-function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, text::AbstractString; exact::Bool = true, lora = nothing)
+function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, text::AbstractString; lora = nothing)
 	model = trainer.model
 	labels = tess_labels(trainer, text)
 	null = Int(model.null_char)
@@ -998,13 +764,13 @@ function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, tex
 	size(pix, 1) > 128 * size(pix, 2) && return skip(:untrainable)
 	input = tess_input(pix)
 	tape = IdDict{Any, Any}()
-	output = tess_train_forward(model.network, input, tess_random(trainer.sample_iteration), tape, exact)
+	output = tess_train_forward(model.network, input, tess_random(trainer.sample_iteration), tape)
 	outputs = dropdims(output; dims = 3)
 	mean = tess_output_mean(model, outputs)
 	if mean < 0.5f0
 		inverse_tape = IdDict{Any, Any}()
 		inverse = dropdims(tess_train_forward(model.network, tess_input(0xff .- pix), tess_random(trainer.sample_iteration),
-			inverse_tape, exact); dims = 3)
+			inverse_tape); dims = 3)
 		if tess_output_mean(model, inverse) > mean
 			outputs, tape = inverse, inverse_tape
 		end
@@ -1017,8 +783,8 @@ function tess_train_line!(trainer::TessTrainer, grey::AbstractMatrix{UInt8}, tex
 	trainer.sample_iteration += 1
 	trained = delta_error != 0 || trainer.training_iteration > trainer.last_perfect
 	if trained
-		tess_train_backward(trainer, model.network, reshape(deltas, size(deltas)..., 1), tape, exact)
-		tess_update!(trainer, model.network, trainer.learning_rate, trainer.training_iteration + 1, exact, lora)
+		tess_train_backward(trainer, model.network, reshape(deltas, size(deltas)..., 1), tape)
+		tess_update!(trainer, model.network, trainer.learning_rate, trainer.training_iteration + 1, lora)
 	end
 	if delta_error > 0
 		trainer.learning_iteration += 1
@@ -1170,12 +936,13 @@ end
 """
 	fine_tune(model::TesseractRecogniser, pages; validation = String[], epochs = nothing, lag = 10, min_epochs = 0,
 		partition = 0.9, learning_rate = nothing, momentum = nothing, adam_beta = nothing, normalisation = :NFC,
-		resize = :fail, exact = false, rng = Random.default_rng(), verbose = true, on_epoch = nothing) -> (model, report)
+		resize = :fail, rng = Random.default_rng(), verbose = true, on_epoch = nothing) -> (model, report)
 
 Trains a model of tessdata_best further on the transcribed lines of `pages`, as Tesseract's `lstmtraining
---continue_from` the model trains it, in Julia, step for step: each line read by the network in training, the CTC
-targets of its text, the backward pass and the update of the weights by Adam with the model's momentum and the learning
-rate of each of its layers, as Tesseract's own steps change them.
+--continue_from` the model trains it, in Julia: each line read by the network in training, the CTC targets of its
+text, the backward pass and the update of the weights by Adam with the model's momentum and the learning rate of each
+of its layers, the logic of Tesseract's own steps, the sums through the matrix library of the session (Accelerate on
+macOS, oneMKL on Intel and AMD processors, else OpenBLAS), the rows of a layer on Julia's threads.
 `model` is a model of one language, as `load_tesseract("lat")`; `pages` and `validation` are as [`fine_tune`](@ref)
 takes them (ALTO or PAGE files, the pairs of [`draw_lines`](@ref), or `TrainingLine`s of grey lines), each line cut out
 as Tesseract cuts it for reading (`line_cut`), its text in the Unicode form `normalisation` (NFC, the form of the
@@ -1200,10 +967,6 @@ characters of tessdata_best) and cleaned as Tesseract cleans it.
   A model of Chinese or Korean characters, which Tesseract codes by their radicals or their jamo, has none added. The
   metrics of each character that `combine_lang_model` takes from Tesseract's langdata, which only Tesseract's older
   engine uses, are not set. Its lexicon is kept: none of its words has the new characters.
-- `exact = false`: each step's sums taken as Seshat's other models take them, through the matrix library of the
-  session (Accelerate on macOS, oneMKL on Intel and AMD processors, else OpenBLAS), the rows of a layer on Julia's threads, so that
-  the weights differ from Tesseract's in the last digits of single precision; `exact = true` sums them in Tesseract's
-  own order, in its arithmetic, so that each step gives Tesseract's weights to the bit, and slower.
 - `on_epoch` and `verbose` are those of [`fine_tune`](@ref).
 - `device = :auto`: the device the model is trained on, as [`fine_tune`](@ref) of a recognition model takes it.
 - `lora = nothing`: a rank, to train low-rank adapters in place of the weights, with `lora_alpha`, `lora_rslora` and
@@ -1223,7 +986,7 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		epochs::Union{Nothing, Int} = nothing, lag::Int = 10, min_epochs::Int = 0, partition::Real = 0.9,
 		learning_rate::Union{Nothing, Real} = nothing, momentum::Union{Nothing, Real} = nothing,
 		adam_beta::Union{Nothing, Real} = nothing, normalisation = :NFC, normalization = normalisation,
-		resize::Symbol = :fail, exact::Bool = false, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
+		resize::Symbol = :fail, rng = Random.default_rng(), verbose::Bool = true, on_epoch = nothing,
 		lora::Union{Nothing, Int} = nothing, lora_alpha::Real = 8, lora_rslora::Bool = false, lora_targets = :all_linear,
 		device = :auto)
 	check_device(model, device, :training)
@@ -1250,7 +1013,6 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		"label for: " * join(sort(absent), " ") * ". Use resize = :union to add them."))
 	isempty(absent) || (base = first(tess_add_characters(base, absent)))
 	trainer = TessTrainer(base)
-	isempty(absent) || tess_remapped!(trainer)
 	learning_rate === nothing || (trainer.learning_rate = Float32(learning_rate))
 	momentum === nothing || (trainer.momentum = Float32(momentum))
 	adam_beta === nothing || (trainer.adam_beta = Float32(adam_beta))
@@ -1271,7 +1033,7 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		started = time()
 		total, steps = 0.0, 0
 		for i in order
-			result = tess_train_line!(trainer, line_pixels(train[i]), train[i].text; exact = exact, lora = adapters)
+			result = tess_train_line!(trainer, line_pixels(train[i]), train[i].text; lora = adapters)
 			if result.status in (:trained, :perfect)
 				total += result.delta_error
 				steps += 1
@@ -1545,18 +1307,6 @@ function tess_add_characters(model::TessModel, added::Vector{String})
 	parts[22] = tess_recoder_bytes(codes, normalised)
 	TessModel(network, model.spec, model.training_flags, model.training_iteration, model.sample_iteration,
 		Int32(null_char), model.adam_beta, model.learning_rate, model.momentum, characters, recoder, parts), code_map
-end
-
-"""
-The trainer of a model whose output layer has just been given new outputs, as Tesseract leaves it: WeightMatrix::
-RemapOutputs takes the transposed copy of the weights through which the errors go back (InitBackward) while the
-weights are still the zeros they were resized to, before it copies the rows in, so that on the first step no error goes
-back below the output layer; its first update takes the copy again.
-"""
-function tess_remapped!(trainer::TessTrainer)
-	output = tess_softmax(trainer.model.network)
-	output === nothing || fill!(trainer.states[output.weights.weights].transposed, 0f0)
-	trainer
 end
 
 """The layer of a network that gives its outputs, a softmax, or `nothing`."""

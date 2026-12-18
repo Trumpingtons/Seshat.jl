@@ -1,7 +1,7 @@
 # Kraken 7.2's binarisation, nlbin (kraken/binarization.py, after Thomas Breuel's ocropus-nlbin, Apache 2.0), and the
 # functions of SciPy's ndimage it is made of, as SciPy 1.16 computes them: zoom and affine_transform with cubic splines
 # (spline_filter, mode "constant"), percentile_filter and gaussian_filter (mode "reflect"), binary_dilation, and NumPy's
-# percentile (numpy_percentile, in formulasplit.jl). The page is held as NumPy holds it, rows first: a matrix of (height, width).
+# percentile (Julia's `quantile`). The page is held as NumPy holds it, rows first: a matrix of (height, width).
 
 # The pole of the cubic B-spline, and the gain of its filter
 const SPLINE_POLE = sqrt(3.0) - 2.0
@@ -245,7 +245,7 @@ function nlbin(image::Array{UInt8, 3}; threshold::Real = 0.5, zoom::Real = 0.5, 
 	reach = unsafe_trunc(Int, escale * 50)
 	v = line_dilation(line_dilation(v, reach, 1), reach, 2)
 	chosen = est[v]
-	lo, hi = numpy_percentile(chosen, low), numpy_percentile(chosen, high)
+	lo, hi = quantile(chosen, low / 100), quantile(chosen, high / 100)
 	flat .-= lo
 	flat ./= hi - lo
 	clamp!(flat, 0.0, 1.0)

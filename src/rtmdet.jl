@@ -380,9 +380,9 @@ function rtmdet_page_boxes(model::RTMDetSegmenter, boxes::Matrix{Float32}, score
 	kept = Float32[]
 	for i in eachindex(scores)
 		scores[i] > model.threshold || continue
-		x1, y1, x2, y2 = (Float32(Float64(boxes[k, i] / Float32(model.network.side)) * side) for k in 1:4)
+		x1, y1, x2, y2 = (boxes[k, i] / model.network.side * side for k in 1:4)
 		delta = (y2 - y1) * model.grow
-		push!(out, (unsafe_trunc(Int, x1), unsafe_trunc(Int, y1 - delta), unsafe_trunc(Int, x2), unsafe_trunc(Int, y2 + delta)))
+		push!(out, (trunc(Int, x1), trunc(Int, y1 - delta), trunc(Int, x2), trunc(Int, y2 + delta)))
 		push!(kept, scores[i])
 	end
 	out, kept

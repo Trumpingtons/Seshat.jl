@@ -1,99 +1,61 @@
-# Ported from OpenCV 4.10 (modules/imgproc/src/imgwarp.cpp, drawing.cpp, morph.dispatch.cpp, thresh.cpp,
-# shapedescr.cpp and convhull.cpp, and modules/core/src/matmul.simd.hpp) and from its Carotene library for Arm
-# processors (3rdparty/carotene/src/colorconvert.cpp, div.cpp and intrinsics.hpp), Apache License 2.0: see NOTICE.md.
+# Follows OpenCV 5.1 (modules/imgproc/src/imgwarp.cpp, drawing.cpp, morph.dispatch.cpp, thresh.cpp and
+# connectedcomponents.cpp, and modules/geometry/src/shapedescr.cpp), Apache License 2.0: see NOTICE.md.
 #
 # OpenCV's routines as PaddleX calls them to cut the regions PP-DocLayoutV4 finds out of their page and to split a
-# displayed formula into its rows (doclayoutcrops.jl and formulasplit.jl), each giving what OpenCV gives, pixel for
-# pixel, as it runs on Arm processors, where Carotene takes over the grey of a page and division. An image of one band
-# is a matrix of rows by columns, as OpenCV holds it; a page is Seshat's (bands, width, height), in red, green and blue.
+# displayed formula into its rows (doclayoutcrops.jl and formulasplit.jl): what each does, computed in Julia's own
+# arithmetic. An image of one band is a matrix of rows by columns, as OpenCV holds it; a page is Seshat's (bands,
+# width, height), in red, green and blue.
 
 """
-The grey of the page `image` (bands, width, height), rows by columns, as OpenCV's `cvtColor` (`COLOR_BGR2GRAY`) finds
-it with Carotene: 9798 red, 19235 green and 3735 blue in 32768ths, rounded. A page of one band is its own grey, as the
-three equal bands OpenCV reads it as give it back.
+The grey of the page `image` (bands, width, height), rows by columns, as OpenCV's `cvtColor` (`COLOR_BGR2GRAY`) defines
+it: 0.299 red, 0.587 green and 0.114 blue, rounded. A page of one band is its own grey.
 """
 function opencv_grey(image::AbstractArray{UInt8, 3})
 	bands, width, height = size(image)
 	grey = Matrix{UInt8}(undef, height, width)
 	@inbounds for y in 1:height, x in 1:width
 		grey[y, x] = bands < 3 ? image[1, x, y] :
-			UInt8((Int(image[1, x, y]) * 9798 + Int(image[2, x, y]) * 19235 + Int(image[3, x, y]) * 3735 + 16384) >> 15)
+			UInt8(min(255, round(Int, 0.299 * image[1, x, y] + 0.587 * image[2, x, y] + 0.114 * image[3, x, y])))
 	end
 	grey
 end
 
 """
-The reciprocal of `x` as Carotene finds it: the estimate of Arm's `FRECPE` instruction, to 8 bits, refined by two
-steps of Newton's method, each of Arm's fused `FRECPS` (2 - x r, rounded once) and a product.
+`a` times `scale` over `b`, byte by byte, as OpenCV's `divide` defines it: 0 where `b` is 0, otherwise rounded and cut
+to 0 to 255.
 """
-function carotene_reciprocal(x::Float32)
-	bits = reinterpret(UInt32, x)
-	scaled = 0x100 | Int((bits >> 15) & 0xff)
-	estimate = (div(1 << 19, 2scaled + 1) + 1) >> 1
-	r = reinterpret(Float32, UInt32(253 - Int((bits >> 23) & 0xff)) << 23 | UInt32(estimate & 0xff) << 15)
-	r = fma(-x, r, 2.0f0) * r
-	fma(-x, r, 2.0f0) * r
-end
-
-"""
-`a` times `scale` over `b`, byte by byte, as OpenCV's `divide` finds it with Carotene: 0 where `b` is 0; the bytes in
-the order OpenCV holds them (row by row) by 16 and then by 8 as a product with `carotene_reciprocal`, the last few
-by a division, rounded to even and cut to 0 to 255.
-"""
-function carotene_divide(a::Matrix{UInt8}, b::Matrix{UInt8}, scale::Float32)
-	height, width = size(a)
-	n = height * width
-	out = Matrix{UInt8}(undef, height, width)
-	wide = n >= 15 ? n - 15 : 0
-	narrow = n >= 7 ? n - 7 : 0
-	vector = 0
-	while vector < wide
-		vector += 16
-	end
-	while vector < narrow
-		vector += 8
-	end
-	@inbounds for k in 0:n - 1
-		y, x = divrem(k, width) .+ 1
-		p, q = a[y, x], b[y, x]
-		out[y, x] = if q == 0
-			0x00
-		elseif k < vector
-			UInt8(min(255, round(Int, Float32(p) * scale * carotene_reciprocal(Float32(q)), RoundNearest)))
-		else
-			UInt8(clamp(round(Int, scale * Float32(p) / Float32(q), RoundNearest), 0, 255))
-		end
+function opencv_divide(a::Matrix{UInt8}, b::Matrix{UInt8}, scale::Real)
+	out = similar(a)
+	@inbounds for k in eachindex(a, b)
+		out[k] = b[k] == 0 ? 0x00 : UInt8(clamp(round(Int, scale * a[k] / b[k]), 0, 255))
 	end
 	out
 end
 
 """
 The threshold Otsu's method chooses for `image`, as OpenCV's `threshold` (`THRESH_OTSU`) finds it: the grey that
-best separates the histogram's two classes, by the variance between them, in double precision.
+best separates the histogram's two classes, by the variance between them.
 """
 function otsu_threshold(image::AbstractMatrix{UInt8})
 	counts = zeros(Int, 256)
 	for v in image
 		counts[v + 1] += 1
 	end
-	scale = 1 / length(image)
-	mu = 0.0
-	for i in 0:255
-		mu += i * Float64(counts[i + 1])
-	end
-	mu *= scale
-	mu1 = q1 = 0.0
+	total = length(image)
+	mu = sum(i * counts[i + 1] for i in 0:255) / total
+	below = 0
+	sum_below = 0
 	best_sigma = 0.0
 	best = 0
 	for i in 0:255
-		p = counts[i + 1] * scale
-		mu1 *= q1
-		q1 += p
-		q2 = 1.0 - q1
-		(min(q1, q2) < eps(Float32) || max(q1, q2) > 1.0 - eps(Float32)) && continue
-		mu1 = (mu1 + i * p) / q1
+		below += counts[i + 1]
+		sum_below += i * counts[i + 1]
+		(below == 0 || below == total) && continue
+		q1 = below / total
+		q2 = 1 - q1
+		mu1 = sum_below / below
 		mu2 = (mu - q1 * mu1) / q2
-		sigma = q1 * q2 * (mu1 - mu2) * (mu1 - mu2)
+		sigma = q1 * q2 * (mu1 - mu2)^2
 		if sigma > best_sigma
 			best_sigma = sigma
 			best = i
@@ -337,182 +299,72 @@ end
 
 """
 Fills the polygon `points` (whole pixels, as (x, y)) of `image` (rows by columns) with `value`, as OpenCV's `fillPoly`
-does with 8 neighbours: each side drawn as a line (`opencv_line_points`), then the rows between the sides filled,
-their places along each row followed in fixed point of 65536ths.
+does with 8 neighbours: each side drawn as a line (`opencv_line_points`), then each row filled between the places
+where the sides cross it, taken in pairs (even-odd), from the first whole pixel at or right of the one to the last at
+or left of the other. A side counts on a row from its upper end down to just above its lower end.
 """
 function fill_poly!(image::AbstractMatrix, points::AbstractVector{NTuple{2, Int}}, value)
 	height, width = size(image)
-	shift = 16
-	one = Int64(1) << shift
-	edges = NTuple{4, Int64}[]   # (y0, y1, x, dx)
 	n = length(points)
-	p0 = (Int64(points[n][1]) << shift, Int64(points[n][2]))
-	for i in 1:n
-		p1 = (Int64(points[i][1]) << shift, Int64(points[i][2]))
-		t0 = ((p0[1] + (one >> 1)) >> shift, p0[2])
-		t1 = ((p1[1] + (one >> 1)) >> shift, p1[2])
-		for (x, y) in opencv_line_points((Int(t0[1]), Int(t0[2])), (Int(t1[1]), Int(t1[2])), width, height)
-			image[y + 1, x + 1] = value
-		end
-		c0, c1 = p0, p1
-		if !(0 <= t0[1] < width && 0 <= t1[1] < width && 0 <= t0[2] < height && 0 <= t1[2] < height)
-			(a, b), (c, d), _ = clip_line(width, height, (Int(t0[1]), Int(t0[2])), (Int(t1[1]), Int(t1[2])))
-			if b != d
-				c0, c1 = (Int64(a) << shift, Int64(b)), (Int64(c) << shift, Int64(d))
-			end
-		else
-			c0, c1 = (p0[1] + (one >> 1), p0[2]), (p1[1] + (one >> 1), p1[2])
-		end
-		if p0[2] != p1[2]
-			dx = div(c1[1] - c0[1], c1[2] - c0[2])
-			if p0[2] < p1[2]
-				push!(edges, (p0[2], p1[2], c0[1] + (p0[2] - c0[2]) * dx, dx))
-			else
-				push!(edges, (p1[2], p0[2], c1[1] + (p1[2] - c1[2]) * dx, dx))
-			end
-		end
-		p0 = p1
+	n == 0 && return image
+	for i in 1:n, (x, y) in opencv_line_points(points[i == 1 ? n : i - 1], points[i], width, height)
+		image[y + 1, x + 1] = value
 	end
-	fill_edges!(image, edges, value)
-end
-
-"""OpenCV's `FillEdgeCollection` with 8 neighbours: the rows of `image` between the `edges` of a polygon filled."""
-function fill_edges!(image::AbstractMatrix, edges::Vector{NTuple{4, Int64}}, value)
-	height, width = size(image)
-	shift = 16
-	total = length(edges)
-	total < 2 && return image
-	ymin, ymax = typemax(Int), typemin(Int)
-	xmin, xmax = typemax(Int64), -one(Int64)
-	for (y0, y1, x, dx) in edges
-		x1 = x + (y1 - y0) * dx
-		ymin, ymax = min(ymin, y0), max(ymax, y1)
-		xmin, xmax = min(xmin, x, x1), max(xmax, x, x1)
-	end
-	(ymax < 0 || ymin >= height || xmax < 0 || xmin >= Int64(width) << shift) && return image
-	sort!(edges; by = e -> (e[1], e[3], e[4]))
-	# the edges as a linked list, as OpenCV keeps them: their place along the row, step and lower end
-	ex = [e[3] for e in edges]
-	edx = [e[4] for e in edges]
-	ey0 = [Int(e[1]) for e in edges]
-	ey1 = [Int(e[2]) for e in edges]
-	push!(ey0, typemax(Int))
-	next = zeros(Int, total + 1)
-	head = 0                       # the list starts after a sentinel, 0
-	nextof(k) = k == 0 ? head : next[k]
-	function setnext!(k, v)
-		k == 0 ? (head = v) : (next[k] = v)
-	end
-	xof(k) = ex[k]
-	i = 1
-	ymax = min(ymax, height)
-	y = ey0[1]
-	while y < ymax
-		draw = false
-		clipline = y < 0
-		prelast = 0
-		last = nextof(0)
-		while last != 0 || ey0[i] == y
-			if last != 0 && ey1[last] == y
-				setnext!(prelast, nextof(last))
-				last = nextof(last)
-				continue
-			end
-			keep_prelast = prelast
-			if last != 0 && (ey0[i] > y || xof(last) < ex[i])
-				prelast = last
-				last = nextof(last)
-			elseif i <= total
-				setnext!(prelast, i)
-				next[i] = last
-				prelast = i
-				i += 1
-			else
-				break
-			end
-			if draw
-				if !clipline
-					a, b = xof(keep_prelast), xof(prelast)
-					x1, x2 = a > b ? (b >> shift, a >> shift) : (a >> shift, b >> shift)
-					if x1 < width && x2 >= 0
-						for x in max(x1, 0):min(x2, width - 1)
-							image[y + 1, x + 1] = value
-						end
-					end
-				end
-				ex[keep_prelast] += edx[keep_prelast]
-				ex[prelast] += edx[prelast]
-			end
-			draw = !draw
+	crossings = Float64[]
+	for y in max(minimum(last, points), 0):min(maximum(last, points), height - 1)
+		empty!(crossings)
+		for i in 1:n
+			(x0, y0), (x1, y1) = points[i == 1 ? n : i - 1], points[i]
+			y0 > y1 && ((x0, y0, x1, y1) = (x1, y1, x0, y0))
+			y0 <= y < y1 && push!(crossings, x0 + (y - y0) * (x1 - x0) / (y1 - y0))
 		end
-		# the active edges sorted by their places, by bubble sort
-		keep_prelast = -1
-		while true
-			prelast = 0
-			last = nextof(0)
-			last_exchange = -1
-			while last != keep_prelast && last != 0 && next[last] != 0
-				te = next[last]
-				if ex[last] > ex[te]
-					setnext!(prelast, te)
-					next[last] = next[te]
-					next[te] = last
-					prelast = te
-					last_exchange = prelast
-				else
-					prelast = last
-					last = te
-				end
+		sort!(crossings)
+		for k in 1:2:length(crossings) - 1
+			for x in max(ceil(Int, crossings[k]), 0):min(floor(Int, crossings[k + 1]), width - 1)
+				image[y + 1, x + 1] = value
 			end
-			last_exchange == -1 && break
-			keep_prelast = last_exchange
-			(keep_prelast == nextof(0) || keep_prelast == 0) && break
 		end
-		y += 1
 	end
 	image
 end
 
 """
-The points `points` taken through the perspective transform `m`, as OpenCV's `perspectiveTransform` takes them, in the
-precision of the points: each divided by its third coordinate, all in double precision, `(0, 0)` where that is
-within single precision's epsilon of 0.
+The points `points` taken through the perspective transform `m`, as OpenCV's `perspectiveTransform` takes them: each
+divided by its third coordinate, `(0, 0)` where that is 0.
 """
 function opencv_perspective(points::AbstractVector{NTuple{2, T}}, m::AbstractMatrix{Float64}) where T <: AbstractFloat
 	map(points) do (x, y)
 		w = x * m[3, 1] + y * m[3, 2] + m[3, 3]
-		abs(w) > eps(Float32) || return (zero(T), zero(T))
-		w = 1 / w
-		(T((x * m[1, 1] + y * m[1, 2] + m[1, 3]) * w), T((x * m[2, 1] + y * m[2, 2] + m[2, 3]) * w))
+		w == 0 && return (zero(T), zero(T))
+		(T((x * m[1, 1] + y * m[1, 2] + m[1, 3]) / w), T((x * m[2, 1] + y * m[2, 2] + m[2, 3]) / w))
 	end
 end
 
-"""The area of the polygon `points`, as OpenCV's `contourArea` finds it: the shoelace sum in double precision of its single-precision points, halved."""
+"""The area of the polygon `points`, as OpenCV's `contourArea` finds it: the shoelace sum, halved."""
 function contour_area(points::AbstractVector{<:NTuple{2, Real}})
 	area = 0.0
-	px, py = Float32.(points[end])
+	px, py = Float64.(points[end])
 	for (x, y) in points
-		x, y = Float32(x), Float32(y)
-		area += Float64(px) * y - Float64(py) * x
-		px, py = x, y
+		area += px * y - py * x
+		px, py = Float64(x), Float64(y)
 	end
-	abs(area * 0.5)
+	abs(area / 2)
 end
 
-"""Whether the polygon `points` is convex, as OpenCV's `isContourConvex` finds it in single precision: its turns all the same way, none straight."""
+"""Whether the polygon `points` is convex, as OpenCV's `isContourConvex` finds it: its turns all the same way, none straight."""
 function contour_convex(points::AbstractVector{<:NTuple{2, Real}})
 	n = length(points)
 	n == 0 && return false
-	px, py = Float32.(points[mod1(n - 1, n)])
-	cx, cy = Float32.(points[n])
+	px, py = Float64.(points[mod1(n - 1, n)])
+	cx, cy = Float64.(points[n])
 	dx0, dy0 = cx - px, cy - py
 	orientation = 0
 	for i in 1:n
 		px, py = cx, cy
-		cx, cy = Float32.(points[i])
+		cx, cy = Float64.(points[i])
 		dx, dy = cx - px, cy - py
-		dxdy0, dydx0 = dx * dy0, dy * dx0
-		orientation |= dydx0 > dxdy0 ? 1 : dydx0 < dxdy0 ? 2 : 3
+		turn = dy * dx0 - dx * dy0
+		orientation |= turn > 0 ? 1 : turn < 0 ? 2 : 3
 		orientation == 3 && return false
 		dx0, dy0 = dx, dy
 	end
@@ -521,119 +373,129 @@ end
 
 """
 The perspective transform from the four points `source` to the four points `target`, as OpenCV's
-`getPerspectiveTransform` finds it: the products of its system in single precision, solved by OpenCV's LU
-decomposition with partial pivoting.
+`getPerspectiveTransform` finds it: the system of eight equations its eight coefficients meet, solved.
 """
-function perspective_transform(source::AbstractVector{NTuple{2, Float32}}, target::AbstractVector{NTuple{2, Float32}})
+function perspective_transform(source::AbstractVector{<:NTuple{2, Real}}, target::AbstractVector{<:NTuple{2, Real}})
 	A, b = zeros(8, 8), zeros(8)
 	for i in 1:4
-		(x, y), (u, v) = source[i], target[i]
+		(x, y), (u, v) = Float64.(source[i]), Float64.(target[i])
 		A[i, 1:3] .= (x, y, 1.0)
 		A[i + 4, 4:6] .= (x, y, 1.0)
 		A[i, 7:8] .= (-x * u, -y * u)
 		A[i + 4, 7:8] .= (-x * v, -y * v)
 		b[i], b[i + 4] = u, v
 	end
-	for i in 1:8
-		k = i
-		for j in i + 1:8
-			abs(A[j, i]) > abs(A[k, i]) && (k = j)
-		end
-		if k != i
-			A[[i, k], i:8] = A[[k, i], i:8]
-			b[i], b[k] = b[k], b[i]
-		end
-		d = -1 / A[i, i]
-		for j in i + 1:8
-			alpha = A[j, i] * d
-			for k in i + 1:8
-				A[j, k] += alpha * A[i, k]
+	c = A \ b
+	[c[1] c[2] c[3]; c[4] c[5] c[6]; c[7] c[8] 1.0]
+end
+
+# --- Resizing -------------------------------------------------------------------------------------------------------
+
+"""
+The place in an axis of `n` pixels of pixel `d` (from 0) of the same axis scaled to `m`, as OpenCV's `resize` takes it:
+their centres matched, `(d + 0.5) n / m - 0.5`; the pixel before it (from 0) and how far past that pixel it lies.
+"""
+@inline function resize_place(d::Int, n::Int, m::Int)
+	p = (d + 0.5) * n / m - 0.5
+	s = floor(Int, p)
+	s, p - s
+end
+
+"""
+The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` does by bilinear
+interpolation (`INTER_LINEAR`): each pixel from the four around its place, those beyond the image the nearest within.
+"""
+function opencv_resize(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
+	bands, w, h = size(image)
+	xs = [resize_place(x, w, width) for x in 0:width - 1]
+	out = Array{UInt8}(undef, bands, width, height)
+	@inbounds for y in 0:height - 1
+		y0, fy = resize_place(y, h, height)
+		r0, r1 = clamp(y0, 0, h - 1) + 1, clamp(y0 + 1, 0, h - 1) + 1
+		for x in 0:width - 1
+			x0, fx = xs[x + 1]
+			c0, c1 = clamp(x0, 0, w - 1) + 1, clamp(x0 + 1, 0, w - 1) + 1
+			for b in 1:bands
+				v = (1 - fy) * ((1 - fx) * image[b, c0, r0] + fx * image[b, c1, r0]) +
+					fy * ((1 - fx) * image[b, c0, r1] + fx * image[b, c1, r1])
+				out[b, x + 1, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
 			end
-			b[j] += alpha * b[i]
 		end
 	end
-	for i in 8:-1:1
-		s = b[i]
-		for k in i + 1:8
-			s -= A[i, k] * b[k]
-		end
-		b[i] = s / A[i, i]
+	out
+end
+
+"""Keys' bicubic weights (`interpolateCubic` of OpenCV, A = -0.75) of the four pixels around the fraction `x`."""
+function cubic_weights(x::Float64)
+	A = -0.75
+	c0 = ((A * (x + 1) - 5A) * (x + 1) + 8A) * (x + 1) - 4A
+	c1 = ((A + 2) * x - (A + 3)) * x * x + 1
+	c2 = ((A + 2) * (1 - x) - (A + 3)) * (1 - x) * (1 - x) + 1
+	(c0, c1, c2, 1 - c0 - c1 - c2)
+end
+
+"""
+The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` does by bicubic
+interpolation (`INTER_CUBIC`): each pixel from the sixteen around its place (`cubic_weights`), those beyond the image
+the nearest within, rounded and kept within 0 to 255; the image itself when the size is its own.
+"""
+function opencv_resize_cubic(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
+	bands, w, h = size(image)
+	(w, h) == (width, height) && return Array{UInt8}(image)
+	columns = map(0:width - 1) do x
+		x0, fx = resize_place(x, w, width)
+		(ntuple(k -> clamp(x0 - 2 + k, 0, w - 1) + 1, 4), cubic_weights(fx))
 	end
-	[b[1] b[2] b[3]; b[4] b[5] b[6]; b[7] b[8] 1.0]
+	rows = Array{Float64}(undef, bands, width, h)
+	@inbounds for y in 1:h, x in 1:width
+		cs, wx = columns[x]
+		for b in 1:bands
+			rows[b, x, y] = sum(wx[k] * image[b, cs[k], y] for k in 1:4)
+		end
+	end
+	out = Array{UInt8}(undef, bands, width, height)
+	@inbounds for y in 0:height - 1
+		y0, fy = resize_place(y, h, height)
+		rs, wy = ntuple(k -> clamp(y0 - 2 + k, 0, h - 1) + 1, 4), cubic_weights(fy)
+		for x in 1:width, b in 1:bands
+			v = sum(wy[k] * rows[b, x, rs[k]] for k in 1:4)
+			out[b, x, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
+		end
+	end
+	out
 end
 
 # --- Warping --------------------------------------------------------------------------------------------------------
 
 """
-Calls `f(x, y, X, Y)` for each pixel (`x`, `y`, from 0) of an image of `width` by `height` that `warpPerspective`
-fills through the inverse transform `m`: `X` and `Y`, its place in the source in fixed point of 32nds of a pixel,
-found as OpenCV finds them on Arm processors, in blocks of 16 rows and up to 1024 pixels, the first multiples of 16
-of each block's columns with fused multiply-adds.
+The place in the source image of the pixel (`x`, `y`, from 0) of a warped image, through the inverse perspective
+transform `m`; `(NaN, NaN)` where its third coordinate is 0.
 """
-function warp_places(f::F, m::AbstractMatrix{Float64}, width::Int, height::Int) where F
-	block_height = min(16, height)
-	block_width = min(1024 ÷ block_height, width)
-	limit(z) = clamp(z, Float64(typemin(Int32)), Float64(typemax(Int32)))
-	@inbounds for y in 0:height - 1, start in 0:block_width:width - 1
-		x0 = m[1, 1] * start + m[1, 2] * y + m[1, 3]
-		y0 = m[2, 1] * start + m[2, 2] * y + m[2, 3]
-		w0 = m[3, 1] * start + m[3, 2] * y + m[3, 3]
-		columns = min(block_width, width - start)
-		fused = 16 * (columns ÷ 16)
-		for x1 in 0:columns - 1
-			if x1 < fused
-				W = fma(m[3, 1], Float64(x1), w0)
-				W = W != 0 ? 32 / W : 0.0
-				X = round(Int, limit(fma(m[1, 1], Float64(x1), x0) * W))
-				Y = round(Int, limit(fma(m[2, 1], Float64(x1), y0) * W))
-			else
-				W = w0 + m[3, 1] * x1
-				W = W != 0 ? 32 / W : 0.0
-				X = round(Int, limit((x0 + m[1, 1] * x1) * W))
-				Y = round(Int, limit((y0 + m[2, 1] * x1) * W))
-			end
-			f(start + x1, y, X, Y)
-		end
-	end
-end
-
-"""
-OpenCV's bilinear weights in 32768ths (`initInterTab2D`, `INTER_LINEAR`) of the four pixels around each of 32 by 32
-fractions of a pixel: at no fraction, 32767 and 1, as OpenCV's table holds them, which give the pixel itself.
-"""
-const LINEAR_TABLE = let
-	table = Array{Int}(undef, 4, 32 * 32)
-	for fy in 0:31, fx in 0:31
-		table[:, fy * 32 + fx + 1] .= ((32 - fy) * (32 - fx) * 32, (32 - fy) * fx * 32, fy * (32 - fx) * 32, fy * fx * 32)
-	end
-	table[:, 1] .= (32767, 0, 0, 1)
-	table
+@inline function source_place(m::AbstractMatrix{Float64}, x::Real, y::Real)
+	w = m[3, 1] * x + m[3, 2] * y + m[3, 3]
+	w == 0 && return (NaN, NaN)
+	((m[1, 1] * x + m[1, 2] * y + m[1, 3]) / w, (m[2, 1] * x + m[2, 2] * y + m[2, 3]) / w)
 end
 
 """
 `image` (bands, width, height) taken through the perspective transform `m` (from its pixels to those of the result)
 to an image of `width` by `height`, as OpenCV's `warpPerspective` does with bilinear interpolation and a constant
-border of `border`: each pixel from the four around its place in `image` (`warp_places`), in 32768ths, those beyond
-`image` taken as `border`.
+border of `border`: each pixel from the four around its place in `image`, those beyond `image` taken as `border`.
 """
 function warp_linear(image::AbstractArray{UInt8, 3}, m::AbstractMatrix{Float64}, width::Int, height::Int; border::UInt8 = 0xff)
-	inverse = invert3(Matrix{Float64}(m))
+	inverse = LinearAlgebra.inv(Matrix{Float64}(m))
 	bands, w, h = size(image)
-	out = Array{UInt8}(undef, bands, width, height)
-	warp_places(inverse, width, height) do x, y, X, Y
-		sx = clamp(X >> 5, -32768, 32767)
-		sy = clamp(Y >> 5, -32768, 32767)
-		@inbounds if sx >= w || sx + 1 < 0 || sy >= h || sy + 1 < 0
-			out[:, x + 1, y + 1] .= border
-		else
-			weights = view(LINEAR_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
-			inside(a, b) = 0 <= a < w && 0 <= b < h
-			for band in 1:bands
-				value(a, b) = inside(a, b) ? Int(image[band, a + 1, b + 1]) : Int(border)
-				total = value(sx, sy) * weights[1] + value(sx + 1, sy) * weights[2] + value(sx, sy + 1) * weights[3] +
-					value(sx + 1, sy + 1) * weights[4]
-				out[band, x + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
-			end
+	out = fill(border, bands, width, height)
+	@inbounds for y in 0:height - 1, x in 0:width - 1
+		sx, sy = source_place(inverse, x, y)
+		(-1 <= sx < w && -1 <= sy < h) || continue
+		x0, y0 = floor(Int, sx), floor(Int, sy)
+		fx, fy = sx - x0, sy - y0
+		for band in 1:bands
+			value(a, b) = 0 <= a < w && 0 <= b < h ? Float64(image[band, a + 1, b + 1]) : Float64(border)
+			v = (1 - fy) * ((1 - fx) * value(x0, y0) + fx * value(x0 + 1, y0)) +
+				fy * ((1 - fx) * value(x0, y0 + 1) + fx * value(x0 + 1, y0 + 1))
+			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
 		end
 	end
 	out

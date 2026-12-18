@@ -1,6 +1,5 @@
 # Ported in part from PaddleOCR 3.8 and PaddleX 3.8 (paddlex/inference/models/text_recognition/processors.py), Copyright
-# PaddlePaddle Authors, Apache License 2.0, and from OpenCV 4.10 (modules/imgproc/src/resize.cpp), Apache License 2.0:
-# see NOTICE.md.
+# PaddlePaddle Authors, Apache License 2.0: see NOTICE.md.
 # The PP-OCRv6 recognition models PaddlePaddle publishes, as safetensors files with the names of the Transformers port
 # (huggingface.co/PaddlePaddle, PP-OCRv6_medium_rec_safetensors), read into Seshat's port of PP-OCRv6 (ppocr.jl), whose
 # network is the same: the token mixer of each block that keeps its size is there one depthwise convolution with a
@@ -8,51 +7,6 @@
 # The lines are prepared as PaddleOCR prepares them (`OCRReisizeNormImg`): in blue, green and red, scaled to 48 pixels
 # high by OpenCV's bilinear `resize`, each value x / 255 less 0.5 and divided by 0.5, and padded with zeros at the right
 # to 320 columns at least, or on the canvas the model card of a published model gives (`PADDLEOCR_CANVASES`).
-
-"""
-The coefficients of OpenCV's `resize` of an axis of `n` pixels to `m` by bilinear interpolation (`INTER_LINEAR`), for
-each output pixel: the two input pixels it reads (from 1) and their weights, in 2048ths, each rounded from single
-precision as OpenCV rounds it. At the ends of a row (`ends`), a pixel outside the image takes the weight of the
-nearest pixel alone; along a column, the weights are kept and the rows read are those of the image nearest, as OpenCV
-4.10 computes them.
-"""
-function opencv_coefficients(n::Int, m::Int, ends::Bool)
-	scale = n / m
-	first, second, w0, w1 = (Vector{Int}(undef, m) for _ in 1:4)
-	for d in 0:m - 1
-		f = Float32((d + 0.5) * scale - 0.5)
-		s = floor(Int, f)
-		f -= Float32(s)
-		if ends
-			s < 0 && ((f, s) = (0.0f0, 0))
-			s >= n - 1 && ((f, s) = (0.0f0, n - 1))
-		end
-		first[d + 1], second[d + 1] = clamp(s, 0, n - 1) + 1, clamp(s + 1, 0, n - 1) + 1
-		w0[d + 1], w1[d + 1] = round(Int, (1.0f0 - f) * 2048.0f0), round(Int, f * 2048.0f0)
-	end
-	first, second, w0, w1
-end
-
-"""
-The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` scales an image of
-bytes in colour by bilinear interpolation: the rows first, in integers, then the columns, each sum rounded as its
-vectorised code rounds it, `((r0 >> 4) w0 >> 16) + ((r1 >> 4) w1 >> 16) + 2 >> 2`.
-"""
-function opencv_resize(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
-	bands, w, h = size(image)
-	x0, x1, a0, a1 = opencv_coefficients(w, width, true)
-	y0, y1, b0, b1 = opencv_coefficients(h, height, false)
-	rows = Array{Int}(undef, bands, width, h)
-	@inbounds for y in 1:h, x in 1:width, b in 1:bands
-		rows[b, x, y] = Int(image[b, x0[x], y]) * a0[x] + Int(image[b, x1[x], y]) * a1[x]
-	end
-	out = Array{UInt8}(undef, bands, width, height)
-	@inbounds for y in 1:height, x in 1:width, b in 1:bands
-		v = (((rows[b, x, y0[y]] >> 4) * b0[y]) >> 16) + (((rows[b, x, y1[y]] >> 4) * b1[y]) >> 16) + 2
-		out[b, x, y] = clamp(v >> 2, 0, 255)
-	end
-	out
-end
 
 """
 The canvases of the published PP-OCRv6 recognition models whose model cards prepare a line otherwise than PaddleOCR,

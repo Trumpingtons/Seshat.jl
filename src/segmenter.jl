@@ -131,21 +131,20 @@ function segmentation_input(model::BaselineSegmenter, image::Array{UInt8, 3})
 end
 
 """
-	network_output(model, input; torch_threads=1) -> Array{Float32, 3}
+	network_output(model, input) -> Array{Float32, 3}
 
 The output of the network of `model` on `input` (the `input` of what `segmentation_input` makes, or all of it): one map of logits (width, height)
-for each class, at the network's own resolution, as PyTorch computes it with `torch_threads` threads.
+for each class, at the network's own resolution.
 """
-function network_output(model::BaselineSegmenter, input::Array{Float32, 4}; torch_threads::Int = 1)
+function network_output(model::BaselineSegmenter, input::Array{Float32, 4})
 	x = input
 	for layer in model.layers
-		x = layer isa GroupNorm ? layer(x; torch_threads) : layer(x)
+		x = layer(x)
 	end
 	x[:, :, :, 1]
 end
 
-network_output(model::BaselineSegmenter, prepared::NamedTuple; torch_threads::Int = 1) =
-	network_output(model, prepared.input; torch_threads)
+network_output(model::BaselineSegmenter, prepared::NamedTuple) = network_output(model, prepared.input)
 
 """
 PyTorch's nearest index (`F.interpolate`, mode "nearest") of output `index` (from 0) when `insize` values are

@@ -461,15 +461,14 @@ end
 
 """
 The words model `k` of `model` reads on the grey line `grey`: the line scaled to the height of its network, read by
-it (inverted too when it is unsure), and decoded by Tesseract's beam search with the lexicon `dict` (or none, `nothing`);
-`exact` as [`tess_forward`](@ref).
+it (inverted too when it is unsure), and decoded by Tesseract's beam search with the lexicon `dict` (or none, `nothing`).
 """
-function tess_read_line(model::TesseractRecogniser, k::Int, grey::AbstractMatrix{UInt8}, dict; exact::Bool = false)
+function tess_read_line(model::TesseractRecogniser, k::Int, grey::AbstractMatrix{UInt8}, dict)
 	m = model.models[k]
 	prepared = tess_prepare(m, grey)
 	prepared === nothing && return TessResult[]
 	pix, factor = prepared
-	output, _, _ = tess_outputs(m, pix; exact)
+	output, _, _ = tess_outputs(m, pix)
 	search = TessBeamSearch(m, dict)
 	tess_decode!(search, output)
 	tess_results(model, k, tess_words(search, Float32(tess_x_scale(m.network)) / factor), dict)
@@ -477,7 +476,7 @@ end
 
 """
 	recognise(model::TesseractRecogniser, image, lines; lexicon = :model, reorder = true, base_direction = nothing,
-		colours = true, red_share = 0.5, exact = false) -> Vector{Prediction}
+		colours = true, red_share = 0.5) -> Vector{Prediction}
 
 The text each of `lines` of `image` reads, as Tesseract reads a line, in Julia: each line cut out as Tesseract cuts it
 (`line_cut`), in grey, scaled to the height of each model's network, read by it, and read again inverted if it is unsure
@@ -489,12 +488,10 @@ and `last` the columns of the line image it spans; a space parts the words but t
 `reorder`, `base_direction`, `colours` and `red_share` are those of `recognise`. A line the models cannot read gives an
 empty prediction. The lines are read on Julia's threads. The network's sums are taken as Seshat's other models take
 them, through the matrix library of the session (Accelerate on macOS, oneMKL on Intel and AMD processors, else OpenBLAS), each
-layer's rows on Julia's threads, so that its outputs differ from Tesseract's in the last digits of single precision;
-`exact = true` takes every sum in Tesseract's own order, so that they are Tesseract's to the bit, and slower.
+layer's rows on Julia's threads.
 """
 function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
-		reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5,
-		exact::Bool = false)
+		reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
 	dicts, decoding = tesseract_lexicons(model, lexicon)
@@ -511,7 +508,7 @@ function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::Ab
 		grey = cut === nothing ? nothing : line_image(model, cut)
 		cuts[i] = grey === nothing ? nothing : cut
 		for k in 1:count
-			readings[k, i] = grey === nothing ? TessResult[] : tess_read_line(model, k, grey, dicts[k]; exact)
+			readings[k, i] = grey === nothing ? TessResult[] : tess_read_line(model, k, grey, dicts[k])
 		end
 	end
 	# The words of each line, in the order of the lines, as the model that read a line is tried first on the next

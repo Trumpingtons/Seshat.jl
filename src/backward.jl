@@ -103,7 +103,7 @@ end
 function layer_forward(layer::GroupNorm, x::Array{Float32, 4}, len::Int, seed, k::Int)
 	# over the line's own columns, as Kraken's GroupNorm in training; a channels-last tensor's moments with one of
 	# PyTorch's threads, as in recognition
-	y, means, rstds = line_normalise(layer, x, len, 1)
+	y, means, rstds = line_normalise(layer, x, len)
 	y, len, (x, means, rstds, clamp(len, 1, size(x, 1)))
 end
 

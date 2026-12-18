@@ -555,31 +555,17 @@ function trocr_input(network::TrOCRNetwork, image::AbstractArray{<:Real, 3})
 end
 
 """
-The exponential of `x`, as Cephes' `expf` computes it, within 2 ulp: `2^k exp(r)`, `k` the nearest integer to
-`x / log 2` and `exp(r)` a polynomial of degree 7; without the table of Julia's `exp`, so that the compiler computes it
-for several numbers at once. `x` is taken between -87 and 88: below, a result of about 1e-38 in place of a smaller one.
-"""
-@inline function trocr_exp(x::Float32)
-	x = clamp(x, -87.0f0, 88.0f0)
-	k = round(x * 1.442695f0)
-	r = muladd(k, 2.1219444f-4, muladd(k, -0.6933594f0, x))
-	p = muladd(muladd(muladd(muladd(muladd(muladd(1.9875691f-4, r, 1.3981999f-3), r, 8.333452f-3), r, 4.1665796f-2), r,
-		0.16666666f0), r, 0.5f0), r * r, r + 1.0f0)
-	reinterpret(Float32, reinterpret(Int32, p) + (unsafe_trunc(Int32, k) << 23))
-end
-
-"""
-The softmax of each column of `s`, in place, its exponentials by `trocr_exp`: by a loop on the CPU, by reductions and
+The softmax of each column of `s`, in place: by a loop on the CPU, by reductions and
 broadcasts on a device ([`softmax_columns!`](@ref)).
 """
 function trocr_softmax!(s::AbstractMatrix)
-	host_array(s) || return softmax_columns!(s, trocr_exp)
+	host_array(s) || return softmax_columns!(s)
 	@inbounds for j in axes(s, 2)
 		column = view(s, :, j)
 		m = maximum(column)
 		total = 0.0f0
 		@simd for i in eachindex(column)
-			e = trocr_exp(column[i] - m)
+			e = exp(column[i] - m)
 			column[i] = e
 			total += e
 		end
@@ -622,32 +608,20 @@ The gradient of the scores of a softmax over each column from `dP`, that of its 
 softmax_backward!(dP::AbstractMatrix, P::AbstractMatrix, scale = 1.0f0) = (dP .= P .* (dP .- sum(P .* dP; dims = 1)) .* scale)
 
 """
-The error function of `x`, by formula 7.1.26 of Abramowitz and Stegun, within 1.5e-7 of it: arithmetic and an
-exponential, which the compiler computes for several numbers at once, where `SpecialFunctions.erf` takes one at a time.
-"""
-@inline function trocr_erf(x::Float32)
-	a = abs(x)
-	t = 1.0f0 / muladd(0.3275911f0, a, 1.0f0)
-	p = ((((1.061405429f0 * t - 1.453152027f0) * t + 1.421413741f0) * t - 0.284496736f0) * t + 0.254829592f0) * t
-	copysign(1.0f0 - p * trocr_exp(-a * a), x)
-end
-
-"""
-The GELU of TrOCR, `x / 2 (1 + erf(x / √2))`, of each element of `y`, in place, its erf by `trocr_erf`, within 5e-7 of
-PyTorch's exact GELU: by a loop with the formula written in it on the CPU, where `elementwise!` takes 1.4% longer, and
-a broadcast of [`trocr_gelu`](@ref) on a device.
+The GELU of TrOCR, `x / 2 (1 + erf(x / √2))`, of each element of `y`, in place: by a loop on the CPU and a broadcast
+of [`trocr_gelu`](@ref) on a device.
 """
 function trocr_gelu!(y::AbstractArray)
 	host_array(y) || return (y .= trocr_gelu.(y))
 	@inbounds @simd for i in eachindex(y)
 		v = y[i]
-		y[i] = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
+		y[i] = v * 0.5f0 * (1.0f0 + SpecialFunctions.erf(v * 0.70710677f0))
 	end
 	y
 end
 
-"""The GELU of TrOCR of `v`, `v / 2 (1 + erf(v / √2))`, its erf by `trocr_erf`."""
-@inline trocr_gelu(v) = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
+"""The GELU of TrOCR of `v`, `v / 2 (1 + erf(v / √2))`."""
+@inline trocr_gelu(v) = v * 0.5f0 * (1.0f0 + SpecialFunctions.erf(v * 0.70710677f0))
 
 """
 The arrays of `trocr_encode` for up to `lines` lines: made once for the lines of a page, of which each group of lines

@@ -1,8 +1,8 @@
 # Ported in part from PaddleOCR 3.8 and PaddleX 3.8 (paddlex/inference/models/text_detection/processors.py,
 # paddlex/inference/pipelines/components/common/crop_image_regions.py and sort_boxes.py), Copyright PaddlePaddle
 # Authors, Apache License 2.0; from Transformers 5 (models/pp_ocrv6_medium_det and pp_lcnet_v4), Copyright The
-# HuggingFace Team, Apache License 2.0; from OpenCV 4.10 (modules/imgproc/src/rotcalipers.cpp, imgwarp.cpp and
-# imgproc.hpp), Apache License 2.0; and from Clipper 6.4.2 (ClipperOffset, used by pyclipper), Copyright Angus Johnson,
+# HuggingFace Team, Apache License 2.0; following OpenCV 5.1 (modules/imgproc/src/imgwarp.cpp), Apache License 2.0;
+# and from Clipper 6.4.2 (ClipperOffset, used by pyclipper), Copyright Angus Johnson,
 # Boost Software License 1.0: see NOTICE.md.
 #
 # PP-OCRv6's text detection, PaddlePaddle's PP-OCRv6_medium_det, as PaddleOCR's OCR pipeline runs it. The page, in
@@ -168,211 +168,11 @@ function db_input(image::AbstractArray{UInt8, 3}; limit_side_len::Int = 64, max_
 	x
 end
 
-# The rectangle of least area around a set of points, as OpenCV's minAreaRect finds it, by rotating calipers around
-# their convex hull, in single precision; and its corners, as boxPoints gives them
-
-"""
-One chain of OpenCV's Sklansky hull: the indices (from 0) of the points `p` (sorted by x, then y) from `start` towards
-`stop`, kept as `Sklansky_` keeps them, with the index after the last at the end; and their number.
-"""
-function sklansky_chain(p::Vector{NTuple{2, Float32}}, start::Int, stop::Int, nsign::Int, sign2::Int)
-	at(i) = p[i + 1]
-	(start == stop || at(start) == at(stop)) && return [start], 1
-	incr = stop > start ? 1 : -1
-	pprev, pcur = start, start + incr
-	pnext = pcur + incr
-	stack = zeros(Int, length(p) + 3)
-	stack[1:3] = [pprev, pcur, pnext]
-	size = 3
-	after = stop + incr
-	while pnext != after
-		cury, nexty = Float64(at(pcur)[2]), Float64(at(pnext)[2])
-		by = nexty - cury
-		if sign(by) != nsign
-			ax, bx = Float64(at(pcur)[1]) - at(pprev)[1], Float64(at(pnext)[1]) - at(pcur)[1]
-			ay = cury - at(pprev)[2]
-			convexity = ay * bx - ax * by
-			if sign(convexity) == sign2 && (ax != 0 || ay != 0)
-				pprev, pcur = pcur, pnext
-				pnext += incr
-				stack[size + 1] = pnext
-				size += 1
-			elseif pprev == start
-				pcur = pnext
-				stack[2] = pcur
-				pnext += incr
-				stack[3] = pnext
-			else
-				stack[size - 1] = pnext
-				pcur = pprev
-				pprev = stack[size - 3]
-				size -= 1
-			end
-		else
-			pnext += incr
-			stack[size] = pnext
-		end
-	end
-	stack[1:size], size - 1
-end
-
-"""
-The convex hull of the points `points` (x, y), as OpenCV's `convexHull` gives it (not clockwise, as points): Sklansky's
-algorithm on the points sorted by x, then y, its start shifted, when it can, so that the points' indices in `points`
-rise or fall along it.
-"""
-function convex_hull(points::Vector{NTuple{2, Float32}})
-	total = length(points)
-	total == 0 && return NTuple{2, Float32}[]
-	order = sortperm(points)
-	p = points[order]
-	miny = maxy = 0
-	for i in 1:total - 1
-		y = p[i + 1][2]
-		p[miny + 1][2] > y && (miny = i)
-		p[maxy + 1][2] < y && (maxy = i)
-	end
-	p[1] == p[total] && return [p[1]]
-	hull = Int[]
-	tl, tl_count = sklansky_chain(p, 0, maxy, -1, 1)
-	tr, tr_count = sklansky_chain(p, total - 1, maxy, -1, -1)
-	tl, tr, tl_count, tr_count = tr, tl, tr_count, tl_count
-	append!(hull, tl[1:tl_count - 1])
-	append!(hull, tr[tr_count:-1:2])
-	stop_index = tr_count > 2 ? tr[2] : tl_count > 2 ? tl[tl_count - 1] : -1
-	bl, bl_count = sklansky_chain(p, 0, miny, 1, -1)
-	br, br_count = sklansky_chain(p, total - 1, miny, 1, 1)
-	if stop_index >= 0
-		check = bl_count > 2 ? bl[2] : bl_count + br_count > 3 ? br[3] : -1
-		if check == stop_index || (0 <= check < total && p[check + 1] == p[stop_index + 1])
-			bl_count, br_count = min(bl_count, 2), min(br_count, 2)
-		end
-	end
-	append!(hull, bl[1:bl_count - 1])
-	append!(hull, br[br_count:-1:2])
-	index = [order[k + 1] for k in hull]
-	n = length(index)
-	if n >= 3
-		lo = hi = 1
-		rises = 0
-		for i in 2:n
-			rises += index[i - 1] < index[i]
-			rises > 1 && rises <= i - 3 && break
-			index[i] < index[lo] && (lo = i)
-			index[i] > index[hi] && (hi = i)
-		end
-		distance = abs(hi - lo)
-		if (distance == 1 || distance == n - 1) && (rises <= 1 || rises >= n - 2)
-			ascending = mod(hi, n) + 1 == lo
-			first = ascending ? lo : hi
-			if first > 1
-				shifted = circshift(index, 1 - first)
-				if all(ascending == (shifted[i] < shifted[i + 1]) for i in 1:n - 1)
-					index = shifted
-				end
-			end
-		end
-	end
-	points[index]
-end
-
-"""
-The rectangle of least area around `points`, as OpenCV's `minAreaRect` gives it: its centre, its width and height, and
-its angle in degrees.
-"""
-function min_area_rect(points::Vector{NTuple{2, Float32}})
-	hull = convex_hull(points)
-	n = length(hull)
-	if n <= 2
-		n == 0 && return ((0.0f0, 0.0f0), (0.0f0, 0.0f0), 0.0f0)
-		n == 1 && return (hull[1], (0.0f0, 0.0f0), 0.0f0)
-		dx, dy = Float64(hull[2][1]) - hull[1][1], Float64(hull[2][2]) - hull[1][2]
-		return (((hull[1][1] + hull[2][1]) * 0.5f0, (hull[1][2] + hull[2][2]) * 0.5f0), (Float32(sqrt(dx^2 + dy^2)), 0.0f0),
-			Float32(Float64(Float32(atan(dy, dx)) * 180.0f0) / pi))
-	end
-	vx, vy, inv_length = zeros(Float32, n), zeros(Float32, n), zeros(Float32, n)
-	left = bottom = right = top = 1
-	left_x = right_x = hull[1][1]
-	top_y = bottom_y = hull[1][2]
-	for i in 1:n
-		p0, p1 = hull[i], hull[i == n ? 1 : i + 1]
-		p0[1] < left_x && ((left_x, left) = (p0[1], i))
-		p0[1] > right_x && ((right_x, right) = (p0[1], i))
-		p0[2] > top_y && ((top_y, top) = (p0[2], i))
-		p0[2] < bottom_y && ((bottom_y, bottom) = (p0[2], i))
-		dx, dy = Float64(p1[1]) - p0[1], Float64(p1[2]) - p0[2]
-		vx[i], vy[i] = Float32(dx), Float32(dy)
-		inv_length[i] = Float32(1 / sqrt(dx^2 + dy^2))
-	end
-	# the hull's orientation, from the first turn that is not straight
-	orientation = 0.0f0
-	ax, ay = Float64(vx[n]), Float64(vy[n])
-	for i in 1:n
-		bx, by = Float64(vx[i]), Float64(vy[i])
-		convexity = ax * by - ay * bx
-		if convexity != 0
-			orientation = convexity > 0 ? 1.0f0 : -1.0f0
-			break
-		end
-		ax, ay = bx, by
-	end
-	base_a, base_b = orientation, 0.0f0
-	seq = [bottom, right, top, left]
-	minarea = floatmax(Float32)
-	best = (0, 0.0f0, 0.0f0, 0.0f0, 0.0f0, 0)
-	for _ in 1:n
-		# the caliper whose edge turns least: the edges turned to the first caliper's side, the one to the right of
-		# the others, by the sign of a cross product
-		turned = ((vx[seq[1]], vy[seq[1]]), (vy[seq[2]], -vx[seq[2]]), (-vx[seq[3]], -vy[seq[3]]), (-vy[seq[4]], vx[seq[4]]))
-		main = 1
-		for i in 2:4
-			v, w = turned[i], turned[main]
-			v[2] * w[1] + -v[1] * w[2] < 0 && (main = i)
-		end
-		k = seq[main]
-		lead_x, lead_y = vx[k] * inv_length[k], vy[k] * inv_length[k]
-		base_a, base_b = main == 1 ? (lead_x, lead_y) : main == 2 ? (lead_y, -lead_x) : main == 3 ? (-lead_x, -lead_y) : (-lead_y, lead_x)
-		seq[main] = seq[main] == n ? 1 : seq[main] + 1
-		dx, dy = hull[seq[2]][1] - hull[seq[4]][1], hull[seq[2]][2] - hull[seq[4]][2]
-		width = dx * base_a + dy * base_b
-		dx, dy = hull[seq[3]][1] - hull[seq[1]][1], hull[seq[3]][2] - hull[seq[1]][2]
-		height = -dx * base_b + dy * base_a
-		area = width * height
-		if area <= minarea
-			minarea = area
-			best = (seq[4], base_a, width, base_b, height, seq[1])
-		end
-	end
-	leftmost, a1, width, b1, height, lowest = best
-	a2, b2 = -b1, a1
-	c1 = a1 * hull[leftmost][1] + hull[leftmost][2] * b1
-	c2 = a2 * hull[lowest][1] + hull[lowest][2] * b2
-	idet = 1.0f0 / (a1 * b2 - a2 * b1)
-	px, py = (c1 * b2 - c2 * b1) * idet, (a1 * c2 - a2 * c1) * idet
-	o1 = (a1 * width, b1 * width)
-	o2 = (a2 * height, b2 * height)
-	centre = (px + (o1[1] + o2[1]) * 0.5f0, py + (o1[2] + o2[2]) * 0.5f0)
-	size = (Float32(sqrt(Float64(o1[1])^2 + Float64(o1[2])^2)), Float32(sqrt(Float64(o2[1])^2 + Float64(o2[2])^2)))
-	angle = Float32(atan(Float64(o1[2]), Float64(o1[1])))
-	(centre, size, Float32(Float64(angle * 180.0f0) / pi))
-end
-
-"""The corners of the rectangle `rect` (centre, size, angle in degrees), as OpenCV's `boxPoints` gives them."""
-function box_points(rect)
-	(cx, cy), (w, h), angle = rect
-	radians = Float64(angle) * pi / 180
-	b = Float32(cos(radians)) * 0.5f0
-	a = Float32(sin(radians)) * 0.5f0
-	p1 = (cx - a * h - b * w, cy + b * h - a * w)
-	p2 = (cx + a * h - b * w, cy - b * h - a * w)
-	[p1, p2, (2cx - p1[1], 2cy - p1[2]), (2cx - p2[1], 2cy - p2[2])]
-end
-
 """
 The corners of the rectangle of least area around `points`, in PaddleOCR's order (`get_mini_boxes`): the two of least
 x on the left, the upper first, the two others on the right, from the upper; and its shorter side.
 """
-function mini_box(points::Vector{NTuple{2, Float32}})
+function mini_box(points::AbstractVector{<:NTuple{2, Real}})
 	rect = min_area_rect(points)
 	p = sort(box_points(rect); by = first)
 	first_left, last_left = p[2][2] > p[1][2] ? (1, 2) : (2, 1)
@@ -385,7 +185,7 @@ The mean probability of `probability` (width, height) within the box `box` (its 
 `box_score_fast` takes it: over the pixels of the box's bounding rectangle inside the box, its corners truncated to
 whole pixels.
 """
-function box_score(probability::AbstractMatrix{Float32}, box::Vector{NTuple{2, Float32}})
+function box_score(probability::AbstractMatrix{Float32}, box::AbstractVector{<:NTuple{2, Real}})
 	w, h = size(probability)
 	xs, ys = first.(box), last.(box)
 	xmin, xmax = clamp(floor(Int, minimum(xs)), 0, w - 1), clamp(ceil(Int, maximum(xs)), 0, w - 1)
@@ -579,7 +379,7 @@ function db_boxes(probability::AbstractMatrix{Float32}, width::Int, height::Int;
 		perimeter = sum(i -> hypot(Float64(box[i == 4 ? 1 : i + 1][1]) - box[i][1], Float64(box[i == 4 ? 1 : i + 1][2]) - box[i][2]), 1:4)
 		expanded = clipper_offset(box, abs(area) / 2 * unclip_ratio / perimeter)
 		length(expanded) < 3 && continue
-		wide, side = mini_box([(Float32(x), Float32(y)) for (x, y) in expanded])
+		wide, side = mini_box(expanded)
 		side < 5 && continue
 		push!(boxes, [(clamp(Int(round(x * sx)), 0, width), clamp(Int(round(y * sy)), 0, height)) for (x, y) in wide])
 		push!(scores, score)
@@ -605,78 +405,34 @@ end
 # of least area around the line's corners, straightened by a perspective transform with OpenCV's bicubic
 # interpolation, its edges repeated, and turned a quarter to the left when it is half as high again as it is wide
 
-"""OpenCV's bicubic weights (`interpolateCubic`, A = -0.75) of the four pixels around the fraction `x`."""
-function cubic_weights(x::Float32)
-	A = -0.75f0
-	c0 = ((A * (x + 1) - 5A) * (x + 1) + 8A) * (x + 1) - 4A
-	c1 = ((A + 2) * x - (A + 3)) * x * x + 1
-	c2 = ((A + 2) * (1 - x) - (A + 3)) * (1 - x) * (1 - x) + 1
-	(c0, c1, c2, 1.0f0 - c0 - c1 - c2)
-end
-
-"""
-OpenCV's table of bicubic weights in fixed point (`initInterTab2D`): for each of 32 by 32 fractions of a pixel, the
-16 weights of the pixels around it, in 32768ths, their sum made exactly 32768 at the largest or smallest of the
-middle four.
-"""
-const CUBIC_TABLE = let
-	table = Array{Int}(undef, 16, 32 * 32)
-	for fy in 0:31, fx in 0:31
-		wy, wx = cubic_weights(fy / 32.0f0), cubic_weights(fx / 32.0f0)
-		t = [round(Int, wy[k1] * wx[k2] * 32768.0f0) for k2 in 1:4, k1 in 1:4]
-		diff = sum(t) - 32768
-		if diff != 0
-			small = large = (3, 3)
-			for k1 in 3:4, k2 in 3:4
-				if t[k2, k1] < t[small...]
-					small = (k2, k1)
-				elseif t[k2, k1] > t[large...]
-					large = (k2, k1)
-				end
-			end
-			diff < 0 ? (t[large...] -= diff) : (t[small...] -= diff)
-		end
-		table[:, fy * 32 + fx + 1] = vec(t)
-	end
-	table
-end
-
 """
 The perspective transform from the corners `corners` to those of a rectangle of `width` by `height`, as OpenCV's
 `getPerspectiveTransform` finds it (`perspective_transform`).
 """
-perspective_transform(corners::Vector{NTuple{2, Float32}}, width::Int, height::Int) = perspective_transform(corners,
-	[(0.0f0, 0.0f0), (Float32(width), 0.0f0), (Float32(width), Float32(height)), (0.0f0, Float32(height))])
-
-"""The inverse of the 3 by 3 matrix `m`, by its cofactors, as OpenCV's `invert` finds it."""
-function invert3(m::Matrix{Float64})
-	d = m[1, 1] * (m[2, 2] * m[3, 3] - m[2, 3] * m[3, 2]) - m[1, 2] * (m[2, 1] * m[3, 3] - m[2, 3] * m[3, 1]) +
-		m[1, 3] * (m[2, 1] * m[3, 2] - m[2, 2] * m[3, 1])
-	d = 1 / d
-	[(m[2, 2] * m[3, 3] - m[2, 3] * m[3, 2]) * d (m[1, 3] * m[3, 2] - m[1, 2] * m[3, 3]) * d (m[1, 2] * m[2, 3] - m[1, 3] * m[2, 2]) * d;
-		(m[2, 3] * m[3, 1] - m[2, 1] * m[3, 3]) * d (m[1, 1] * m[3, 3] - m[1, 3] * m[3, 1]) * d (m[1, 3] * m[2, 1] - m[1, 1] * m[2, 3]) * d;
-		(m[2, 1] * m[3, 2] - m[2, 2] * m[3, 1]) * d (m[1, 2] * m[3, 1] - m[1, 1] * m[3, 2]) * d (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) * d]
-end
+perspective_transform(corners::AbstractVector{<:NTuple{2, Real}}, width::Int, height::Int) = perspective_transform(corners,
+	[(0.0, 0.0), (Float64(width), 0.0), (Float64(width), Float64(height)), (0.0, Float64(height))])
 
 """
 The quadrilateral `corners` of `image` (bands, width, height), PaddleOCR's order, straightened to a rectangle of
-`width` by `height` pixels as OpenCV's `warpPerspective` does with bicubic interpolation and its edges repeated: the
-perspective transform from the rectangle to the corners, each pixel's place in fixed point of 32nds of a pixel as
-OpenCV finds it on Arm processors (`warp_places`).
+`width` by `height` pixels as OpenCV's `warpPerspective` does with bicubic interpolation and its edges repeated: each
+pixel from the sixteen around its place in `image`, through the perspective transform from the rectangle to the corners.
 """
-function warp_perspective(image::AbstractArray{UInt8, 3}, corners::Vector{NTuple{2, Float32}}, width::Int, height::Int)
-	m = invert3(perspective_transform(corners, width, height))
+function warp_perspective(image::AbstractArray{UInt8, 3}, corners::AbstractVector{<:NTuple{2, Real}}, width::Int, height::Int)
+	m = LinearAlgebra.inv(perspective_transform(corners, width, height))
 	bands, w, h = size(image)
 	out = Array{UInt8}(undef, bands, width, height)
-	warp_places(m, width, height) do x, y, X, Y
-		ix, iy = X >> 5, Y >> 5
-		weights = view(CUBIC_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
-		@inbounds for band in 1:bands
-			total = 0
+	@inbounds for y in 0:height - 1, x in 0:width - 1
+		sx, sy = source_place(m, x, y)
+		isfinite(sx) && isfinite(sy) || (sx = sy = 0.0)
+		sx, sy = clamp(sx, -2.0, w + 1.0), clamp(sy, -2.0, h + 1.0)
+		ix, iy = floor(Int, sx), floor(Int, sy)
+		wx, wy = cubic_weights(sx - ix), cubic_weights(sy - iy)
+		for band in 1:bands
+			total = 0.0
 			for k1 in 0:3, k2 in 0:3
-				total += Int(image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1]) * weights[k1 * 4 + k2 + 1]
+				total += image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1] * (wy[k1 + 1] * wx[k2 + 1])
 			end
-			out[band, x + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
+			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, total), 0, 255))
 		end
 	end
 	out
@@ -688,7 +444,7 @@ rectangle of least area around them straightened (`warp_perspective`), as wide a
 a quarter to the left when it is half as high again as it is wide; `nothing` when it has no width or height.
 """
 function paddle_crop(image::AbstractArray{UInt8, 3}, corners::Vector{NTuple{2, Int}})
-	box, _ = mini_box([(Float32(x), Float32(y)) for (x, y) in corners])
+	box, _ = mini_box(corners)
 	side(p, q) = sqrt((p[1] - q[1])^2 + (p[2] - q[2])^2)
 	width = trunc(Int, max(side(box[1], box[2]), side(box[3], box[4])))
 	height = trunc(Int, max(side(box[1], box[4]), side(box[2], box[3])))

@@ -901,7 +901,7 @@ end
 		layer = Seshat.Convolution(cases[1][1], bias, (1, 1), (1, 1), :relu)
 		norm = Seshat.BatchNorm(randn(rng, Float32, 4), rand(rng, Float32, 4) .+ 0.5f0, randn(rng, Float32, 4), randn(rng, Float32, 4), 1.0f-5)
 		groupnorm, dy = Seshat.GroupNorm(2, randn(rng, Float32, 4), randn(rng, Float32, 4)), randn(rng, Float32, size(x))
-		ny, nmeans, nrstds = Seshat.normalise(groupnorm, x, 1)
+		ny, nmeans, nrstds = Seshat.normalise(groupnorm, x)
 		gn = Seshat.GroupNorm(2, zeros(Float32, 4), zeros(Float32, 4))
 		ndx = Seshat.layer_backward!(gn, groupnorm, (x, nmeans, nrstds, size(x, 1)), dy, false)
 		pooled = NNlib.maxpool(x, (3, 2); stride = (1, 1))

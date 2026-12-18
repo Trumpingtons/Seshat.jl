@@ -1,6 +1,6 @@
 # Ported in part from Pillow 13, Copyright Secret Labs AB, Fredrik Lundh, Jeffrey 'Alex' Clark and contributors, MIT-CMU License: see NOTICE.md.
-# The operations of Pillow 13 that Kraken 7.2 uses to prepare a line image, computed as Pillow's C code computes them
-# (libImaging/Draw.c, Geometry.c, Resample.c, Convert.c, GetBBox.c), so that a line comes out with the same pixels.
+# The operations of Pillow 13 that Kraken 7.2 uses to prepare a line image, as Pillow's C code defines them
+# (libImaging/Draw.c, Geometry.c, Resample.c, Convert.c, GetBBox.c), computed in Julia's own arithmetic.
 # An image is an array of bytes (bands, width, height), pixel (x, y), counted from 0 as Pillow counts, at
 # [:, x + 1, y + 1]; it has one band (grey) or three (RGB).
 
@@ -26,16 +26,16 @@ struct Edge
 	ymin::Int
 	xmax::Int
 	ymax::Int
-	dx::Float32
+	dx::Float64
 end
 
 function Edge(x0::Int, y0::Int, x1::Int, y1::Int; xmin = min(x0, x1), xmax = max(x0, x1))
-	dx = y0 == y1 ? 0.0f0 : Float32(x1 - x0) / Float32(y1 - y0)
+	dx = y0 == y1 ? 0.0 : (x1 - x0) / (y1 - y0)
 	Edge(x0, y0, xmin, min(y0, y1), xmax, max(y0, y1), dx)
 end
 
-roundup(f::Float32) = f >= 0 ? Int(floor(Float64(f + 0.5f0))) : -Int(floor(Float64(abs(f) + 0.5f0)))
-rounddown(f::Float32) = f >= 0 ? Int(ceil(Float64(f - 0.5f0))) : -Int(ceil(Float64(abs(f) - 0.5f0)))
+roundup(f::Float64) = f >= 0 ? floor(Int, f + 0.5) : -floor(Int, abs(f) + 0.5)
+rounddown(f::Float64) = f >= 0 ? ceil(Int, f - 0.5) : -ceil(Int, abs(f) - 0.5)
 
 """
 	polygon_mask(points, width, height) -> BitMatrix
@@ -83,10 +83,9 @@ function polygon_mask(points::AbstractVector{<:NTuple{2, Integer}}, width::Int, 
 	end
 	ymin = max(ymin, 0)
 	ymax = min(ymax, height)
-	# one rounding, as Pillow's wheels for Apple silicon compute (y - y0) * dx + x0: their compiler fuses it (an FMA)
-	at(e, y) = fma(Float32(y - e.y0), e.dx, Float32(e.x0))
+	at(e, y) = (y - e.y0) * e.dx + e.x0
 	for y in ymin:ymax
-		xx = Float32[]
+		xx = Float64[]
 		for (i, current) in enumerate(table)
 			current.ymin <= y <= current.ymax || continue
 			push!(xx, at(current, y))
@@ -104,9 +103,9 @@ function polygon_mask(points::AbstractVector{<:NTuple{2, Integer}}, width::Int, 
 						if other.ymin <= y + offset <= other.ymax
 							adjacent_other = at(other, y + offset)
 							if xx[end] > adjacent + 1 && xx[end] > adjacent_other + 1
-								xx[end] = round(Float32(max(Float64(adjacent), Float64(adjacent_other))), RoundNearestTiesAway) + 1
+								xx[end] = round(max(adjacent, adjacent_other), RoundNearestTiesAway) + 1
 							elseif xx[end] < adjacent - 1 && xx[end] < adjacent_other - 1
-								xx[end] = round(Float32(min(Float64(adjacent), Float64(adjacent_other))), RoundNearestTiesAway) - 1
+								xx[end] = round(min(adjacent, adjacent_other), RoundNearestTiesAway) - 1
 							end
 							break
 						end
@@ -164,43 +163,38 @@ function transform_bands!(out::Array{UInt8, 3}, image::Array{UInt8, 3}, box::NTu
 		end
 		xin -= 0.5
 		yin -= 0.5
-		xi = xin < 0 ? Int(floor(xin)) : unsafe_trunc(Int, xin)
-		yi = yin < 0 ? Int(floor(yin)) : unsafe_trunc(Int, yin)
+		xi, yi = floor(Int, xin), floor(Int, yin)
 		dx, dy = xin - xi, yin - yi
 		left, right = clamp(xi, 0, xsize - 1) + 1, clamp(xi + 1, 0, xsize - 1) + 1
 		row = clamp(yi, 0, ysize - 1) + 1
 		below = 0 <= yi + 1 < ysize
 		for band in 1:B
 			a, b = Float64(image[band, left, row]), Float64(image[band, right, row])
-			# a + (b - a) * d with one rounding, as the C of Pillow's wheels for Apple silicon fuses it (an FMA)
-			v1 = fma(b - a, dx, a)
+			v1 = a + (b - a) * dx
 			if below
 				a, b = Float64(image[band, left, yi + 2]), Float64(image[band, right, yi + 2])
-				v2 = fma(b - a, dx, a)
+				v2 = a + (b - a) * dx
 			else
 				v2 = v1
 			end
-			# Pillow casts the double to an unsigned byte, which truncates
-			out[band, x + 1, y + 1] = unsafe_trunc(UInt8, fma(v2 - v1, dy, v1))
+			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, v1 + (v2 - v1) * dy), 0, 255))
 		end
 	end
 	out
 end
 
 """
-Pillow's `transform` of `image` to an image of `width` by `height` by the affine map `a` (six numbers), bilinear. The
-map is fused as Pillow's `affine_transform` is compiled for Apple silicon: `fma(a0, x, a1 * y) + a2`.
+Pillow's `transform` of `image` to an image of `width` by `height` by the affine map `a` (six numbers), bilinear.
 """
 function affine(image::Array{UInt8, 3}, width::Int, height::Int, a::NTuple{6, Float64})
 	# every pixel of the output is written, as the box is the whole image
 	out = Array{UInt8}(undef, size(image, 1), width, height)
-	generic_transform!(out, image, (0, 0, width, height), (x, y) -> (fma(a[1], x, a[2] * y) + a[3], fma(a[4], x, a[5] * y) + a[6]))
+	generic_transform!(out, image, (0, 0, width, height), (x, y) -> (a[1] * x + a[2] * y + a[3], a[4] * x + a[5] * y + a[6]))
 end
 
 """
 Pillow's `transform` of `image` by a mesh, bilinear: each element of `mesh` is an output box (x0, y0, x1, y1) and the
-quadrilateral of the source it is read from (NW, SW, SE and NE corners, eight numbers). The map is fused as Pillow's
-`quad_transform` is compiled for Apple silicon, one FMA for each product added.
+quadrilateral of the source it is read from (NW, SW, SE and NE corners, eight numbers), mapped bilinearly.
 """
 function mesh_transform(image::Array{UInt8, 3}, width::Int, height::Int, mesh)
 	out = zeros(UInt8, size(image, 1), width, height)
@@ -212,7 +206,7 @@ function mesh_transform(image::Array{UInt8, 3}, width::Int, height::Int, mesh)
 		a = (x0, (ne[1] - x0) * as, (sw[1] - x0) * at, (se[1] - sw[1] - ne[1] + x0) * as * at,
 			y0, (ne[2] - y0) * as, (sw[2] - y0) * at, (se[2] - sw[2] - ne[2] + y0) * as * at)
 		generic_transform!(out, image, Tuple(Int.(box)),
-			(x, y) -> (fma(a[4] * x, y, fma(a[3], y, fma(a[2], x, a[1]))), fma(a[8] * x, y, fma(a[7], y, fma(a[6], x, a[5])))))
+			(x, y) -> (a[1] + a[2] * x + a[3] * y + a[4] * x * y, a[5] + a[6] * x + a[7] * y + a[8] * x * y))
 	end
 	out
 end
@@ -251,12 +245,12 @@ function bounding_box(image::Array{UInt8, 3})
 	ymin == typemax(Int) ? nothing : (xmin - 1, ymin - 1, xmax, ymax)
 end
 
-"""Pillow's `convert("L")`: the grey of each pixel (width, height), ITU-R 601-2 in fixed point for an RGB image."""
+"""Pillow's `convert("L")`: the grey of each pixel (width, height), ITU-R 601-2 for an RGB image, rounded."""
 function grey(image::Array{UInt8, 3})
 	size(image, 1) == 1 && return image[1, :, :]
 	map(CartesianIndices((size(image, 2), size(image, 3)))) do i
 		r, g, b = Int(image[1, i]), Int(image[2, i]), Int(image[3, i])
-		UInt8((r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16)
+		UInt8(min(255, round(Int, 0.299r + 0.587g + 0.114b)))
 	end
 end
 
@@ -281,79 +275,65 @@ bilinear(x::Float64) = abs(x) < 1.0 ? 1.0 - abs(x) : 0.0
 """Pillow's filters Seshat resamples by, each its function and its support."""
 const PILLOW_FILTERS = Dict(:lanczos => (lanczos, 3.0), :bicubic => (bicubic, 2.0), :bilinear => (bilinear, 1.0))
 
-const PRECISION_BITS = 32 - 8 - 2
-
 """
-The bounds (first input, number of inputs) and the fixed-point coefficients of each of `outsize` outputs resampled
-from `insize` inputs by Pillow's filter `filter`, `:lanczos`, `:bicubic` or `:bilinear` (`precompute_coeffs` and
-`normalize_coeffs_8bpc`).
+The bounds (first input, number of inputs) and the weights of each of `outsize` outputs resampled from `insize`
+inputs by Pillow's filter `filter`, `:lanczos`, `:bicubic` or `:bilinear` (`precompute_coeffs`), each output's
+weights summing to 1.
 """
 function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
 	weight, filtersupport = PILLOW_FILTERS[filter]
-	scale = Float64(Float32(insize)) / outsize
+	scale = insize / outsize
 	filterscale = max(scale, 1.0)
 	support = filtersupport * filterscale
-	ksize = Int(ceil(support)) * 2 + 1
+	ksize = ceil(Int, support) * 2 + 1
 	bounds = Vector{NTuple{2, Int}}(undef, outsize)
-	kk = zeros(Int32, ksize, outsize)
-	inverse = 1.0 / filterscale
+	kk = zeros(ksize, outsize)
 	for xx in 0:outsize - 1
-		center = 0.0 + (xx + 0.5) * scale
-		xmin = max(unsafe_trunc(Int, center - support + 0.5), 0)
-		xmax = min(unsafe_trunc(Int, center + support + 0.5), insize) - xmin
-		k = [weight((x + xmin - center + 0.5) * inverse) for x in 0:xmax - 1]
+		center = (xx + 0.5) * scale
+		xmin = max(trunc(Int, center - support + 0.5), 0)
+		xmax = min(trunc(Int, center + support + 0.5), insize) - xmin
+		k = [weight((x + xmin - center + 0.5) / filterscale) for x in 0:xmax - 1]
 		total = sum(k; init = 0.0)
 		total != 0.0 && (k ./= total)
-		for x in 1:xmax
-			kk[x, xx + 1] = k[x] < 0 ? unsafe_trunc(Int32, -0.5 + k[x] * (1 << PRECISION_BITS)) :
-				unsafe_trunc(Int32, 0.5 + k[x] * (1 << PRECISION_BITS))
-		end
+		kk[1:xmax, xx + 1] .= k
 		bounds[xx + 1] = (xmin, xmax)
 	end
 	bounds, kk
 end
 
-clip8(s::Int32) = UInt8(clamp(s >> PRECISION_BITS, 0, 255))
-
 """
 	resize(grey, width, height; filter = :lanczos) -> Matrix{UInt8}
 
 Pillow's `resize` of a grey image (width, height) by the Lanczos filter, or by the bicubic one (`filter = :bicubic`,
-Pillow's default) or the bilinear one (`filter = :bilinear`), with its passes in Pillow's order and its rounding to bytes between them (`ImagingResampleInner`).
+Pillow's default) or the bilinear one (`filter = :bilinear`): along the rows and along the columns, in the order
+Pillow takes them (`ImagingResampleInner`), rounded to bytes at the end.
 """
 function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = :lanczos)
 	inwidth, inheight = size(image)
 	(inwidth, inheight) == (width, height) && return copy(image)
 	horizontal(img) = begin
 		bounds, kk = coefficients(size(img, 1), width; filter)
-		out = Matrix{UInt8}(undef, width, size(img, 2))
-		# sums of integers, the same in any order
+		out = Matrix{Float64}(undef, width, size(img, 2))
 		@inbounds for y in axes(img, 2), xx in 1:width
 			xmin, xmax = bounds[xx]
-			s = Int32(1) << (PRECISION_BITS - 1)
+			s = 0.0
 			@simd for x in 1:xmax
-				s += Int32(img[x + xmin, y]) * kk[x, xx]
+				s += img[x + xmin, y] * kk[x, xx]
 			end
-			out[xx, y] = clip8(s)
+			out[xx, y] = s
 		end
 		out
 	end
 	vertical(img, rows) = begin
 		bounds, kk = rows
-		out = Matrix{UInt8}(undef, size(img, 1), height)
-		# a whole row of outputs at a time, each input row read in the order of memory
-		sums = Vector{Int32}(undef, size(img, 1))
+		out = zeros(size(img, 1), height)
 		@inbounds for yy in 1:height
 			ymin, ymax = bounds[yy]
-			fill!(sums, Int32(1) << (PRECISION_BITS - 1))
 			for y in 1:ymax
 				k = kk[y, yy]
 				@simd for x in axes(img, 1)
-					sums[x] += Int32(img[x, y + ymin]) * k
+					out[x, yy] += img[x, y + ymin] * k
 				end
-			end
-			@simd for x in axes(img, 1)
-				out[x, yy] = clip8(sums[x])
 			end
 		end
 		out
@@ -361,7 +341,7 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = 
 	need_horizontal, need_vertical = width != inwidth, height != inheight
 	horizontal_first = !((inheight - height) > 0 && (inheight - height) > (inwidth - width) * 2)
 	rows = coefficients(inheight, height; filter)
-	if horizontal_first
+	result = if horizontal_first
 		img = image
 		if need_horizontal
 			# the horizontal pass computes only the rows the vertical pass reads
@@ -375,4 +355,5 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = 
 		img = need_vertical ? vertical(image, rows) : image
 		need_horizontal ? horizontal(img) : img
 	end
+	map(v -> UInt8(clamp(round(Int, v), 0, 255)), result)
 end

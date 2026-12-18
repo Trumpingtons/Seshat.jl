@@ -165,9 +165,8 @@ end
 	end
 end
 
-@testset "PP-DocLayoutV4: numpy's argsort and PaddleX's page correction" begin
+@testset "PP-DocLayoutV4: PaddleX's page correction" begin
 	reference = Seshat.TOML.parsefile(joinpath(DATA, "doclayout_reference.toml"))
-	@test [Seshat.numpy_argsort(Float32.(v)) for v in reference["argsort"]["values"]] == reference["argsort"]["permutations"]
 	c = reference["correction"]
 	plans = map(zip(c["geometries"], c["sizes"])) do (g, (w, h))
 		page_correction((; zip((:roll, :confidence, :shear, :kx, :ky), Float64.(g))...), w, h)

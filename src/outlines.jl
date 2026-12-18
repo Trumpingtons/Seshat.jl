@@ -4,7 +4,7 @@
 # The outline of each line, as Kraken 7.2 computes it (calculate_polygonal_environment in kraken/lib/segmentation.py):
 # the region above and below the baseline that the line may take, bounded by the page and by the other lines and
 # regions, then on each side the seam of least image features through that region, cut as a seam carver cuts an image.
-# Each step is computed as NumPy 2.4, SciPy 1.16, scikit-image 0.26, Pillow 13 and Shapely 2.1 (GEOS 3.13.1) compute it.
+# Each step follows NumPy 2.4, SciPy 1.16, scikit-image 0.26, Pillow 13 and Shapely 2.1 (GEOS 3.13.1), in Julia's arithmetic.
 #
 # Points are (x, y) at the scale of the network's maps, the features a grid (rows, columns) as `image_features` makes it.
 
@@ -107,12 +107,6 @@ end
 geos_parts(g) = g isa Union{LibGEOS.MultiLineString, LibGEOS.MultiPoint, LibGEOS.MultiPolygon, LibGEOS.GeometryCollection} ?
 	[LibGEOS.getGeometry(g, k) for k in 1:LibGEOS.numGeometries(g)] : [g]
 
-"""NumPy's sum of `v` along a strided axis: in order, from its first value."""
-strided_sum(v) = foldl(+, v)
-
-"""NumPy's `around` to whole numbers: halves to the even number."""
-around(x::Float64) = round(Int, x, RoundNearest)
-
 """scikit-image's `draw.line` from (`r0`, `c0`) to (`r1`, `c1`): the pixels of Bresenham's line, as rows and columns."""
 function draw_line(r0::Int, c0::Int, r1::Int, c1::Int)
 	steep = false
@@ -198,28 +192,26 @@ function erode_cross(mask::AbstractMatrix{Bool}, iterations::Int)
 end
 
 """
-scikit-image's `AffineTransform(rotation=angle, scale=(sx, 1))` as its matrix, (a0, a1, a2, b0, b1, b2), the
-trigonometry the C library's, as Python's `math`.
+scikit-image's `AffineTransform(rotation=angle, scale=(sx, 1))` as its matrix, (a0, a1, a2, b0, b1, b2).
 """
 function rotation_matrix(angle::Float64, sx::Float64, tx::Float64 = 0.0, ty::Float64 = 0.0)
-	c, s = libm_cos(angle), libm_sin(angle)
-	(sx * (c + 0.0 * s), -1.0 * (0.0 * c + s), tx, sx * (s - 0.0 * c), -1.0 * (0.0 * s - c), ty)
+	s, c = sincos(angle)
+	(sx * c, -s, tx, sx * s, c, ty)
 end
 
 """The points (x, y) mapped by the matrix `m` (a0, a1, a2, b0, b1, b2), as scikit-image applies a transform."""
 apply_matrix(m, points) = [(x * m[1] + y * m[2] + m[3], x * m[4] + y * m[5] + m[6]) for (x, y) in points]
 
-"""The inverse of the matrix `m` (a0, a1, a2, b0, b1, b2), solved against the identity, as `numpy.linalg.inv` does."""
+"""The inverse of the matrix `m` (a0, a1, a2, b0, b1, b2)."""
 function invert_matrix(m)
-	a = [m[1] m[2] m[3]; m[4] m[5] m[6]; 0.0 0.0 1.0]
-	inverse = LinearAlgebra.LAPACK.gesv!(a, Matrix{Float64}(LinearAlgebra.I, 3, 3))[1]
+	inverse = LinearAlgebra.inv([m[1] m[2] m[3]; m[4] m[5] m[6]; 0.0 0.0 1.0])
 	(inverse[1, 1], inverse[1, 2], inverse[1, 3], inverse[2, 1], inverse[2, 2], inverse[2, 3])
 end
 
 """
 Kraken's `_rotate` of the grid `patch` by `angle`, its width scaled by `scale`, on SciPy's path: the matrix and the
 size of the rotated grid, which SciPy's `affine_transform` fills by the nearest pixel (order 0, mode "grid-constant"),
-`cval` outside the patch, each input coordinate summed by fused multiply-adds.
+`cval` outside the patch.
 """
 function rotate_patch(patch::Matrix{Float64}, angle::Float64, scale::Float64, cval::Float64)
 	rows, cols = size(patch)
@@ -227,14 +219,14 @@ function rotate_patch(patch::Matrix{Float64}, angle::Float64, scale::Float64, cv
 	corners = apply_matrix(invert_matrix(m), [(0.0, 0.0), (0.0, rows - 1.0), (cols - 1.0, rows - 1.0), (cols - 1.0, 0.0)])
 	minc, minr = minimum(first, corners), minimum(last, corners)
 	maxc, maxr = maximum(first, corners), maximum(last, corners)
-	out_rows, out_cols = around(maxr - minr + 1), around(maxc - minc + 1)
+	out_rows, out_cols = round(Int, maxr - minr + 1), round(Int, maxc - minc + 1)
 	tx, ty = apply_matrix(m, [(minc, minr)])[1]
 	m = rotation_matrix(angle, 1 / scale, tx, ty)
 	out = Matrix{Float64}(undef, out_rows, out_cols)
 	@inbounds for j in 0:out_cols - 1, i in 0:out_rows - 1
 		# SciPy's matrix is the transform's with rows and columns swapped
-		row = fma(Float64(j), m[4], fma(Float64(i), m[5], m[6]))
-		col = fma(Float64(j), m[1], fma(Float64(i), m[2], m[3]))
+		row = j * m[4] + i * m[5] + m[6]
+		col = j * m[1] + i * m[2] + m[3]
 		r = unsafe_trunc(Int, floor(row + 0.5))
 		c = unsafe_trunc(Int, floor(col + 0.5))
 		out[i + 1, j + 1] = (0 <= r < rows && 0 <= c < cols) ? patch[r + 1, c + 1] : cval
@@ -271,19 +263,18 @@ function calc_seam(baseline::Vector{NTuple{2, Int}}, polygon::Vector{NTuple{2, I
 	inside = polygon_mask([(x - c_min, y - r_min) for (x, y) in polygon], pcols, prows)
 	outside = erode_cross(permutedims(.!inside), 2)
 	patch[outside] .= MASK_VALUE
-	# NumPy's boolean index takes the pixels in row order
 	kept = Float64[]
 	for r in 1:prows, c in 1:pcols
 		patch[r, c] != MASK_VALUE && push!(kept, patch[r, c])
 	end
-	weight = (numpy_sum(kept) / length(kept)) / bias
+	weight = mean(kept) / bias
 	patch .+= dist_bias .* weight
 	extrema = [(baseline[1][1] - c_min, baseline[1][2] - r_min), (baseline[end][1] - c_min, baseline[end][2] - r_min)]
-	extent = abs(libm_cos(angle)) >= abs(libm_sin(angle)) ? c_max - c_min : r_max - r_min
+	extent = abs(cos(angle)) >= abs(sin(angle)) ? c_max - c_min : r_max - r_min
 	extent == 0 && error("The region has no extent along the line.")
 	scale = min(1.0, 600 / extent)
 	m, rotated = rotate_patch(patch, angle, scale, MASK_VALUE)
-	x_offsets = sort([around(x) for (x, _) in apply_matrix(invert_matrix(m), [(Float64(x), Float64(y)) for (x, y) in extrema])])
+	x_offsets = sort([round(Int, x) for (x, _) in apply_matrix(invert_matrix(m), [(Float64(x), Float64(y)) for (x, y) in extrema])])
 	x_offsets[1] < 0 && error("The line starts before the rotated patch.")
 	rotated = rotated[:, x_offsets[1] + 1:min(x_offsets[2] + 1, size(rotated, 2))]
 	padded = vcat(fill(Inf, 1, size(rotated, 2)), rotated, fill(Inf, 1, size(rotated, 2)))
@@ -313,9 +304,8 @@ function calc_seam(baseline::Vector{NTuple{2, Int}}, polygon::Vector{NTuple{2, I
 	end
 	reverse!(seam)
 	heights = [Float64(y) for (_, y) in seam]
-	mean = numpy_sum(heights) / length(heights)
-	std = sqrt(numpy_sum([(h - mean) * (h - mean) for h in heights]) / length(heights))
-	seam = [(Float64(x), Float64(unsafe_trunc(Int, min(max(Float64(y), mean - std), mean + std)))) for (x, y) in seam]
+	average, deviation = mean(heights), std(heights; corrected = false)
+	seam = [(Float64(x), Float64(unsafe_trunc(Int, min(max(Float64(y), average - deviation), average + deviation)))) for (x, y) in seam]
 	points = [(unsafe_trunc(Int, x), unsafe_trunc(Int, y)) for (x, y) in apply_matrix(m, seam)]
 	filter!(p -> min(p[1], p[2]) >= 0 && p[1] < pcols && p[2] < prows && !outside[p[2] + 1, p[1] + 1], points)
 	[(x + c_min, y + r_min) for (x, y) in points]
@@ -434,9 +424,9 @@ function calc_outline(line::Vector{NTuple{2, Int}}, others::Vector{Vector{NTuple
 	dx = [points[k + 1][1] - points[k][1] for k in 1:n - 1]
 	dy = [points[k + 1][2] - points[k][2] for k in 1:n - 1]
 	lengths = [sqrt(a * a + b * b) for (a, b) in zip(dx, dy)]
-	total = numpy_sum(lengths)
-	px = strided_sum([a * l / total for (a, l) in zip(dx, lengths)]) / (n - 1)
-	py = strided_sum([b * l / total for (b, l) in zip(dy, lengths)]) / (n - 1)
+	total = sum(lengths)
+	px = sum(a * l / total for (a, l) in zip(dx, lengths)) / (n - 1)
+	py = sum(b * l / total for (b, l) in zip(dy, lengths)) / (n - 1)
 	norm = sqrt(px * px + py * py)
 	p_dir = (px / norm, py / norm)
 	env_up, env_bottom, ip_line = calc_roi(points, bounds, others, p_dir)
@@ -460,7 +450,7 @@ function extract_patch(env_up, env_bottom, baseline, offset_baseline, end_points
 	bottom_polygon = vcat(baseline, reverse(env_bottom))
 	upper_offset_polygon = vcat(offset_baseline, reverse(env_up))
 	bottom_offset_polygon = vcat(offset_baseline, reverse(env_bottom))
-	angle = libm_atan2(p_dir[2], p_dir[1])
+	angle = atan(p_dir[2], p_dir[1])
 	roi_polygon = union_all([geos_polygon(upper_polygon), geos_polygon(bottom_polygon)])
 	if topline === true
 		upper_seam = calc_seam(baseline, upper_polygon, angle, features)

@@ -109,42 +109,22 @@ fast_network(body::PPOCRBody) = FastNetwork(body.stem, body.blocks, body.neck)
 # The derivatives of the activations, as PyTorch's backward passes compute them: of ReLU from its output, of GELU (exact,
 # gelu_with_derivative!) and SiLU from their input, of the hard sigmoid from its input
 @inline function silu_derivative(v::Float32)
-	s = 1.0f0 / (1.0f0 + exp32(-v))
+	s = 1.0f0 / (1.0f0 + exp(-v))
 	s * (1.0f0 + v * (1.0f0 - s))
 end
 @inline hardsigmoid_derivative(v::Float32) = -3.0f0 < v < 3.0f0 ? 1.0f0 / 6.0f0 : 0.0f0
 
 """
 GELU of each value `v` of `y`, in place, as [`bias_activate!`](@ref) computes it, and its derivative, written to `d`,
-(1 + erf(v / sqrt(2))) / 2 + v exp(-v^2 / 2) / sqrt(2 pi): a column at a time, in loops of few constants each, so that
-they vectorise.
+(1 + erf(v / sqrt(2))) / 2 + v exp(-v^2 / 2) / sqrt(2 pi).
 """
 function gelu_with_derivative!(y::Array{Float32}, d::Array{Float32})
-	m = reshape(y, size(y, 1), :)
-	dm = reshape(d, size(d, 1), :)
-	rows = size(m, 1)
-	e = Vector{Float32}(undef, rows)
-	f = Vector{Float32}(undef, rows)
 	density = Float32(1 / sqrt(2π))
-	@inbounds for p in axes(m, 2)
-		@simd ivdep for o in 1:rows
-			v = m[o, p]
-			a = v * INVERSE_SQRT2
-			e[o] = erf_exponent(abs(a), a * a)
-			f[o] = -0.5f0 * v * v
-		end
-		@simd ivdep for o in 1:rows
-			e[o] = exp32(e[o])
-		end
-		@simd ivdep for o in 1:rows
-			f[o] = exp32(f[o])
-		end
-		@simd ivdep for o in 1:rows
-			v = m[o, p]
-			half = 0.5f0 * (1.0f0 + erf_join(v * INVERSE_SQRT2, e[o]))
-			m[o, p] = v * half
-			dm[o, p] = half + v * f[o] * density
-		end
+	@inbounds for i in eachindex(y, d)
+		v = y[i]
+		half = 0.5f0 * (1.0f0 + SpecialFunctions.erf(v * INVERSE_SQRT2))
+		y[i] = v * half
+		d[i] = half + v * exp(-0.5f0 * v * v) * density
 	end
 	y
 end
@@ -156,7 +136,7 @@ function gelu_with_derivative!(y::AbstractArray, d::AbstractArray)
 end
 
 """The derivative of PyTorch's exact GELU at `v`, `(1 + erf(v / √2)) / 2 + v φ(v)`, as [`gelu_with_derivative!`](@ref) computes it."""
-@inline ppocr_gelu_derivative(v) = 0.5f0 * (1.0f0 + erf32(v * INVERSE_SQRT2)) + v * exp32(-0.5f0 * v * v) * Float32(1 / sqrt(2π))
+@inline ppocr_gelu_derivative(v) = 0.5f0 * (1.0f0 + SpecialFunctions.erf(v * INVERSE_SQRT2)) + v * exp(-0.5f0 * v * v) * Float32(1 / sqrt(2π))
 
 """`layer` without its activation: its convolution and folded batch normalisation alone."""
 linear_part(layer::Pointwise) = Pointwise(layer.weight, layer.bias, :none)

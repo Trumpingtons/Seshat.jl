@@ -5,10 +5,10 @@
 # kind, at overlaps of 0.50 to 0.95), and the order of the regions it finds against their reading order.
 
 """The overlaps (intersection over union) of COCOeval's mean average precision, 0.50 to 0.95."""
-const COCO_IOU_THRESHOLDS = numpy_linspace(0.5, 0.95, 10)
+const COCO_IOU_THRESHOLDS = collect(range(0.5, 0.95; length = 10))
 
 """The recalls at which COCOeval takes the precision, 0 to 1 by 0.01."""
-const COCO_RECALL_THRESHOLDS = numpy_linspace(0.0, 1.0, 101)
+const COCO_RECALL_THRESHOLDS = collect(range(0.0, 1.0; length = 101))
 
 """The overlap (intersection over union) of the boxes `a` and `b`, each `(x, y, width, height)`, as pycocotools' `bbIou`."""
 function box_iou(a::NTuple{4, Float64}, b::NTuple{4, Float64})
@@ -45,7 +45,7 @@ function coco_map(detections::AbstractVector, truths::AbstractVector, kinds::Int
 			gt = [Float64.(b) for (c, b) in truth if c == k]
 			dt = [(Float64(s), Float64.(b)) for (c, s, b) in found if c == k]
 			isempty(gt) && isempty(dt) && continue
-			# the highest scores first, equal scores in the order given, as numpy's mergesort keeps them
+			# the highest scores first, equal scores in the order given
 			dt = dt[sortperm(first.(dt); rev = true)][1:min(end, max_detections)]
 			known += length(gt)
 			m = falses(T, length(dt))

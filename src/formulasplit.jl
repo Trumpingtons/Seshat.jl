@@ -1,6 +1,5 @@
 # Ported from PaddleX 3.8 (paddlex/inference/models/layout_analysis/formula_split.py and processors.py), Copyright
-# PaddlePaddle Authors, Apache License 2.0, and from NumPy 2.3 (numpy/lib/_function_base_impl.py: percentile, median,
-# interp and linspace), Copyright NumPy Developers, BSD 3-Clause License: see NOTICE.md.
+# PaddlePaddle Authors, Apache License 2.0: see NOTICE.md.
 #
 # PaddleX's splitting of displayed formulas (`layout_split_formula`), off by default: a region PP-DocLayoutV4 marks as
 # a displayed formula is cut out of the page, straightened, and split into its rows of ink where they stand apart. It
@@ -11,63 +10,26 @@
 # taken, with their own scores, if the image bears them out; and a formula number beside a row that is split off
 # follows that row in the reading order.
 
-# --- numpy ----------------------------------------------------------------------------------------------------------
-
-"""The `q`th percentile of `values`, as numpy's `percentile` finds it (linear): between the two values around it, from the nearer end."""
-function numpy_percentile(values::AbstractVector{<:Real}, q::Real)
-	s = sort(Float64.(values))
-	n = length(s)
-	quantile = q / 100
-	index = n * quantile + (1 + quantile * (1 - 1 - 1)) - 1
-	previous = clamp(floor(Int, index), 0, n - 1)
-	next = min(previous + 1, n - 1)
-	t = index - previous
-	a, b = s[previous + 1], s[next + 1]
-	t >= 0.5 ? b - (b - a) * (1 - t) : a + (b - a) * t
-end
-
-"""The median of `values`, as numpy's `median` finds it: the middle value, or the mean of the middle two."""
-function numpy_median(values::AbstractVector{<:Real})
-	s = sort(Float64.(values))
-	n = length(s)
-	isodd(n) ? s[n ÷ 2 + 1] : (s[n ÷ 2] + s[n ÷ 2 + 1]) / 2
-end
-
-"""The mean of `x` as numpy's `mean` gives it along a vector, in the precision of its values (`numpy_sum`)."""
-numpy_mean(x::AbstractVector{T}) where {T <: AbstractFloat} = numpy_sum(x) / T(length(x))
-
-"""`count` values from `start` to `stop`, as numpy's `linspace` spaces them: each step times its number, plus `start`, the last `stop`."""
-function numpy_linspace(start::Float64, stop::Float64, count::Int)
-	step = (stop - start) / (count - 1)
-	values = [i * step + start for i in 0:count - 1]
-	values[end] = stop
-	values
-end
-
 """
-The values `values` (at 0, 1, 2...) read at `x`, as numpy's `interp` reads them: by the line between the two around
-it, the end values beyond the ends.
+The values `values` (at 0, 1, 2...) read at `x`: on the line between the two around it, the end values beyond the
+ends.
 """
-function numpy_interp(x::Float64, values::AbstractVector)
+function linear_at(values::AbstractVector, x::Float64)
 	n = length(values)
 	x <= 0 && return Float64(values[1])
 	x >= n - 1 && return Float64(values[n])
 	j = floor(Int, x)
-	j == x && return Float64(values[j + 1])
-	slope = (Float64(values[j + 2]) - Float64(values[j + 1])) / 1.0
-	slope * (x - j) + Float64(values[j + 1])
+	t = x - j
+	(1 - t) * Float64(values[j + 1]) + t * Float64(values[j + 2])
 end
 
 """
-The slope and intercept of the straight line fitted to `y` at `x` by least squares, as numpy's `polyfit` fits it of
-degree 1, here found exactly and rounded, where numpy's singular value decomposition may differ in the last digit.
+The slope and intercept of the straight line fitted to `y` at `x` by least squares, as numpy's `polyfit` of degree 1.
 """
 function line_fit(x::AbstractVector{Float64}, y::AbstractVector{Float64})
-	X, Y = big.(x), big.(y)
-	n = length(X)
-	mx, my = sum(X) / n, sum(Y) / n
-	slope = sum((X .- mx) .* (Y .- my)) / sum((X .- mx) .^ 2)
-	(Float64(slope), Float64(my - slope * mx))
+	mx, my = mean(x), mean(y)
+	slope = sum((x .- mx) .* (y .- my)) / sum((x .- mx) .^ 2)
+	(slope, my - slope * mx)
 end
 
 # --- The ink of a formula -------------------------------------------------------------------------------------------
@@ -79,7 +41,7 @@ crop over its closing by a square of an eighth of its side, at least 15), then O
 function formula_ink(grey::Matrix{UInt8})
 	k = max(15, (minimum(size(grey)) ÷ 8) | 1)
 	background = opencv_close(grey, trues(k, k))
-	otsu_ink(carotene_divide(grey, max.(background, 0x01), 255.0f0))
+	otsu_ink(opencv_divide(grey, max.(background, 0x01), 255))
 end
 
 """
@@ -94,9 +56,9 @@ function formula_char_height(stats::AbstractMatrix{Int})
 	main = (ch_h .>= 5) .& .!((ch_w .>= 2 .* ch_h) .& (ch_h .<= 6))
 	main_h = ch_h[main]
 	length(main_h) < 4 && return nothing
-	p75 = numpy_percentile(main_h, 75)
+	p75 = quantile(main_h, 0.75)
 	body = main_h[main_h .>= 0.4 * p75]
-	length(body) >= 4 ? numpy_median(body) : numpy_median(main_h)
+	length(body) >= 4 ? median(body) : median(main_h)
 end
 
 """
@@ -338,14 +300,14 @@ function baseline_delta(ink::AbstractMatrix{UInt8}, char_height::Float64)
 			basis[:, j] .-= s / size(basis, 1)
 		end
 		push!(blocks, basis)
-		push!(targets, yc .- numpy_mean(yc))
+		push!(targets, yc .- mean(yc))
 	end
 	isempty(blocks) && return nothing
 	X, Y = reduce(vcat, blocks), reduce(vcat, targets)
 	regularise = [0.2 0.0 0.0; 0.0 2.0 0.0; 0.0 0.0 6.0]
 	coef = (transpose(X) * X + regularise) \ (transpose(X) * Y)
 	resid = abs.(Y .- X * coef)
-	scale = max(1.5, 1.4826 * numpy_median(resid))
+	scale = max(1.5, 1.4826 * median(resid))
 	weights = [r <= 2.0 * scale ? 1.0 : (2.0 * scale / max(r, 1e-6))^2 for r in resid]
 	weighted = X .* weights
 	coef = (transpose(weighted) * X + regularise) \ (transpose(weighted) * Y)
@@ -354,7 +316,7 @@ function baseline_delta(ink::AbstractMatrix{UInt8}, char_height::Float64)
 		Float32((coef[1] * u + coef[2] * (u * u)) + coef[3] * u^3.0)
 	end
 	inked = view(delta, x0 + 1:x1 + 1)
-	delta .-= numpy_mean(collect(inked))
+	delta .-= mean(collect(inked))
 	width > 1 && maximum(abs.(diff(inked))) > 0.75 && return nothing
 	maximum(inked) - minimum(inked) < max(4.0, 0.35 * char_height) && return nothing
 	delta
@@ -410,8 +372,8 @@ function unwarped_rows(ink::AbstractMatrix{UInt8}, char_height::Float64, boundar
 			curve = Float64.(ys) .- Float64.(delta[xs .+ 1])
 			c_min, c_max = minimum(curve) - pad, maximum(curve) + 1.0 + pad
 			count = min(8, max(4, (right - left) ÷ max(12, trunc(Int, char_height)) + 1))
-			sx = numpy_linspace(xl, xr, count)
-			sd = [numpy_interp(x, delta) for x in sx]
+			sx = range(xl, xr; length = count)
+			sd = [linear_at(delta, x) for x in sx]
 			poly = [[(Float32(sx[i]), Float32(sd[i] + c_min)) for i in 1:count];
 				[(Float32(sx[i]), Float32(sd[i] + c_max)) for i in count:-1:1]]
 		end
@@ -490,7 +452,7 @@ function candidate_lines(grey::Matrix{UInt8}, transform::Matrix{Float64}, parent
 		hi = (maximum(first.(local_quad)), maximum(last.(local_quad)))
 		(lo[1] < -3 || lo[2] < -3 || hi[1] > width + 3 || hi[2] > height + 3) && continue
 		(hi[2] - lo[2] > Float32(0.65 * height) || hi[1] - lo[1] < Float32(0.25 * width)) && continue
-		push!(selected, (numpy_mean(last.(local_quad)), candidate, local_quad))
+		push!(selected, (mean(last.(local_quad)), candidate, local_quad))
 	end
 	2 <= length(selected) <= 16 || return nothing
 	sort!(selected; by = first)
@@ -589,7 +551,7 @@ function interleave_formula_numbers(entries::Vector{Int}, records::Dict{Int, Any
 			record = records[parent]
 			lx, ly = Float64.(opencv_perspective([middle], record.transform)[1])
 			width, height = record.width, record.height
-			avg_h = max(1.0, numpy_mean([b - a for (a, b) in record.spans]))
+			avg_h = max(1.0, mean([b - a for (a, b) in record.spans]))
 			(ly < -0.45 * avg_h || ly > height + 0.45 * avg_h) && continue
 			horizontal = 0 <= lx <= width ? 0.0 : min(abs(lx), abs(lx - width))
 			horizontal > max(width * 1.5, 400.0) && continue

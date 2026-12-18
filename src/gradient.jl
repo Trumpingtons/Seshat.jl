@@ -1,7 +1,7 @@
 # Ported in part from PyTorch 2.14, Copyright Facebook, Inc. and the PyTorch contributors, BSD 3-Clause License: see NOTICE.md.
 # The loss of Kraken 7.2's training of a recognition model and its gradient: the lines of a batch run through the network
 # as Kraken runs a batch (each line padded to the widest, and cut to its own length where an LSTM packs the sequences),
-# the CTC loss on the log-softmax of the output summed over the lines, both as PyTorch computes them on the CPU, and the
+# the CTC loss on the log-softmax of the output summed over the lines, as PyTorch defines them, and the
 # gradient of every weight of the network, by Seshat's own backward pass (backward.jl) or by automatic
 # differentiation through DifferentiationInterface, the LSTMs' by backpropagation through time written here, in a rule
 # for Enzyme (and for Mooncake in its extension). In evaluation mode dropout is left out; in training its masks are drawn from a seed for each line, so that
@@ -40,8 +40,8 @@ end
 
 """
 The negative log-likelihood of the labels `targets` (counted from 1, the blank 0 left out) under the log-probabilities
-`lp` (labels, steps), and the log of the forward variables (2 × targets + 1, steps), as PyTorch's ctc_loss computes
-them on the CPU in single precision.
+`lp` (labels, steps), and the log of the forward variables (2 × targets + 1, steps), as PyTorch's ctc_loss defines
+them.
 """
 function ctc_forward(lp::AbstractMatrix{Float32}, targets::AbstractVector{Int})
 	steps, n = size(lp, 2), length(targets)
@@ -76,7 +76,7 @@ end
 
 """
 The gradient of the negative log-likelihood `nll` with respect to `lp` (labels, steps), from the forward variables `la`,
-as PyTorch's ctc_loss_backward computes it on the CPU: the backward variables, then for each step and label the
+as PyTorch's ctc_loss_backward defines it: the backward variables, then for each step and label the
 probability less the posterior of the label, which is the gradient with respect to the logits under a log-softmax.
 """
 function ctc_backward(lp::AbstractMatrix{Float32}, targets::AbstractVector{Int}, nll::Float32, la::Matrix{Float32})
@@ -360,7 +360,7 @@ function training_layer(layer::BidirectionalLSTM, x::Array{Float32, 4}, len::Int
 end
 
 # Kraken's GroupNorm normalises a line of a batch over its own columns, its padding set to 0
-training_layer(layer::GroupNorm, x::Array{Float32, 4}, len::Int, seed, k::Int) = first(line_normalise(layer, x, len, 1)), len
+training_layer(layer::GroupNorm, x::Array{Float32, 4}, len::Int, seed, k::Int) = first(line_normalise(layer, x, len)), len
 
 function training_layer(layer, x::Array{Float32, 4}, len::Int, seed, k::Int)
 	y = layer(x)

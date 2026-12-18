@@ -39,6 +39,7 @@ using Printf: @sprintf
 import Random
 import Serialization
 import SpecialFunctions
+using Statistics: mean, median, std, quantile
 import SHA
 import TOML
 import UUIDs
@@ -155,6 +156,7 @@ include("hgnetv2.jl")
 include("ppocrv5.jl")
 include("paddle_inference.jl")
 include("ppocrv5_onnx.jl")
+include("geometry.jl")
 include("paddledet.jl")
 include("parseq.jl")
 include("key_value_cache.jl")

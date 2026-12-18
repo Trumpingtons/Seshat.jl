@@ -138,94 +138,28 @@ function join_tables!(texts::Vector{Vector{String}}, pages)
 end
 
 # ---------------------------------------------------------------------------------------------------------------------
-# numpy's legacy RandomState (MT19937), as sklearn's `check_random_state(42)` makes it
-
-mutable struct NumpyRandomState
-	state::Vector{UInt32}
-	position::Int
-end
-
-function NumpyRandomState(seed::Integer)
-	state = Vector{UInt32}(undef, 624)
-	state[1] = UInt32(seed & 0xffffffff)
-	for i in 2:624
-		state[i] = UInt32(1812433253) * (state[i - 1] ⊻ (state[i - 1] >> 30)) + UInt32(i - 1)
-	end
-	NumpyRandomState(state, 625)
-end
-
-function next_uint32!(r::NumpyRandomState)
-	mt = r.state
-	if r.position > 624
-		twist(a, b) = ((a & 0x80000000) | (b & 0x7fffffff))
-		for k in 1:624
-			y = twist(mt[k], mt[k % 624 + 1])
-			mt[k] = mt[(k + 396) % 624 + 1] ⊻ (y >> 1) ⊻ (isodd(y) ? 0x9908b0df : 0x00000000)
-		end
-		r.position = 1
-	end
-	y = mt[r.position]
-	r.position += 1
-	y ⊻= y >> 11
-	y ⊻= (y << 7) & 0x9d2c5680
-	y ⊻= (y << 15) & 0xefc60000
-	y ⊻ (y >> 18)
-end
-
-# `random_sample`: a double in [0, 1) from two draws
-function next_double!(r::NumpyRandomState)
-	a, b = next_uint32!(r) >> 5, next_uint32!(r) >> 6
-	(Float64(a) * 67108864.0 + Float64(b)) / 9007199254740992.0
-end
-
-# ---------------------------------------------------------------------------------------------------------------------
-# sklearn's KMeans (1.10) on numbers, with k-means++ started from `random_state = 42` once (`n_init = "auto"`) and
-# Lloyd's iterations: the centres of the clusters
-
-const KMEANS_CHUNK = 256
+# sklearn's KMeans (1.10) on numbers, with k-means++ started once from the seed `seed` (`n_init = "auto"`) and
+# Lloyd's iterations: the centres of the clusters, the random draws Julia's own
 
 function kmeans_centres(values::AbstractVector{<:Real}, k::Integer; seed::Integer = 42, max_iter::Integer = 300, tol::Real = 1e-4)
 	n = length(values)
-	mean = sum(Float64, values) / n
-	x = Float64.(values) .- mean
-	tolerance = sum(abs2, x .- sum(x) / n) / n * tol
-	random = NumpyRandomState(seed)
-	# k-means++ (`_kmeans_plusplus`): the first centre drawn with equal chances (`choice(n, p)`)
-	cdf = cumsum(fill(1 / n, n))
-	cdf ./= cdf[end]
-	u = next_double!(random)
-	first_centre = searchsortedlast(cdf, u) + 1
+	offset = mean(Float64, values)
+	x = Float64.(values) .- offset
+	tolerance = sum(abs2, x) / n * tol
+	random = Random.Xoshiro(seed)
+	# k-means++ (`_kmeans_plusplus`): the first centre drawn with equal chances, then each of the others the best of
+	# 2 + log(k) candidates drawn with chances in proportion to their squared distance to the nearest centre
+	first_centre = rand(random, 1:n)
 	centres = [first_centre]
-	closest = [abs2(xi - x[first_centre]) for xi in x]
-	chunks = cld(n, KMEANS_CHUNK)
-	# each chunk summed in order, as sklearn sums it
-	chunk_potentials(d) = [foldl(+, view(d, (c - 1) * KMEANS_CHUNK + 1:min(c * KMEANS_CHUNK, n)); init = 0.0) for c in 1:chunks]
-	potentials = chunk_potentials(closest)
+	closest = abs2.(x .- x[first_centre])
 	trials = 2 + floor(Int, log(k))
 	for _ in 2:k
-		# candidates drawn with chances in proportion to their squared distance to the nearest centre
-		# (`_kmeans_plusplus_sample_candidates`): a chunk, then a sample in it
-		running = cumsum(potentials)
-		draws = [next_double!(random) * running[end] for _ in 1:trials]
-		candidates = map(draws) do draw
-			c = searchsortedfirst(running, draw)
-			c = min(c, chunks)
-			c > 1 && (draw -= running[c - 1])
-			start, stop = (c - 1) * KMEANS_CHUNK + 1, min(c * KMEANS_CHUNK, n)
-			chosen, total = start, 0.0
-			for s in start:stop
-				closest[s] > 0 || continue
-				chosen = s
-				total += closest[s]
-				total >= draw && break
-			end
-			chosen
-		end
+		running = cumsum(closest)
+		candidates = [min(searchsortedfirst(running, rand(random) * running[end]), n) for _ in 1:trials]
 		distances = [min.(closest, abs2.(x .- x[c])) for c in candidates]
-		chunk_sums = [chunk_potentials(d) for d in distances]
-		best = argmin([foldl(+, s; init = 0.0) for s in chunk_sums])
+		best = argmin(sum.(distances))
 		push!(centres, candidates[best])
-		closest, potentials = distances[best], chunk_sums[best]
+		closest = distances[best]
 	end
 	centre = x[centres]
 	# Lloyd's iterations (`_kmeans_single_lloyd`)
@@ -233,12 +167,7 @@ function kmeans_centres(values::AbstractVector{<:Real}, k::Integer; seed::Intege
 	for _ in 1:max_iter
 		old_labels = copy(labels)
 		for i in 1:n
-			best, label = Inf, 0
-			for j in 1:k
-				d = centre[j] * centre[j] + -2.0 * x[i] * centre[j]
-				d < best && ((best, label) = (d, j))
-			end
-			labels[i] = label
+			labels[i] = argmin(abs2.(x[i] .- centre))
 		end
 		sums, weights = zeros(k), zeros(k)
 		for i in 1:n
@@ -257,13 +186,13 @@ function kmeans_centres(values::AbstractVector{<:Real}, k::Integer; seed::Intege
 				end
 			end
 		end
-		updated = [weights[j] > 0 ? sums[j] * (1.0 / weights[j]) : sums[j] for j in 1:k]
+		updated = [weights[j] > 0 ? sums[j] / weights[j] : sums[j] for j in 1:k]
 		shift = sum(abs2, updated .- centre)
 		centre = updated
 		labels == old_labels && break
 		shift <= tolerance && break
 	end
-	centre .+ mean
+	centre .+ offset
 end
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -244,18 +244,17 @@ end
 
 """
 PyTorch's weights of the bicubic interpolation (A = -0.75, `align_corners = false`) of an axis of `n` values to `m`, for
-each output: the four inputs it is made of, clamped to the axis, and their weights, in `Float32` as PyTorch computes
-them on the CPU (`HelperInterpCubic`).
+each output: the four inputs it is made of, clamped to the axis, and their weights (`HelperInterpCubic`).
 """
 function cubic_taps(n::Int, m::Int)
-	a = -0.75f0
+	a = -0.75
 	near(x) = ((a + 2) * x - (a + 3)) * x * x + 1
 	far(x) = ((a * x - 5a) * x + 8a) * x - 4a
-	scale = Float32(n) / Float32(m)
+	scale = n / m
 	map(0:m - 1) do o
-		real = scale * (Float32(o) + 0.5f0) - 0.5f0
+		real = scale * (o + 0.5) - 0.5
 		index = min(floor(Int, real), n - 1)
-		t = clamp(real - index, 0.0f0, 1.0f0)
+		t = clamp(real - index, 0.0, 1.0)
 		(clamp.(index - 1:index + 2, 0, n - 1) .+ 1, Float32[far(t + 1), near(t), near(1 - t), far((1 - t) + 1)])
 	end
 end
@@ -266,34 +265,32 @@ axis of `n` values to `m`, as Pillow scales: Keys' kernel of A = -0.5, stretched
 over the inputs it covers, its weights divided by their sum (`_compute_weights_aa` of UpSampleKernel.cpp).
 """
 function antialiased_cubic_taps(n::Int, m::Int)
-	a = -0.5f0
-	function kernel(x::Float32)
+	a = -0.5
+	function kernel(x::Float64)
 		x = abs(x)
 		x < 1 && return ((a + 2) * x - (a + 3)) * x * x + 1
 		x < 2 && return ((a * x - 5a) * x + 8a) * x - 4a
-		0.0f0
+		0.0
 	end
-	scale = Float32(n) / Float32(m)
+	scale = n / m
 	support = scale >= 1 ? 2.0 * scale : 2.0
-	inverse = scale >= 1 ? 1.0f0 / scale : 1.0f0
+	inverse = scale >= 1 ? 1 / scale : 1.0
 	most = ceil(Int, support) * 2 + 1
 	map(0:m - 1) do o
-		centre = Float32(scale * (o + 0.5))
+		centre = scale * (o + 0.5)
 		low = max(trunc(Int, centre - support + 0.5), 0)
 		count = clamp(min(trunc(Int, centre + support + 0.5), n) - low, 0, most)
-		w = Float32[kernel(Float32(((j + low - centre) + 0.5) * inverse)) for j in 0:count - 1]
-		total = 0.0f0
-		foreach(x -> total += x, w)
+		w = [kernel((j + low - centre + 0.5) * inverse) for j in 0:count - 1]
+		total = sum(w; init = 0.0)
 		total == 0 || (w ./= total)
-		(collect(low + 1:low + count), w)
+		(collect(low + 1:low + count), Float32.(w))
 	end
 end
 
 """
 The positions `table` (width, the cls token's then those of a square of patches, row by row) interpolated by `taps`
 (those of the rows, then of the columns: each output's inputs and their weights), written into `position`: each the
-sum over its rows of the sum over its columns of the inputs, each times its weight, in `Float32`, in PyTorch's order;
-the cls token's as it is. On a device, by two products ([`interpolate_grid`](@ref)).
+sum over its rows of the sum over its columns of the inputs, each times its weight; the cls token's as it is. On a device, by two products ([`interpolate_grid`](@ref)).
 """
 function vit_positions!(position::AbstractMatrix, table::AbstractMatrix, taps)
 	rows, columns = taps
@@ -312,11 +309,11 @@ function vit_positions!(position::AbstractMatrix, table::AbstractMatrix, taps)
 		for c in 1:width
 			total = 0.0f0
 			for i in eachindex(ys)
-				t = grid[c, xs[1], ys[i]] * wx[1]
-				for j in 2:length(xs)
+				t = 0.0f0
+				for j in eachindex(xs)
 					t += grid[c, xs[j], ys[i]] * wx[j]
 				end
-				total = i == 1 ? t * wy[1] : total + t * wy[i]
+				total += t * wy[i]
 			end
 			position[c, place] = total
 		end

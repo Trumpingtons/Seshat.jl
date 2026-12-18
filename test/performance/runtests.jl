@@ -13,16 +13,10 @@ using Seshat, Test, Random, JET, AllocCheck
 	out = similar(heat)
 	buffer, sums = rand(Xoshiro(2), 200 + 56), zeros(200)
 	@testset "the Sato filter's correlations, $(name)" for (name, w) in (("antisymmetric kernel", weights), ("symmetric kernel", symmetric))
-		symmetry = Val(Seshat.kernel_symmetry(w))
-		@test_opt target_modules = (Seshat,) Seshat.correlate_line!(sums, buffer, w, symmetry)
-		@test_opt target_modules = (Seshat,) Seshat.correlate_columns!(out, heat, w, symmetry, false, 0.0)
-		@test_opt target_modules = (Seshat,) Seshat.correlate_rows!(out, heat, w, symmetry, true, 0.0)
-		@test isempty(check_allocs(Seshat.correlate_eight, (Vector{Float64}, Vector{Float64}, Int, typeof(symmetry))))
-		@test isempty(check_allocs(Seshat.correlate_one, (Vector{Float64}, Vector{Float64}, Int, typeof(symmetry))))
-	end
-	@testset "NumPy's sum" begin
-		@test_opt target_modules = (Seshat,) Seshat.numpy_sum(rand(Xoshiro(3), 300))
-		@test isempty(check_allocs(Seshat.numpy_sum, (Vector{Float64},)))
+		@test_opt target_modules = (Seshat,) Seshat.correlate_line!(sums, buffer, w)
+		@test_opt target_modules = (Seshat,) Seshat.correlate_columns!(out, heat, w, false, 0.0)
+		@test_opt target_modules = (Seshat,) Seshat.correlate_rows!(out, heat, w, true, 0.0)
+		@test isempty(check_allocs(Seshat.correlate_line!, (Vector{Float64}, Vector{Float64}, Vector{Float64})))
 	end
 	@testset "the Sato filter, its matrices made once for all its scales" begin
 		@test_opt target_modules = (Seshat,) Seshat.sato(heat)
@@ -70,6 +64,5 @@ using Seshat, Test, Random, JET, AllocCheck
 		@test_opt target_modules = (Seshat,) Seshat.depthwise!(y, w, x, (1, 1), (1, 1, 1, 1), Val(3), Val(3))
 		@test isempty(check_allocs(Seshat.depthwise!, (Array{Float32, 3}, Array{Float32, 3}, Array{Float32, 3}, NTuple{2, Int}, NTuple{4, Int}, Val{3}, Val{3})))
 		@test_opt target_modules = (Seshat,) Seshat.bias_activate!(y, rand(Xoshiro(33), Float32, 16), Val(:gelu))
-		@test isempty(check_allocs(Seshat.erf32, (Float32,)))
 	end
 end

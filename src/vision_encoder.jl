@@ -27,8 +27,8 @@
 	0.5f0 * (1.0f0 + t) + 0.5f0 * v * (1.0f0 - t * t) * 0.7978846f0 * (1.0f0 + 3.0f0 * 0.044715f0 * v * v)
 end
 
-"""The derivative of GELU of erf ([`trocr_gelu`](@ref)) at `v`, its erf by `trocr_erf`."""
-@inline gelu_derivative(v) = 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0)) + v * Float32(1 / sqrt(2π)) * exp(-0.5f0 * v * v)
+"""The derivative of GELU of erf ([`trocr_gelu`](@ref)) at `v`."""
+@inline gelu_derivative(v) = 0.5f0 * (1.0f0 + SpecialFunctions.erf(v * 0.70710677f0)) + v * Float32(1 / sqrt(2π)) * exp(-0.5f0 * v * v)
 
 """CLIP's quick GELU of `x`, `x σ(1.702 x)`."""
 @inline quick_gelu(x) = x / (1.0f0 + exp(-1.702f0 * x))
@@ -325,20 +325,20 @@ The sources of each of `out` values interpolated from `n` by PyTorch's bilinear 
 corners: for each, the two inputs (from 1) and their weights.
 """
 function bilinear_sources(n::Int, out::Int)
-	scale = Float32(n) / Float32(out)
+	scale = n / out
 	map(0:out - 1) do i
-		real = max(scale * (Float32(i) + 0.5f0) - 0.5f0, 0.0f0)
-		i0 = unsafe_trunc(Int, real)
-		lambda1 = min(max(real - Float32(i0), 0.0f0), 1.0f0)
-		(i0 + 1, i0 + (i0 < n - 1 ? 1 : 0) + 1, 1.0f0 - lambda1, lambda1)
+		real = max(scale * (i + 0.5) - 0.5, 0.0)
+		i0 = floor(Int, real)
+		lambda1 = clamp(real - i0, 0.0, 1.0)
+		(i0 + 1, i0 + (i0 < n - 1 ? 1 : 0) + 1, Float32(1 - lambda1), Float32(lambda1))
 	end
 end
 
 """
 The grid `table` (width, columns, rows) interpolated to a grid of `rows` by `columns`, as PyTorch's bilinear
 `interpolate` without aligned corners computes it: one column for each place, row by row; the learned positions of an
-encoder's patches made those of an image's grid, as PaddleOCR-VL's are. On the CPU by a loop, in PyTorch's order; on a
-device by two products ([`interpolate_grid`](@ref)).
+encoder's patches made those of an image's grid, as PaddleOCR-VL's are. On the CPU by a loop; on a device by two
+products ([`interpolate_grid`](@ref)).
 """
 function bilinear_grid(table::AbstractArray{<:Any, 3}, rows::Int, columns::Int)
 	width, across, down = size(table)
