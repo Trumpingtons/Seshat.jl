@@ -735,6 +735,40 @@ end
 		@test all(e < 1e-5 for (_, e) in errors)
 	end
 
+	@testset "Positions: rotary positions of the decoder and of DINOv3, and learned positions interpolated, bilinear and bicubic, forward and backward, on a GPU's arrays as on the CPU's" begin
+		# rotate_half!, two heads of 4: at the first place the first pair turned by 90° ((a, b) to (-b, a)) and the second
+		# by 0°; at the second, by 0° and 180°
+		x, cosines, sines = Float32.(reshape(1:16, 8, 2)), Float32[0 1; 1 -1], Float32[1 0; 0 0]
+		turned = Float32[-3 9; 2 -10; 1 11; 4 -12; -7 13; 6 -14; 5 15; 8 -16]
+		# vit_rotate!, one head of 4, two lines of 3 places, the first the cls token: the first patch's first pair turned by
+		# 90°, the rest kept; turned back with `transpose`
+		z, cos, sin = Float32.(reshape(1:24, 4, 6)), Float32[0 1; 1 1; 0 1; 1 1], Float32[1 0; 0 0; 1 0; 0 0]
+		rotated = copy(z)
+		rotated[:, 2], rotated[:, 5] = Float32[-7, 6, 5, 8], Float32[-19, 18, 17, 20]
+		# a grid of 2 by 2, (1, 2) over (3, 4), bilinear to 1 row of 4: the rows' mean (2, 3), then (2, 2.25, 2.75, 3), the
+		# columns' weights (1, 0), (0.75, 0.25), (0.25, 0.75), (0, 1); its gradient from (1, 2, 3, 4), half to each row,
+		# 3.25 / 2 and 6.75 / 2
+		grid = reshape(Float32[1, 2, 3, 4], 1, 2, 2)
+		bilinear, dgrid = Float32[2 2.25 2.75 3], reshape(Float32[1.625, 3.375, 1.625, 3.375], 1, 2, 2)
+		# DINOv2's positions: the cls token's and a square of 2 by 2, bicubic to 3 rows of 4, compared with the CPU's loops
+		table, taps = Float32[7 1 2 3 4; -1 0.5 -2 4 1], (Seshat.cubic_taps(2, 3), Seshat.cubic_taps(2, 4))
+		position = Seshat.vit_positions!(zeros(Float32, 2, 13), table, taps)
+		dposition = Float32.(reshape(1:26, 2, 13))
+		dtable = Seshat.vit_positions_backward!(zeros(Float32, 2, 5), dposition, taps)
+		results = map([Array; gpu_arrays()]) do A
+			half = Array(Seshat.rotate_half!(A(x), A(cosines), A(sines), 4))
+			v = Seshat.vit_rotate!(A(z), 1, 2, 3, 1, A(cos), A(sin))
+			there = Array(v)
+			back = Array(Seshat.vit_rotate!(v, 1, 2, 3, 1, A(cos), A(sin); transpose = true))
+			g = Array(Seshat.bilinear_grid(A(grid), 1, 4))
+			dg = Array(Seshat.bilinear_grid_backward!(A(zeros(Float32, 1, 2, 2)), A(Float32[1 2 3 4]), 1, 4))
+			p = Array(Seshat.vit_positions!(A(zeros(Float32, 2, 13)), A(table), taps))
+			dp = Array(Seshat.vit_positions_backward!(A(zeros(Float32, 2, 5)), A(dposition), taps))
+			nameof(A) => (half, there, back, g, dg, maximum(abs, p .- position) < 1e-5, maximum(abs, dp .- dtable) < 1e-4)
+		end
+		@test results == [nameof(A) => (turned, rotated, z, bilinear, dgrid, true, true) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

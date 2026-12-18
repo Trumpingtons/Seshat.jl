@@ -337,11 +337,13 @@ end
 """
 The grid `table` (width, columns, rows) interpolated to a grid of `rows` by `columns`, as PyTorch's bilinear
 `interpolate` without aligned corners computes it: one column for each place, row by row; the learned positions of an
-encoder's patches made those of an image's grid, as PaddleOCR-VL's are.
+encoder's patches made those of an image's grid, as PaddleOCR-VL's are. On the CPU by a loop, in PyTorch's order; on a
+device by two products ([`interpolate_grid`](@ref)).
 """
 function bilinear_grid(table::AbstractArray{<:Any, 3}, rows::Int, columns::Int)
 	width, across, down = size(table)
 	ys, xs = bilinear_sources(down, rows), bilinear_sources(across, columns)
+	host_array(table) || return interpolate_grid(table, interpolation_matrix(table, xs, across), interpolation_matrix(table, ys, down))
 	out = similar(table, width, rows * columns)
 	@inbounds for r in 1:rows, c in 1:columns
 		y0, y1, h0, h1 = ys[r]
@@ -358,6 +360,8 @@ end
 function bilinear_grid_backward!(dtable::AbstractArray{<:Any, 3}, dout::AbstractMatrix, rows::Int, columns::Int)
 	width, across, down = size(dtable)
 	ys, xs = bilinear_sources(down, rows), bilinear_sources(across, columns)
+	host_array(dtable) || return (dtable .+= interpolate_grid_backward(dout, width, interpolation_matrix(dtable, xs, across),
+		interpolation_matrix(dtable, ys, down)))
 	@inbounds for r in 1:rows, c in 1:columns
 		y0, y1, h0, h1 = ys[r]
 		x0, x1, w0, w1 = xs[c]
@@ -371,6 +375,56 @@ function bilinear_grid_backward!(dtable::AbstractArray{<:Any, 3}, dout::Abstract
 		end
 	end
 	dtable
+end
+
+"""
+	interpolation_matrix(like, taps, n)
+
+The interpolation of an axis of `n` values by `taps` as a matrix (outputs, inputs), in an array of the kind and element
+type of `like`: for each output, the weight of each input it is made of, those of an input it takes twice added. `taps`
+are those of [`bilinear_sources`](@ref) (two inputs and their weights) or of `cubic_taps` (the inputs and a vector of
+their weights).
+"""
+function interpolation_matrix(like::AbstractArray, taps, n::Int)
+	M = zeros(Float32, length(taps), n)
+	for (o, t) in enumerate(taps)
+		if length(t) == 4
+			M[o, t[1]] += t[3]
+			M[o, t[2]] += t[4]
+		else
+			for (i, w) in zip(t...)
+				M[o, i] += w
+			end
+		end
+	end
+	copyto!(similar(like, eltype(like), size(M)...), M)
+end
+
+"""
+	interpolate_grid(grid, across, down) -> (width, columns × rows)
+
+The grid `grid` (width, its columns, its rows) interpolated by the matrices `across` (columns, its columns) and `down`
+(rows, its rows): one column for each place, row by row. Two products and two permutations, on any device; the
+interpolations of learned positions on a device, of `bilinear_grid` and of `vit_positions!`.
+"""
+function interpolate_grid(grid::AbstractArray{<:Any, 3}, across::AbstractMatrix, down::AbstractMatrix)
+	width, n, m = size(grid)
+	columns = size(across, 1)
+	along = across * reshape(permutedims(grid, (2, 1, 3)), n, width * m)
+	placed = reshape(permutedims(reshape(along, columns, width, m), (2, 1, 3)), width * columns, m)
+	reshape(placed * transpose(down), width, :)
+end
+
+"""
+The gradient of the grid of [`interpolate_grid`](@ref) (width, its columns, its rows) from `dout`, that of its output
+(width, columns × rows): the products by the transposes of `across` and `down`, in reverse.
+"""
+function interpolate_grid_backward(dout::AbstractMatrix, width::Int, across::AbstractMatrix, down::AbstractMatrix)
+	columns, n = size(across)
+	m = size(down, 2)
+	placed = reshape(dout, width * columns, :) * down
+	along = transpose(across) * reshape(permutedims(reshape(placed, width, columns, m), (2, 1, 3)), columns, width * m)
+	permutedims(reshape(along, n, width, m), (2, 1, 3))
 end
 
 # --- The projector -------------------------------------------------------------------------------------------------------

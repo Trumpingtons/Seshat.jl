@@ -71,10 +71,20 @@ end
 
 """
 `x` (heads × size, places) turned by the rotary angles `angles` (size ÷ 2, places) in place, as `rotate_half` turns
-it: in each head, the dimension `d` of the first half and `d` of the second turned together by the angle `d`.
+it: in each head, the dimension `d` of the first half and `d` of the second turned together by the angle `d`. On the
+CPU by a loop; on a device by broadcasts over the heads.
 """
 function rotate_half!(x::AbstractMatrix, cosines::AbstractMatrix, sines::AbstractMatrix, size_head::Int)
 	half = size_head ÷ 2
+	if !host_array(x)
+		X = reshape(x, size_head, :, size(x, 2))
+		a, b = view(X, 1:half, :, :), view(X, half + 1:size_head, :, :)
+		c, s = reshape(cosines[1:half, axes(x, 2)], half, 1, :), reshape(sines[1:half, axes(x, 2)], half, 1, :)
+		turned = a .* c .- b .* s
+		b .= b .* c .+ a .* s
+		a .= turned
+		return x
+	end
 	@inbounds for j in axes(x, 2), h in 0:Base.size(x, 1) ÷ size_head - 1
 		o = h * size_head
 		@simd for d in 1:half

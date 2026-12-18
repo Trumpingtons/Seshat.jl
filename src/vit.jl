@@ -116,6 +116,7 @@ function vit_rotate!(x::AbstractMatrix, heads::Int, lines::Int, places::Int, pre
 		sin::AbstractMatrix; transpose::Bool = false)
 	head = size(x, 1) ÷ heads
 	half = head ÷ 2
+	host_array(x) || return vit_rotate_device!(x, heads, lines, places, prefix, cos, sin, transpose)
 	@inbounds for l in 1:lines, j in axes(cos, 2)
 		column = (l - 1) * places + prefix + j
 		for h in 0:heads - 1, d in 1:half
@@ -131,6 +132,26 @@ function vit_rotate!(x::AbstractMatrix, heads::Int, lines::Int, places::Int, pre
 			end
 		end
 	end
+	x
+end
+
+# vit_rotate! on a device: broadcasts over the heads, patches and lines, the tables' halves copied into arrays of their own
+function vit_rotate_device!(x::AbstractMatrix, heads::Int, lines::Int, places::Int, prefix::Int, cos::AbstractMatrix,
+		sin::AbstractMatrix, transpose::Bool)
+	head = size(x, 1) ÷ heads
+	half, patches = head ÷ 2, size(cos, 2)
+	P = view(reshape(x, head, heads, places, lines), :, :, prefix + 1:prefix + patches, :)
+	a, b = view(P, 1:half, :, :, :), view(P, half + 1:head, :, :, :)
+	table(t, rows) = reshape(t[rows, :], half, 1, patches, 1)
+	c1, s1, c2, s2 = table(cos, 1:half), table(sin, 1:half), table(cos, half + 1:head), table(sin, half + 1:head)
+	if transpose
+		turned = a .* c1 .+ b .* s2
+		b .= b .* c2 .- a .* s1
+	else
+		turned = a .* c1 .- b .* s1
+		b .= b .* c2 .+ a .* s2
+	end
+	a .= turned
 	x
 end
 
@@ -251,11 +272,17 @@ end
 The positions `table` (width, the cls token's then those of a square of patches, row by row) interpolated by `taps`
 (those of the rows, then of the columns: each output's inputs and their weights), written into `position`: each the
 sum over its rows of the sum over its columns of the inputs, each times its weight, in `Float32`, in PyTorch's order;
-the cls token's as it is.
+the cls token's as it is. On a device, by two products ([`interpolate_grid`](@ref)).
 """
 function vit_positions!(position::AbstractMatrix, table::AbstractMatrix, taps)
 	rows, columns = taps
 	width, side = size(table, 1), isqrt(size(table, 2) - 1)
+	if !host_array(table)
+		position[:, 1:1] .= view(table, :, 1:1)
+		grid = reshape(table[:, 2:size(table, 2)], width, side, side)
+		position[:, 2:end] .= interpolate_grid(grid, interpolation_matrix(grid, columns, side), interpolation_matrix(grid, rows, side))
+		return position
+	end
 	grid = reshape(view(table, :, 2:size(table, 2)), width, side, side)
 	position[:, 1] = view(table, :, 1)
 	@inbounds for y in eachindex(rows), x in eachindex(columns)
@@ -280,7 +307,13 @@ end
 function vit_positions_backward!(dtable::AbstractMatrix, dposition::AbstractMatrix, taps)
 	rows, columns = taps
 	width, side = size(dtable, 1), isqrt(size(dtable, 2) - 1)
-	view(dtable, :, 1) .+= view(dposition, :, 1)
+	view(dtable, :, 1:1) .+= view(dposition, :, 1:1)
+	if !host_array(dtable)
+		dgrid = interpolate_grid_backward(dposition[:, 2:end], width, interpolation_matrix(dtable, columns, side),
+			interpolation_matrix(dtable, rows, side))
+		view(dtable, :, 2:size(dtable, 2)) .+= reshape(dgrid, width, :)
+		return dtable
+	end
 	grid = reshape(view(dtable, :, 2:size(dtable, 2)), width, side, side)
 	@inbounds for y in eachindex(rows), x in eachindex(columns)
 		(ys, wy), (xs, wx) = rows[y], columns[x]
