@@ -408,6 +408,7 @@ function vit_encode(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}, buf
 	vit_embed!(h, embedded, encoder, lines)
 	for b in encoder.blocks
 		a = b.attention
+		size_head = size(q, 1) ÷ a.heads
 		layer_norm!(normed, b.norm1, h)
 		# the biases of the queries, keys and values, DINOv2's; ViT has none, its biases zeros
 		project!(q, a.q_weight, a.q_bias, normed)
@@ -419,7 +420,7 @@ function vit_encode(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}, buf
 		end
 		for l in 1:lines
 			r = (l - 1) * places + 1:l * places
-			trocr_heads!(view(heads, :, r), a, view(q, :, r), view(k, :, r), view(v, :, r); buffers.scores)
+			grouped_attention!(view(heads, :, r), view(q, :, r), view(k, :, r), view(v, :, r), a.heads, a.heads, size_head; buffers.scores)
 		end
 		project!(projected, a.out_weight, a.out_bias, heads)
 		isempty(b.scale1) ? (h .+= projected) : (h .+= b.scale1 .* projected)

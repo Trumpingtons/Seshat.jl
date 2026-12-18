@@ -650,33 +650,11 @@ end
 @inline trocr_gelu(v) = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
 
 """
-The heads of the attention `attention` of the queries `q` to the keys `k` and values `v`, each projected (width,
-places), written into `out` (width, queries), before the output projection, the scores of head `h` in `scores[:, :, h]`
-(keys, queries). With `written` less than the keys, those of a cache of fixed size, the queries the last of the
-`written` places and each seeing those before it: the keys after it hidden ([`hide_later_keys!`](@ref)).
-"""
-function trocr_heads!(out::AbstractMatrix, attention::PARSeqAttention, q::AbstractMatrix,
-		k::AbstractMatrix, v::AbstractMatrix;
-		scores::AbstractArray{<:Any, 3} = similar(q, size(k, 2), size(q, 2), attention.heads), written::Int = size(k, 2))
-	size_head = size(q, 1) ÷ attention.heads
-	scale = Float32(size_head^-0.5)
-	for h in 1:attention.heads
-		r = (h - 1) * size_head + 1:h * size_head
-		s = view(scores, :, :, h)
-		LinearAlgebra.mul!(s, transpose(view(k, r, :)), view(q, r, :), scale, false)
-		# the keys of a cache of fixed size not yet written, hidden: each query, the last of those written, sees those before it
-		written < size(k, 2) && hide_later_keys!(s, written - size(q, 2))
-		trocr_softmax!(s)
-		LinearAlgebra.mul!(view(out, r, :), view(v, r, :), s)
-	end
-	out
-end
-
-"""
 The arrays of `trocr_encode` for up to `lines` lines: made once for the lines of a page, of which each group of lines
-takes the first columns. They are of the kind of the network's weights (`M`, and `A` for the attention's scores).
+takes the first columns. They are of the kind of the network's weights (`M`); the attention's scores (`scores`, keys by
+queries) are those of each head in turn.
 """
-struct TrOCREncoderBuffers{M <: AbstractMatrix, A <: AbstractArray{<:Any, 3}}
+struct TrOCREncoderBuffers{M <: AbstractMatrix}
 	patches::M
 	embedded::M
 	h::M
@@ -687,7 +665,7 @@ struct TrOCREncoderBuffers{M <: AbstractMatrix, A <: AbstractArray{<:Any, 3}}
 	heads::M
 	projected::M
 	hidden::M
-	scores::A
+	scores::M
 end
 
 function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
@@ -700,7 +678,7 @@ function TrOCREncoderBuffers(network::TrOCRNetwork, lines::Int)
 	TrOCREncoderBuffers(similar(like, p * p * 3, patches * lines), similar(like, width, patches * lines),
 		wide(), wide(), wide(), wide(), wide(), wide(), wide(),
 		similar(like, vit_first_width(first(network.blocks)), places * lines),
-		similar(like, places, places, first(network.blocks).attention.heads))
+		similar(like, places, places))
 end
 
 """
@@ -771,9 +749,11 @@ bridged(network::TrOCRNetwork, encoded::AbstractMatrix) = network.bridge === not
 
 """
 The arrays of `trocr_step!` for up to `columns` beams, of lines `beams` beams each, encoded in `places` places, and texts of
-up to `tokens` tokens: made once for the steps of a group of lines, of which each step takes the first columns.
+up to `tokens` tokens: made once for the steps of a group of lines, of which each step takes the first columns. The
+scores of the attention to the tokens (`self_scores`, of a beam) and to the image (`cross_scores`, places by beams) are
+those of each head in turn.
 """
-struct TrOCRBuffers{M <: AbstractMatrix, V <: AbstractVector, A <: AbstractArray{<:Any, 3}}
+struct TrOCRBuffers{M <: AbstractMatrix, V <: AbstractVector}
 	x::M
 	keys::M
 	values::M
@@ -783,17 +763,16 @@ struct TrOCRBuffers{M <: AbstractMatrix, V <: AbstractVector, A <: AbstractArray
 	hidden::M
 	logits::M
 	self_scores::V
-	cross_scores::A
+	cross_scores::M
 end
 
 function TrOCRBuffers(network::TrOCRNetwork, columns::Int, beams::Int, places::Int, tokens::Int)
 	width = size(network.embedding, 1)
-	heads = first(network.layers).self_attention.heads
 	like = network.embedding
 	matrix(rows) = similar(like, rows, columns)
 	TrOCRBuffers(matrix(width), matrix(width), matrix(width), matrix(width), matrix(width), matrix(width),
 		matrix(size(first(network.layers).fc1_weight, 1)), matrix(length(network.output_bias)),
-		similar(like, tokens * heads), similar(like, places, beams, heads))
+		similar(like, tokens), similar(like, places, beams))
 end
 
 """
@@ -822,12 +801,12 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 		cache.text.length = position + 1
 	end
 	columns(i) = (i - 1) * beams + 1:i * beams
-	heads_count = first(network.layers).self_attention.heads
 	# on the CPU, the keys and values of the tokens written; on a device, all the cache's places, those not written
 	# hidden, so that each step's arrays are of one shape ([`cache_room`](@ref))
 	seen = host_array(x) ? position + 1 : size(first(caches).text.keys[1], 2)
-	room = length(buffers.self_scores) >= seen * heads_count ? buffers.self_scores : similar(buffers.self_scores, seen * heads_count)
-	self_scores = reshape(view(room, 1:seen * heads_count), seen, 1, heads_count)
+	size_head = size(q, 1) ÷ first(network.layers).self_attention.heads
+	room = length(buffers.self_scores) >= seen ? buffers.self_scores : similar(buffers.self_scores, seen)
+	self_scores = reshape(view(room, 1:seen), seen, 1)
 	for (l, layer) in enumerate(network.layers)
 		a = layer.self_attention
 		project!(keys, a.k_weight, a.k_bias, x)
@@ -838,8 +817,10 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 			text.keys[l][:, position + 1, :] = view(keys, :, columns(i))
 			text.values[l][:, position + 1, :] = view(values, :, columns(i))
 			for (b, column) in enumerate(columns(i))
-				trocr_heads!(view(heads, :, column:column), a, view(q, :, column:column), view(text.keys[l], :, 1:seen, b),
-					view(text.values[l], :, 1:seen, b); scores = self_scores, written = position + 1)
+				# the places of a cache of fixed size not yet written hidden: the query, the last written, sees those before it
+				grouped_attention!(view(heads, :, column:column), view(q, :, column:column), view(text.keys[l], :, 1:seen, b),
+					view(text.values[l], :, 1:seen, b), a.heads, a.heads, size_head; causal = seen > position + 1, first = position,
+					scores = self_scores)
 			end
 		end
 		layer_norm!(x, layer.self_norm, x .= x .+ project!(projected, a.out_weight, a.out_bias, heads))
@@ -847,7 +828,8 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 		project!(q, c.q_weight, c.q_bias, x)
 		for i in eachindex(caches)
 			memory_keys, memory_values = caches[i].memory[l]
-			trocr_heads!(view(heads, :, columns(i)), c, view(q, :, columns(i)), memory_keys, memory_values; scores = buffers.cross_scores)
+			grouped_attention!(view(heads, :, columns(i)), view(q, :, columns(i)), memory_keys, memory_values, c.heads, c.heads, size_head;
+				scores = buffers.cross_scores)
 		end
 		layer_norm!(x, layer.cross_norm, x .= x .+ project!(projected, c.out_weight, c.out_bias, heads))
 		trocr_gelu!(project!(hidden, layer.fc1_weight, layer.fc1_bias, x))

@@ -100,7 +100,9 @@ end
 """
 The attention of the queries `q` (heads × size, queries) to the keys `k` and values `v` (groups × size, keys), each
 group of keys and values shared by `heads ÷ groups` heads of queries, written into `out` (heads × size, queries); with
-`causal`, query `i` sees the keys up to `first + i` alone.
+`causal`, query `i` sees the keys up to `first + i` alone ([`hide_later_keys!`](@ref) on a device). Multi-head attention
+is the attention of as many groups as heads, as TrOCR's, RoBERTa's and the Vision Transformers'. The scores of each
+head in turn are in `scores` (keys, queries, or more rows and columns, of which the first).
 """
 function grouped_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix,
 		v::AbstractMatrix, heads::Int, groups::Int, size_head::Int; causal::Bool = false, first::Int = 1,

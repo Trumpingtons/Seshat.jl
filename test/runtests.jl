@@ -1324,8 +1324,8 @@ end
 		inputs = [Float32.(rand(Xoshiro(l), 0:255, 3, 60, 30)) for l in 1:3]
 		cpu = Seshat.trocr_read_lines(network, generation, inputs; together = 2)
 		results = map([Array; gpu_arrays()]) do A
-			heads(written) = Array(Seshat.trocr_heads!(A(zeros(Float32, width, 1)), attention, A(zeros(Float32, width, 1)),
-				A(randn(Xoshiro(1), Float32, width, 3)), A(v); written))
+			heads(written) = Array(Seshat.grouped_attention!(A(zeros(Float32, width, 1)), A(zeros(Float32, width, 1)),
+				A(randn(Xoshiro(1), Float32, width, 3)), A(v), attention.heads, attention.heads, 4; causal = written < 3, first = written - 1))
 			Seshat.reset_transfers!()
 			read = Seshat.trocr_read_lines(Seshat.Adapt.adapt(A, network), generation, inputs; together = 2)
 			nameof(A) => (Seshat.padded_group([1, 2], 4, 0), maximum(abs, heads(2) .- 4) < 1.0e-5 * 4, maximum(abs, heads(3) .- 36) < 1.0e-5 * 36, length(read),
