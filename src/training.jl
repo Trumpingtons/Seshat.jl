@@ -561,13 +561,21 @@ end
 
 """
 The gradients scaled to a norm of at most `limit`, as PyTorch's `clip_grad_norm_`, the norm over all of PyTorch's
-parameters (an LSTM's bias counted twice); the norm before.
+parameters (an LSTM's bias counted twice); the norm before. Each gradient's sum of squares is taken in `Float64` on
+the CPU and in its accumulation type ([`accumulate_type`](@ref)) on a device, as a reduction, the norm in `Float64`.
 """
 function clip!(gradients, weights, limit::Float64)
-	norm = sqrt(sum(copies * sum(abs2, Float64.(g)) for (g, (_, copies)) in zip(gradients, weights)))
+	norm = sqrt(sum(copies * squares(g) for (g, (_, copies)) in zip(gradients, weights)))
 	scale = min(Float32(limit) / (Float32(norm) + 1f-6), 1f0)
 	foreach(g -> g .*= scale, gradients)
 	norm
+end
+
+# the sum of the squares of the gradient `g`, in Float64 (clip!)
+function squares(g::AbstractArray)
+	host_array(g) && return sum(abs2, Float64.(g))
+	A = accumulate_type(eltype(g))
+	Float64(sum(abs2, A === eltype(g) ? g : A.(g)))
 end
 
 """The number of characters (or words) to insert, delete or substitute to turn `x` into `y` (Levenshtein)."""

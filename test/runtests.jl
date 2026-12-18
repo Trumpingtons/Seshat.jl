@@ -824,6 +824,53 @@ end
 		@test [sort(unique(m)) for m in cpu[[1, 2, 5]]] == [[0, 1 / 0.7f0], [0, 2.0f0], [0, 1 / 0.9f0]]
 	end
 
+	@testset "Optimiser, clipping and LoRA: AdamW's, Adam's and Muon's steps, the gradient's norm clipped, LoRA's merge and its adapters' gradients, on a GPU's arrays as on the CPU's" begin
+		# AdamW (PyTorch's), a learning rate of 0.1 and a decay of 0.01, from no state: each weight decayed by 0.1 × 0.01
+		# of itself and moved by 0.1 against the sign of its gradient, the first moment over the root of the second being
+		# g / |g|; Adam, no decay, two steps of the same gradient: 0.2 against its sign
+		w, g = Float32[1, -2], Float32[0.5, -4]
+		adamw, adam = Float32[0.899, -1.898], Float32[0.8, -1.8]
+		# the gradients (3, 0) and (2), the second counted 4 times, of norm √(9 + 4 × 4) = 5, clipped to a norm of 1
+		clipped = (Float32[0.6, 0], Float32[0.4])
+		# LoRA of rank 1 and a scale of 2 on a layer of 2 outputs and 3 inputs: base + 2 B A
+		base, A1, B1 = Float32[1 2 3; 4 5 6], Float32[1 2 3], reshape(Float32[1, -1], 2, 1)
+		merged = Float32[3 6 9; 2 1 0]
+		# from the weights' gradient G: dB = 2 G Aᵀ, dA = 2 Bᵀ G; from the output's gradient d and the input x:
+		# u = A x = -2, dB = 2 d u, dA = 2 (Bᵀ d) xᵀ
+		G, d, x = Float32[1 0 1; 0 2 0], reshape(Float32[1, 2], 2, 1), reshape(Float32[1, 0, -1], 3, 1)
+		projected, through = (Float32[2 -4 2], reshape(Float32[8, 8], 2, 1)), (Float32[-2 0 2], reshape(Float32[-4, -8], 2, 1))
+		bits(x) = reinterpret.(Seshat.BFloat16, UInt16.(reinterpret.(UInt32, x) .>> 16))
+		near(a, b) = size(a) == size(b) && maximum(abs.(Array(a) .- b)) < 1.0e-6
+		# Muon (Kraken's AdamW+Muon, a weight matrix of the neck) of a 3 × 2 weight, two steps, as on the CPU
+		muon_weight, muon_gradient = Float32[1 -1; 0.5 2; -0.25 0], Float32[0.3 -0.2; 0.1 0.4; -0.5 0.6]
+		function muon_steps(A)
+			v = A(copy(muon_weight))
+			state = Seshat.Optimiser(Seshat.KrakenMuon(0.01), [(v, 1)], [:muon])
+			foreach(_ -> Seshat.step!(state, [(v, 1)], [A(muon_gradient)]), 1:2)
+			Array(v)
+		end
+		on_cpu = muon_steps(Array)
+		results = map([Array; gpu_arrays()]) do A
+			v, u = A(copy(w)), A(copy(w))
+			Seshat.step!(Seshat.Optimiser(Seshat.Optimisers.AdamW(0.1, (0.9, 0.999), 0.01; couple = true), [(v, 1)]), [(v, 1)], [A(g)])
+			state = Seshat.Optimiser(Seshat.Optimisers.Adam(0.1), [(u, 1)])
+			foreach(_ -> Seshat.step!(state, [(u, 1)], [A(g)]), 1:2)
+			gradients = [A(Float32[3, 0]), A(Float32[2])]
+			norm = Seshat.clip!(gradients, [(A(zeros(Float32, 2)), 1), (A(zeros(Float32, 1)), 4)], 1.0)
+			adapter(weight, own, transposed) = Seshat.LoRAAdapter("layer", weight, 1:2, own,
+				A(A1), A(B1), 2.0f0, A(zeros(Float32, 1, 3)), A(zeros(Float32, 2, 1)), transposed)
+			a = Seshat.lora_merge!(adapter(A(zeros(Float32, 2, 3)), A(base), false))
+			wide = Seshat.lora_merge!(adapter(A(zeros(Float32, 2, 3)), A(bits(base)), false))
+			t = Seshat.lora_merge!(adapter(A(zeros(Float32, 3, 2)), A(permutedims(base)), true))
+			Seshat.lora_project!(a, A(G))
+			Seshat.lora_gradient!(wide, A(d), A(x))
+			nameof(A) => (near(v, adamw), near(u, adam), abs(norm - 5) < 1.0e-6, all(near.(gradients, clipped)), near(a.weight, merged),
+				near(wide.weight, merged), near(t.weight, permutedims(merged)), near(a.dA, projected[1]), near(a.dB, projected[2]),
+				near(wide.dA, through[1]), near(wide.dB, through[2]), maximum(abs.(muon_steps(A) .- on_cpu)) < 1.0e-5)
+		end
+		@test results == [nameof(A) => ntuple(_ -> true, 12) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
