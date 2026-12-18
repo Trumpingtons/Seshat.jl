@@ -219,15 +219,26 @@ end
 lora_tensor_name(a::LoRAAdapter, part::AbstractString) = "base_model.model.$(a.name).$(part).weight"
 
 """
-    save_adapter(folder, lora::LoRA; base = "") -> folder
+    save_adapter(folder, lora::LoRA; base = "", output = nothing) -> folder
 
 Writes the adapters of `lora` to the folder `folder`, made when it is not there, as peft's `save_pretrained` saves a
 LoRA adapter, which peft's `PeftModel.from_pretrained` reads onto the model it adapts, and [`load_adapter`](@ref):
 `adapter_model.safetensors`, each A and B as `base_model.model.`, its layer's name and `.lora_A.weight` or
 `.lora_B.weight`, as PyTorch holds them, and `adapter_config.json`, its rank, alpha and layers (`target_modules`,
 their names), with `base`, the model they adapt (`base_model_name_or_path`).
+
+`output`, the recognition model [`fine_tune`](@ref) returned from a training that changed its labels (its report's
+`relabelled`), whose output layer was trained in full beside the adapters: that layer is saved with them, as peft
+saves a layer trained in full (`modules_to_save`, its name as [`output_layer_name`](@ref) gives it), its weights and
+biases as `base_model.model.`, its name and `.weight` or `.bias`, and the model's labels in the file's metadata
+(`seshat_labels`), so that [`load_adapter`](@ref) gives the base model those labels again.
+
+```julia
+tuned, report = fine_tune(model, pages; lora = 8, resize = :union)
+save_adapter("my-adapter", report.lora; output = report.relabelled ? tuned : nothing)
+```
 """
-function save_adapter(folder::AbstractString, lora::LoRA; base::AbstractString = "")
+function save_adapter(folder::AbstractString, lora::LoRA; base::AbstractString = "", output = nothing)
 	isfile(folder) && throw(ArgumentError("$(folder) is a file: an adapter is saved as a folder."))
 	tensors = Dict{String, Tensor}()
 	for a in lora.adapters
@@ -235,32 +246,44 @@ function save_adapter(folder::AbstractString, lora::LoRA; base::AbstractString =
 		tensors[lora_tensor_name(a, "lora_A")] = Tensor([size(a.A)...], vec(permutedims(a.A)))
 		tensors[lora_tensor_name(a, "lora_B")] = Tensor([size(a.B)...], vec(permutedims(a.B)))
 	end
+	metadata = Dict("format" => "pt")
+	saved = nothing
+	if output !== nothing
+		# the output layer trained in full, as peft saves a module of modules_to_save, and the labels it gives
+		name, layer = output_layer_name(output), network_layers(output)[end]
+		tensors["base_model.model.$(name).weight"] = Tensor([size(layer.weight)...], vec(permutedims(layer.weight)))
+		tensors["base_model.model.$(name).bias"] = Tensor([length(layer.bias)], copy(layer.bias))
+		metadata["seshat_labels"] = JSON.json(labels(output))
+		saved = [name]
+	end
 	config = Dict{String, Any}("peft_type" => "LORA", "r" => lora.rank, "lora_alpha" => lora.alpha, "use_rslora" => lora.rslora,
 		"target_modules" => [a.name for a in lora.adapters], "lora_dropout" => 0.0, "bias" => "none", "fan_in_fan_out" => false,
 		"init_lora_weights" => true, "use_dora" => false, "rank_pattern" => Dict{String, Any}(), "alpha_pattern" => Dict{String, Any}(),
-		"modules_to_save" => nothing, "base_model_name_or_path" => base, "task_type" => nothing)
+		"modules_to_save" => saved, "base_model_name_or_path" => base, "task_type" => nothing)
 	mkpath(folder)
-	write_safetensors(joinpath(folder, "adapter_model.safetensors"), Dict("format" => "pt"), tensors)
+	write_safetensors(joinpath(folder, "adapter_model.safetensors"), metadata, tensors)
 	write(joinpath(folder, "adapter_config.json"), JSON.json(config))
 	folder
 end
 
 """
-The configuration of the peft adapter in `folder` (`adapter_config.json`) and the tensors of its A and B
-(`adapter_model.safetensors`), checked to be a LoRA adapter Seshat reads: one rank and alpha for all its layers, no
-DoRA, no biases of its own and no other layers trained beside it.
+The configuration of the peft adapter in `folder` (`adapter_config.json`), the tensors of its A and B
+(`adapter_model.safetensors`) and that file's metadata, checked to be a LoRA adapter Seshat reads: one rank and alpha
+for all its layers, no DoRA, no biases of its own and no other layers trained beside it, but, with `output`, an output
+layer ([`save_adapter`](@ref)).
 """
-function read_adapter(folder::AbstractString)
+function read_adapter(folder::AbstractString; output::Bool = false)
 	config = JSON.parsefile(joinpath(folder, "adapter_config.json"))
 	get(config, "peft_type", "") == "LORA" || throw(ArgumentError("$(folder) is not a LoRA adapter, but $(get(config, "peft_type", "unknown"))."))
 	for (key, none) in (("rank_pattern", Dict()), ("alpha_pattern", Dict()), ("use_dora", false), ("bias", "none"), ("lora_bias", false),
 			("modules_to_save", nothing), ("fan_in_fan_out", false))
+		output && key == "modules_to_save" && continue
 		value = get(config, key, none)
 		(value === nothing || isempty(value) || value == false || value == "none") && continue
 		throw(ArgumentError("$(folder)'s adapter has $(key) = $(repr(value)), which Seshat does not read."))
 	end
-	_, tensors = read_safetensors(read(joinpath(folder, "adapter_model.safetensors")), folder)
-	config, tensors
+	metadata, tensors = read_safetensors(read(joinpath(folder, "adapter_model.safetensors")), folder)
+	config, tensors, metadata
 end
 
 """

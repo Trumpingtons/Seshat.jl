@@ -104,3 +104,6 @@ function new_labels(model::PyLaiaRecogniser, output::Linear, rng, k::Int)
 	mean_bias = sum(output.bias[characters]) / length(characters)
 	mean_row .+ new_label_rows(model, rng, k, size(output.weight, 2)), fill(Float32(mean_bias), k)
 end
+
+# The name of PyLaia's output layer, as its file names it ([`output_layer_name`](@ref))
+output_layer_name(::PyLaiaRecogniser) = "linear"

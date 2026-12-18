@@ -389,7 +389,7 @@ end
 				changed, typeof(tuned)) == (true, nothing, true, PPOCRRecogniser)
 	end
 
-	@testset "LoRA on models of Kraken, PyLaia and PP-OCRv6: only the weights adapted change, and the adapter saved and merged again gives them" begin
+	@testset "LoRA on models of Kraken, PyLaia and PP-OCRv6: only the weights adapted change, and the adapter saved and merged again gives them, with the output layer and labels of a training that changed them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		results = map((load_model(:catmus_medieval), new_model(PyLaiaRecogniser, "In principio"; rng = Xoshiro(1)), load_model(:ppocr_medium))) do model
 			# the PyLaia model of random weights given the page's characters, its output layer then trained in full
@@ -400,11 +400,13 @@ end
 			before, after = Seshat.weights(Tuple(Seshat.network_layers(model))), Seshat.weights(Tuple(Seshat.network_layers(tuned)))
 			output = length(before) - 1:length(before)
 			changed = [i for i in eachindex(before) if size(before[i][1]) != size(after[i][1]) || before[i][1] != after[i][1]]
-			again = resize === :fail ? load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora)) : nothing
+			# the PyLaia model's adapter saved with its output layer, trained in full, and its labels
+			again = load_adapter(model, save_adapter(joinpath(mktempdir(), "adapter"), report.lora; output = report.relabelled ? tuned : nothing))
 			(length(report.lora.adapters) == length(adapted), Set(changed) == (resize === :fail ? adapted : union(adapted, output)),
-				again === nothing || all(first(a) == first(b) for (a, b) in zip(Seshat.weights(Tuple(Seshat.network_layers(again))), after)))
+				all(first(a) == first(b) for (a, b) in zip(Seshat.weights(Tuple(Seshat.network_layers(again))), after)),
+				report.relabelled == (resize !== :fail), Seshat.labels(again) == Seshat.labels(tuned))
 		end
-		@test results == ((true, true, true), (true, true, true), (true, true, true))
+		@test results == ((true, true, true, true, true), (true, true, true, true, true), (true, true, true, true, true))
 	end
 
 	@testset "The cross-entropy of tokens as PyTorch's cross_entropy, with an ignored place and label smoothing" begin
@@ -690,6 +692,42 @@ end
 				"clef-G2note-C4_quarter", " ", ["clef-G2", "note-C4_quarter", "barline"], 1)
 		@test_throws ArgumentError Seshat.encode(tuned, "clef-F4")
 		@test_throws ArgumentError with_token_separator(DrawnRecogniser(), " ")
+	end
+
+	@testset "fine_tune on lines whose images are prepared batch by batch trains as on lines prepared at once, and leaves out a line that cannot be prepared" begin
+		model = new_model(LineRecogniser, ["a", "b"]; vgsl = "[1,16,0,1 Cr3,3,8 Mp2,2 S1(1x0)1,3 Lbx16]", separator = " ", rng = Xoshiro(1))
+		draw = Xoshiro(2)
+		images = [rand(draw, UInt8, 40, 16) for _ in 1:7]
+		texts = ["a b", "b", "a", "b a", "a a", "b", "a"]
+		at_once = [TrainingLine(image, text) for (image, text) in zip(images[1:6], texts[1:6])]
+		prepared = Threads.Atomic{Int}(0)
+		by_batch = [TrainingLine(PendingImage(() -> (Threads.atomic_add!(prepared, 1); k == 7 ? nothing : images[k])), texts[k]) for k in 1:7]
+		train(lines, validation) = fine_tune(model, lines; validation, epochs = 2, batch_size = 2, verbose = false, rng = Xoshiro(3))
+		tuned, report = train(at_once[1:4], at_once[5:6])
+		pending, pending_report = train(by_batch[[1, 2, 7, 3, 4]], by_batch[5:6])
+		scores(r) = [(e.loss, e.accuracy) for e in r.epochs]
+		# each image prepared once to check it, then at each epoch, for training and validation, and once for the metadata
+		@test (pending.layers[1].weight == tuned.layers[1].weight, scores(pending_report) == scores(report),
+				pending_report.training_lines, pending_report.skipped_lines, prepared[]) == (true, true, 4, 1, 7 + 2 * 6 + 1)
+	end
+
+	@testset "the memory a model takes to train, by the vignette's rule, whether a computer holds it, and advice with a reason for each piece" begin
+		# 10,675 weights: the convolution's 8 × 1 × 3 × 3 and 8 biases; each direction of the LSTM, 64 inputs (8 rows of 8
+		# channels) and 16 cells, 64 × 64, 64 × 16 and two biases of 64; the output layer's 3 × 32 and 3. Adapters of rank
+		# 2: 2 × (8 + 9) beside the convolution, 2 × (64 + 64) and 2 × (64 + 16) in each direction, none beside the output
+		model = new_model(LineRecogniser, ["a", "b"]; vgsl = "[1,16,0,1 Cr3,3,8 Mp2,2 S1(1x0)1,3 Lbx16]", rng = Xoshiro(1))
+		lines = [TrainingLine(zeros(UInt8, 40, 16), "a"), TrainingLine(PendingImage(() -> zeros(UInt8, 40, 16)), "b")]
+		e = training_memory(model; lora = 2, lines)
+		weights, adapters = 80 + 2 * (4096 + 1024 + 128) + 99, 34 + 2 * (256 + 160)
+		@test (e.weights, e.adapters, e.model, e.full, e.lora, e.lines) == (weights, adapters, 4weights, 16weights, 4weights + 16adapters, 2 * 640)
+		machine(memory) = Hardware("Test system", :aarch64, "Test processor", 8, Pair{String, Int}[], 2, memory, memory ÷ 8, "Accelerate", false, nothing,
+			NamedTuple[(device = :cpu, name = "Test processor", memory = memory)])
+		small, large = machine(2 * (4weights + 4weights + 16adapters)), machine(2 * (4weights + 16weights))
+		@test ([machine_fits(model; task, lora, hardware) for hardware in (small, large) for (task, lora) in ((:reading, nothing), (:training, nothing), (:training, 2))],
+				[a.topic for a in hardware_advice(large; model, lora = 2, lines)],
+				[first(split(a.advice, ':')) for a in hardware_advice(small; model, lora = 2)[[1, 3, 5]]]) ==
+			([true, false, true, true, true, true], ["Threads", "Matrix library", "Available memory", "GPU", "Training", "Preparing lines"],
+				["Start Julia with all 8 cores, `julia -t auto`", "0 MB of 0 GB is available", "Train this LineRecogniser with LoRA of rank 2"])
 	end
 
 	@testset "models of Kraken's format with random weights, drawn as Kraken draws a new recognition model and PyTorch a new segmentation model" begin

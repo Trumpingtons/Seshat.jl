@@ -24,7 +24,7 @@ The texts `model` reads from the lines `lines` ([`TrainingLine`](@ref)s), each a
 network's output decoded. A model that reads lines together, faster, has a method of its own.
 """
 token_read(model::AbstractRecogniser, lines::AbstractVector{TrainingLine}) =
-	[join(c.text for c in decode(model, network_output(model, network_input(model, line.image)))) for line in lines]
+	[join(c.text for c in decode(model, network_output(model, network_input(model, line_pixels(line))))) for line in lines]
 
 # By default, a step of every weight changes nothing beside them
 token_after_step!(model::AbstractRecogniser, network; encoder::Bool = true) = network
@@ -134,7 +134,7 @@ function token_fine_tune(model::AbstractRecogniser, pages::AbstractVector; valid
 			foreach(g -> fill!(g, 0.0f0), unused)
 			count_tokens = sum(length(train_labels[i]) for i in batch)
 			for group in Iterators.partition(batch, lines_at_once)
-				total += token_gradient!(model, place, tuned, [train[i].image for i in group], train_labels[group]; seed = rand(rng, UInt64),
+				total += token_gradient!(model, place, tuned, [line_pixels(train[i]) for i in group], train_labels[group]; seed = rand(rng, UInt64),
 					dropout, scale = 1.0f0 / count_tokens, encoder, buffers, adapters)
 			end
 			tokens += count_tokens

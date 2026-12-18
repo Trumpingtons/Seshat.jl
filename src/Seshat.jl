@@ -53,7 +53,8 @@ export AlignedLine, align_text, write_texts, PRINT_EQUIVALENTS
 export ProofreadPage, proofread_page, proofread_pages, proofread_text, download_scan, align_wikisource
 export new_model, KRAKEN_RECOGNITION_SPEC, KRAKEN_SEGMENTATION_SPEC, TESSERACT_SPEC
 export save_adapter, load_adapter
-export ctc_loss, ctc_gradient, fine_tune, token_separator, with_token_separator, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
+export Hardware, hardware, Advice, hardware_advice, MemoryEstimate, training_memory, machine_fits
+export TrainingLine, PendingImage, line_image, ctc_loss, ctc_gradient, fine_tune, token_separator, with_token_separator, draw_lines, choose_lines, missing_characters, training_progress, save_model, model_save_path, write_model_summary, model_record, model_specification, write_vgsl_summary, check_model, show_checks, weight_tensors, write_rules_summary
 export error_rates, transcribed_pages, compare_pages, write_comparison, write_tex, confusions, show_confusions, line_scores, show_line_scores
 export page_stem, page_readings, model_readings, by_line, system_rates, show_rates, write_systems
 export compared_readings, ground_truth_pages, add_reading!, compare_systems, show_error_rates, show_left_out
@@ -190,6 +191,7 @@ include("doclayout_eval.jl")
 include("doclayout_finetune.jl")
 include("identify.jl")
 include("devices.jl")
+include("hardware.jl")
 include("workflow.jl")
 include("finetuning_steps.jl")
 include("networks.jl")

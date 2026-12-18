@@ -1160,7 +1160,7 @@ read from the line's text, summed, over the characters of the texts, and the sam
 function tess_accuracy(model::TesseractRecogniser, lines::Vector{TrainingLine})
 	texts = Vector{String}(undef, length(lines))
 	Threads.@threads :dynamic for i in eachindex(lines)
-		texts[i] = transcription(tess_characters(model, tess_read_line(model, 1, lines[i].image, nothing)))
+		texts[i] = transcription(tess_characters(model, tess_read_line(model, 1, line_pixels(lines[i]), nothing)))
 	end
 	1 - sum(edit_distance(read, line.text) for (read, line) in zip(texts, lines)) / sum(length(line.text) for line in lines),
 		1 - sum(edit_distance(split(read), split(line.text)) for (read, line) in zip(texts, lines)) /
@@ -1271,7 +1271,7 @@ function fine_tune(model::TesseractRecogniser, pages::AbstractVector; validation
 		started = time()
 		total, steps = 0.0, 0
 		for i in order
-			result = tess_train_line!(trainer, train[i].image, train[i].text; exact = exact, lora = adapters)
+			result = tess_train_line!(trainer, line_pixels(train[i]), train[i].text; exact = exact, lora = adapters)
 			if result.status in (:trained, :perfect)
 				total += result.delta_error
 				steps += 1

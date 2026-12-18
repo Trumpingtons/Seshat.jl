@@ -8,20 +8,41 @@
 # as Kraken's are on request (augment.jl).
 
 """
+	PendingImage(prepare)
+
+The image of a [`TrainingLine`](@ref) prepared only when it is used: `prepare()` reads and prepares it as
+`line_image` does, or gives `nothing` for a line that cannot be prepared, which training then leaves out. A
+line's image is prepared when its batch of training or validation is reached, and let go after it, so that the
+memory holds the images of a batch, not those of every line, at the cost of preparing each image again at each
+epoch; and once before the training starts, to leave out the lines it does not keep.
+
+```julia
+line = TrainingLine(PendingImage(() -> line_image(model, read_image("line.png"))), "a text")
+```
+"""
+struct PendingImage
+	prepare::Function
+end
+
+"""
 	TrainingLine
 
 A line to train or validate on: its image, cut and prepared as the model reads it (`line_image`; for a model in Kraken's format,
-in grey, scaled to the model's height and padded, width × height), its text as Kraken's training data has it, the page
-file it comes from (`""` when none) and its number among the lines of that page.
+in grey, scaled to the model's height and padded, width × height), or a [`PendingImage`](@ref) that prepares it each
+time it is used; its text as Kraken's training data has it, the page file it comes from (`""` when none) and its number
+among the lines of that page.
 """
 struct TrainingLine
-	image::AbstractArray
+	image::Union{AbstractArray, PendingImage}
 	text::String
 	page::String
 	line::Int
 end
 
-TrainingLine(image::AbstractArray, text::AbstractString) = TrainingLine(image, text, "", 0)
+TrainingLine(image::Union{AbstractArray, PendingImage}, text::AbstractString) = TrainingLine(image, text, "", 0)
+
+"""The image of `line` as the model reads it: the one it holds, or the one its [`PendingImage`](@ref) prepares now, `nothing` when it cannot."""
+line_pixels(line::TrainingLine) = line.image isa PendingImage ? line.image.prepare() : line.image
 
 """
 The text of a line as Kraken's training data has it: in the Unicode normalisation `form` (`:NFD`, `:NFC`, `:NFKD`,
@@ -383,11 +404,12 @@ end
 `model`, a model of Kraken's, PyLaia's or PP-OCRv6, or Kraken's segmentation model, with the LoRA adapter in `folder` that [`fine_tune`](@ref) trained
 on it with `lora` and [`save_adapter`](@ref) saved, merged into a copy of its weights: each layer adapted, named as
 [`lora_candidates`](@ref) names it, its weights plus its adapter's `scale * B * A`. A layer the model does not have is
-an error. An adapter holds only its layers' A and B: of a training that changed the model's labels, whose output
-layer was trained in full, the model `fine_tune` returned is the one to keep.
+an error. An adapter saved with the output layer of a training that changed the model's labels ([`save_adapter`](@ref)
+with `output`) gives the model that layer and its labels too; one saved without it, of such a training, gives the base
+model's output layer and labels, and the model `fine_tune` returned is then the one to keep.
 """
 function load_adapter(model::Union{AbstractRecogniser, BaselineSegmenter}, folder::AbstractString)
-	config, tensors = read_adapter(folder)
+	config, tensors, metadata = read_adapter(folder; output = model isa AbstractRecogniser)
 	names = Set(lora_layer_names(tensors))
 	tuned = deepcopy(model)
 	layers = tuned isa BaselineSegmenter ? tuned.layers : network_layers(tuned)
@@ -398,8 +420,34 @@ function load_adapter(model::Union{AbstractRecogniser, BaselineSegmenter}, folde
 		rank = Int(config["r"]), alpha = config["lora_alpha"], rslora = get(config, "use_rslora", false), targets = n -> n in names)
 	read_adapter!(adapters, tensors)
 	# the adapters merged into the model's own arrays; a recognition model built again from them
-	tuned isa BaselineSegmenter ? tuned : with_layers(tuned, copy(layers), labels(tuned))
+	tuned isa BaselineSegmenter && return tuned
+	layers = copy(layers)
+	saved = something(get(config, "modules_to_save", nothing), String[])
+	isempty(saved) && return with_layers(tuned, layers, labels(tuned))
+	# the output layer trained in full beside the adapters, and its labels
+	name = output_layer_name(tuned)
+	saved == [name] || throw(ArgumentError("$(folder)'s adapter has the layers $(join(saved, ", ")) trained in full, not the output layer $(name) alone."))
+	weight, bias = tensors["base_model.model.$(name).weight"], tensors["base_model.model.$(name).bias"]
+	inputs = size(layers[end].weight, 2)
+	length(weight.shape) == 2 && weight.shape[2] == inputs && bias.shape == weight.shape[1:1] ||
+		throw(ArgumentError("$(folder)'s output layer is $(Tuple(weight.shape)), and the model's takes $(inputs) inputs."))
+	haskey(metadata, "seshat_labels") || throw(ArgumentError("$(folder)'s adapter has an output layer but not its labels (seshat_labels)."))
+	codes = String.(JSON.parse(metadata["seshat_labels"]))
+	length(codes) == weight.shape[1] || throw(ArgumentError("$(folder)'s output layer has $(weight.shape[1]) labels, and its metadata $(length(codes))."))
+	layers[end] = Linear(permutedims(reshape(weight.values, reverse(Tuple(weight.shape))...)), copy(bias.values))
+	with_layers(tuned, layers, codes)
 end
+
+"""
+	output_layer_name(model::AbstractRecogniser) -> String
+
+The name of the output layer of `model`, as its file names its tensors without `.weight`, and peft a module: of a
+model of Kraken's, its last block's (`nn.O2.lin`, say); of PyLaia's, `linear`; of PP-OCRv6, `nn.head.fc`. Its weights
+are saved with an adapter when a training changed the model's labels ([`save_adapter`](@ref)).
+"""
+output_layer_name(model::LineRecogniser) = "nn.$(vgsl_blocks(model.vgsl, "the model")[end].name).lin"
+output_layer_name(model::AbstractRecogniser) =
+	throw(ArgumentError("Seshat saves the output layer of a model of Kraken's, PyLaia's or PP-OCRv6 with an adapter, not of a $(typeof(model))."))
 
 """
 	KrakenMuon(eta = 5e-4; weight_decay = 0.01, momentum = 0.95)
@@ -544,24 +592,49 @@ of its batch, and lines of different heights below to the highest, as PyLaia val
 """
 function read_lines(model::AbstractRecogniser, lines::Vector{TrainingLine}, batch_size::Int)
 	layers = Tuple(network_layers(model))
-	# each batch padded to its widest line as the network reads it, which PP-OCRv6 scales to its height first
-	inputs = Vector{Any}(undef, length(lines))
-	Threads.@threads :dynamic for i in eachindex(lines)
-		inputs[i] = network_input(model, lines[i].image)
-	end
-	widths, heights = zeros(Int, length(lines)), zeros(Int, length(lines))
-	for batch in Iterators.partition(eachindex(lines), batch_size)
-		widths[batch] .= maximum(input_width(inputs[i]) for i in batch)
-		heights[batch] .= maximum(inputs[i] isa AbstractMatrix ? size(inputs[i], 1) : 0 for i in batch)
-	end
 	texts = Vector{String}(undef, length(lines))
-	Threads.@threads :dynamic for i in eachindex(lines)
-		x = inputs[i]
-		padded = x isa AbstractMatrix ? padded_line(x, widths[i], heights[i]) : padded_line(x, widths[i])
-		logits, _ = training_logits(layers, padded, input_width(x))
-		texts[i] = transcription(model, decode(model, NNlib.softmax(logits; dims = 1)))
+	# the lines in parts of whole batches, at least 256 lines, so that only a part's images are held at a time
+	for part in Iterators.partition(eachindex(lines), batch_size * cld(256, batch_size))
+		inputs = batch_inputs(model, lines, part)
+		# each batch padded to its widest line as the network reads it, which PP-OCRv6 scales to its height first
+		widths, heights = zeros(Int, length(part)), zeros(Int, length(part))
+		for batch in Iterators.partition(eachindex(part), batch_size)
+			widths[batch] .= maximum(input_width(inputs[i]) for i in batch)
+			heights[batch] .= maximum(inputs[i] isa AbstractMatrix ? size(inputs[i], 1) : 0 for i in batch)
+		end
+		Threads.@threads :dynamic for i in eachindex(part)
+			x = inputs[i]
+			padded = x isa AbstractMatrix ? padded_line(x, widths[i], heights[i]) : padded_line(x, widths[i])
+			logits, _ = training_logits(layers, padded, input_width(x))
+			texts[part[i]] = transcription(model, decode(model, NNlib.softmax(logits; dims = 1)))
+		end
 	end
 	texts
+end
+
+"""
+The network inputs of the lines `lines[indices]`, in their order, each as `model`'s network takes it, on Julia's threads:
+the image of a line given as a [`PendingImage`](@ref) is prepared now.
+"""
+function batch_inputs(model::AbstractRecogniser, lines::AbstractVector{TrainingLine}, indices)
+	inputs = Vector{Any}(undef, length(indices))
+	Threads.@threads :dynamic for k in eachindex(indices)
+		inputs[k] = network_input(model, line_pixels(lines[indices[k]]))
+	end
+	identity.(inputs)
+end
+
+"""
+Whether `model`'s training keeps each of `lines` with its labels `targets` ([`training_fits`](@ref)), on Julia's threads:
+a line given as a [`PendingImage`](@ref) is prepared for it, and left out when it cannot be.
+"""
+function lines_fit(model::AbstractRecogniser, lines::AbstractVector{TrainingLine}, targets::AbstractVector)
+	fits = Vector{Bool}(undef, length(lines))
+	Threads.@threads :dynamic for i in eachindex(lines)
+		image = line_pixels(lines[i])
+		fits[i] = image !== nothing && training_fits(model, image, targets[i])
+	end
+	fits
 end
 
 """
@@ -794,8 +867,10 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
 
 `report` gives the epochs (each with its mean loss per line, character and word accuracies, seconds, the learning
 rate of its last step and, with `gtc = true`, the mean loss of the decoder over its batches, else `nothing`), the best of
-them, the number of training and validation lines, the lines left out, the characters added and removed, and the
-adapters of LoRA (`lora`, else `nothing`).
+them, the number of training and validation lines, the lines left out, the characters added and removed, the
+adapters of LoRA (`lora`, else `nothing`), and whether the training changed the model's labels (`relabelled`), its
+output layer then trained in full beside the adapters, which [`save_adapter`](@ref) saves with them given the model
+(`output`).
 """
 function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation::AbstractVector = String[],
 		batch_size::Union{Int, Symbol} = default_batch_size(model), lines_at_once::Union{Int, Symbol} = :auto, optimiser::Optimisers.AbstractRule = default_optimiser(model),
@@ -898,8 +973,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	total_steps = muon && epochs !== nothing ? epochs * cld(length(train), batch_size) : 0
 	targets = [encode(tuned, line.text) for line in train]
 	# the lines the model's training leaves out, too wide or with too many labels for its output (PP-OCRv6's)
-	fits = [training_fits(tuned, line.image, target) for (line, target) in zip(train, targets)]
-	valid_fits = [training_fits(tuned, line.image, validation_labels(tuned, line.text)) for line in valid]
+	fits = lines_fit(tuned, train, targets)
+	valid_fits = lines_fit(tuned, valid, [validation_labels(tuned, line.text) for line in valid])
 	skipped += count(!, fits) + count(!, valid_fits)
 	train, targets, valid = train[fits], targets[fits], valid[valid_fits]
 	isempty(train) && throw(ArgumentError("No lines to train on."))
@@ -919,8 +994,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	# LoRA: adapters beside the weights chosen, trained in their place, and in full only the decoder of guided training
 	# and the output layer when its labels changed, as peft's modules_to_save; the other weights kept as they are
 	adapters, adapted, trained, full = nothing, Int[], parameters, Int[]
+	relabelled = !isempty(missing_characters) || !isempty(removed_characters) || resize === :reset
 	if lora !== nothing
-		relabelled = !isempty(missing_characters) || !isempty(removed_characters) || resize === :reset
 		full = vcat(collect(guided), relabelled ? collect(output) : Int[])
 		adapters, adapted, trained, groups = lora_training(tuned, layers, parameters, weight_groups(layers), full; rank = lora,
 			alpha = lora_alpha, rslora = lora_rslora, targets = lora_targets, rng)
@@ -952,7 +1027,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 		guide_total, batches = 0.0, 0
 		used = rate
 		for batch in Iterators.partition(Random.randperm(rng, length(train)), batch_size)
-			lines = [network_input(tuned, train[i].image) for i in batch]
+			lines = batch_inputs(tuned, train, batch)
 			augment && (lines = [augment_input(tuned, rng, x) for x in lines])
 			seeds = [rand(rng, UInt64) for _ in batch]
 			frozen = steps < freeze_backbone
@@ -1017,7 +1092,8 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 			best, best_layers, best_score = epoch, deepcopy(network_layers(tuned)), score
 			adapters === nothing || (best_adapters = lora_state(adapters))
 		end
-		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters),
+		on_epoch === nothing || on_epoch(training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters;
+			relabelled),
 			improved ? lora_record(trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages), adapters) : nothing)
 		epochs === nothing || continue
 		# a stop at an accuracy of 1, or after `lag` epochs without a better one
@@ -1034,7 +1110,7 @@ function fine_tune(model::AbstractRecogniser, pages::AbstractVector; validation:
 	# the adapters of the best epoch, which its layers hold merged
 	adapters === nothing || lora_restore!(adapters, best_adapters)
 	lora_record(trained_model(model, tuned, best_layers, history[1:best], train, pages, label, languages), adapters),
-		training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters)
+		training_report(history, best, train, valid, skipped, missing_characters, removed_characters, adapters; relabelled)
 end
 
 """`model`, trained with the adapters `lora`, with their rank, alpha and number of layers in where it comes from (its metadata's `seshat`)."""
@@ -1090,7 +1166,9 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 		adapters = report !== nothing && hasproperty(report, :lora) ? report.lora : nothing
 		if adapters !== nothing
 			part = joinpath(progress.folder, ".best-adapter")
-			save_adapter(part, adapters; base = hasproperty(best, :folder) ? best.folder : "")
+			# with the output layer when the training changed the labels, trained in full beside the adapters
+			relabelled = hasproperty(report, :relabelled) && report.relabelled
+			save_adapter(part, adapters; base = hasproperty(best, :folder) ? best.folder : "", output = relabelled ? best : nothing)
 			mv(part, joinpath(progress.folder, "best-adapter"); force = true)
 		end
 	end
@@ -1134,9 +1212,9 @@ function (progress::TrainingProgress)(report, best; state::AbstractString = "tra
 end
 
 """The report of [`fine_tune`](@ref) of its epochs so far."""
-training_report(history, best, train, valid, skipped, added, removed, lora = nothing) =
+training_report(history, best, train, valid, skipped, added, removed, lora = nothing; relabelled::Bool = false) =
 	(epochs = copy(history), best = best, training_lines = length(train), validation_lines = length(valid),
-		skipped_lines = skipped, added_characters = added, removed_characters = removed, lora = lora)
+		skipped_lines = skipped, added_characters = added, removed_characters = removed, lora = lora, relabelled = relabelled)
 
 """
 Kraken's metadata of a model it has trained, from that of `model`, the model it loaded: the validation metrics of the
@@ -1150,7 +1228,7 @@ function trained_metadata(model::LineRecogniser, epochs, lines::Vector{TrainingL
 	out["metrics"] = Any[Any[e.epoch - 1, Dict{String, Any}("val_accuracy" => e.accuracy, "val_word_accuracy" => e.word_accuracy,
 		"val_metric" => e.accuracy)] for e in epochs]
 	out["accuracy"] = Any[]
-	out["one_channel_mode"] = all(line -> length(unique(line.image)) == 2, lines) ? "1" : "L"
+	out["one_channel_mode"] = all(line -> length(unique(line_pixels(line))) == 2, lines) ? "1" : "L"
 	out["legacy_polygons"] = false
 	out["model_type"] = "recognition"
 	out["codec"] = codec_map(model)

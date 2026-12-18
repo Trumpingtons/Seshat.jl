@@ -2810,6 +2810,34 @@ model needs 6 to 10 GB to train every weight and 1.6 to 2.6 GB with LoRA: on a c
 it trainable beside its other work. Of PaddleOCR-VL-1.8, the weights counted are those trained in full, all but the tokens' embeddings, and with LoRA those of the layers adapted, held in 32-bit numbers beside the model's own in bfloat16 (section Fine-tuning PaddleOCR-VL). Of a small model, the adapters restrict each layer's change to the rank chosen,
 and save the computer little in return.
 
+\subsection{The computer, and the choices it settles}
+What a computer can train is settled by a few of its numbers, which \fn{hardware} reads on the computer itself, from
+Julia and the system's own files, sending nothing anywhere: the processor and its cores, the threads Julia was started
+with, the memory and how much of it is free, the matrix library of the session, whether the processor and the GPU share
+one memory, the GPU the system reports and its cores, and the devices found. Shown, each says what it means for Seshat. \fn{hardware\_advice} turns them into
+advice, each piece with its reason: start Julia on every core (\texttt{julia -t auto}), since Seshat cuts, prepares,
+reads and differentiates lines a line on each thread; keep the system's own matrix library, since most of a network's
+time goes on products of matrices; close other programs before a long training when little memory is free, since a
+training that needs more than there is runs many times slower as the system moves memory to the disk and back.
+{\small\begin{verbatim}
+hardware()
+hardware_advice(; model = load_model(:catmus_medieval), lines = lines)
+\end{verbatim}}
+\noindent Given a model, it says whether to train every weight or with LoRA, by the rule of the table above, which
+\fn{training\_memory} applies to any model whose weights Seshat counts: 16 bytes a weight to train every weight, 4 bytes
+a weight and 16 for each value of the adapters with LoRA, beside the model given. A training may take half the
+computer's memory, the other half left to the system, Julia, other programs and the values each line keeps for the
+backward pass, which the rule does not count. \fn{machine\_fits} answers the same question as yes or no, for a program
+that chooses among models, so that a model the computer cannot hold is left out before the others are weighed.
+
+Given the training lines, it says whether to prepare their images at once or batch by batch. A
+\fn{TrainingLine} holds its image prepared, or a \fn{PendingImage}, a function that prepares it when its batch of
+training or validation is reached; the image is let go after the batch. Prepared at once, each image is read, cut and
+scaled once and stays in memory for the whole training: 70,135 staves of PrIMuS, 128 pixels high, take some 10 GB.
+Prepared batch by batch, only a batch's images are in memory, whatever the number of lines, but each is prepared again at
+each epoch, and once before the training starts, to leave out the lines that cannot be prepared or that the training
+does not keep. Both train alike: the same lines, in the same batches, give the same model.
+
 \subsection{Models of Kraken, PyLaia and PP-OCRv6}
 \fn{fine\_tune} of a model of Kraken's, PyLaia's or PP-OCRv6 takes the same keywords, \texttt{lora},
 \texttt{lora\_alpha}, \texttt{lora\_rslora} and \texttt{lora\_targets}. Its layers are named as the model's file
@@ -2824,8 +2852,16 @@ backward passes compute the gradient $G$ of each weight matrix, as without LoRA;
 it, $sGA^\top$ to $B$'s and $sB^\top G$ to $A$'s, and the optimiser steps on $A$ and $B$ alone. When the training
 changes the model's labels (\texttt{resize}), its output layer is trained in full, as peft's \texttt{modules\_to\_save}
 trains a layer beside the adapters, and so is the decoder of guided training. \fn{load\_adapter} merges an adapter
-saved by \fn{save\_adapter} into the model again; of a training that changed the labels, the adapter does not hold
-the output layer, and the model \fn{fine\_tune} returns is the one to keep.
+saved by \fn{save\_adapter} into the model again. Of a training that changed the labels (\texttt{report.relabelled}),
+\fn{save\_adapter} given the model trained (\texttt{output}) saves its output layer with the adapter, as peft saves a
+module of \texttt{modules\_to\_save}, and its labels in the file's metadata, and \fn{load\_adapter} gives the base
+model that layer and those labels: the base model and the adapter are then all a new set of labels
+needs. Fine-tuning saves it so in \texttt{best-adapter}.
+{\small\begin{verbatim}
+tuned, report = fine_tune(model, pages; lora = 8, resize = :union)
+save_adapter("my-adapter", report.lora; output = report.relabelled ? tuned : nothing)
+again = load_adapter(model, "my-adapter")   # tuned's weights and labels
+\end{verbatim}}
 {\small\begin{verbatim}
 model = load_model(:catmus_medieval)
 tuned, report = fine_tune(model, drawn.training; validation = drawn.validation, lora = 8, learning_rate = 1e-3)

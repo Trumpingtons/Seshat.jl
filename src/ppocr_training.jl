@@ -851,3 +851,6 @@ default_schedule(model::PPOCRRecogniser) = :cosine
 default_epochs(model::PPOCRRecogniser) = 100
 default_batch_size(model::PPOCRRecogniser) = 64
 loss_reduction(model::PPOCRRecogniser) = :label_mean
+
+# The name of PP-OCRv6's output layer, as its file names it ([`output_layer_name`](@ref))
+output_layer_name(::PPOCRRecogniser) = "nn.head.fc"

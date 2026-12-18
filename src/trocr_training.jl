@@ -681,7 +681,7 @@ The character error rate of `model` on the lines `lines`, each read whole by its
 line, and the texts read.
 """
 function trocr_validation(model::TrOCRRecogniser, lines::AbstractVector{TrainingLine})
-	outputs = trocr_read_lines(model, [network_input(model, line.image) for line in lines])
+	outputs = trocr_read_lines(model, [network_input(model, line_pixels(line)) for line in lines])
 	texts = [join(c.text for c in decode(model, output)) for output in outputs]
 	sum(edit_distance(text, line.text) for (text, line) in zip(texts, lines)) / max(1, sum(length(line.text) for line in lines)), texts
 end
