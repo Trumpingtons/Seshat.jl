@@ -429,7 +429,7 @@ end
 		@test results == ((true, true, true, true, true), (true, true, true, true, true), (true, true, true, true, true))
 	end
 
-	@testset "The cross-entropy of tokens as PyTorch's cross_entropy, with an ignored place and label smoothing" begin
+	@testset "The cross-entropy of tokens as PyTorch's cross_entropy, with an ignored place and label smoothing, on a GPU's arrays as on the CPU's" begin
 		# PyTorch 2.12.1, in Float64: F.cross_entropy(logits.T, [3, -100, 1, 4], ignore_index = -100, label_smoothing = ε,
 		# reduction = "sum"), the loss and the gradient of the logits, row by row
 		logits = Float32[2.0 -1.0 0.5 3.0; 0.1 0.2 -0.3 1.0; -2.0 4.0 0.0 -1.5; 1.5 1.5 2.5 0.25; 0.0 -0.5 1.0 2.0]
@@ -439,12 +439,15 @@ end
 			0.1 => (5.928661789577385, [0.5036286921, 0.0, 0.0701417633, 0.613612544, 0.0583184205, 0.0, -0.8794966949, 0.0657501331,
 				-0.010409406, 0.0, 0.0346737432, -0.0129612004, -0.6024031439, 0.0, 0.6460625459, 0.0205054948, 0.0508654374, 0.0,
 				0.1286186425, -0.6869069714]))
-		close = map(sort(collect(keys(reference)))) do ε
-			g = copy(logits)
-			loss = Seshat.token_cross_entropy!(g, [4, 0, 2, 5]; smoothing = ε)
-			abs(loss - reference[ε][1]) < 1.0e-5 && maximum(abs.(vec(permutedims(g)) .- reference[ε][2])) < 1.0e-6
+		# on a device in Float32, the targets held on the CPU or on the device
+		close = map([Array; gpu_arrays()]) do A
+			nameof(A) => map(Iterators.product(sort(collect(keys(reference))), (identity, A))) do (ε, place)
+				g = A(copy(logits))
+				loss = Seshat.token_cross_entropy!(g, place([4, 0, 2, 5]); smoothing = ε, scale = 0.5)
+				abs(loss - reference[ε][1]) < 1.0e-5 && maximum(abs.(vec(permutedims(Array(g))) .- 0.5 .* reference[ε][2])) < 1.0e-6
+			end
 		end
-		@test close == [true, true]
+		@test close == [nameof(A) => trues(2, 2) for A in [Array; gpu_arrays()]]
 	end
 
 	@testset "a causal decoder of the Llama family, its loss and gradients as PyTorch computes them, its weights in Float32 and bfloat16, and with peft's LoRA" begin
