@@ -385,10 +385,7 @@ renormed!(y::AbstractMatrix, norm::LayerNorm, normed::AbstractMatrix) = (y .= no
 
 """Each row's sum of `d` added to `b`."""
 function add_row_sums!(b::AbstractVector, d::AbstractMatrix)
-	@inbounds for j in axes(d, 2), i in axes(d, 1)
-		b[i] += d[i, j]
-	end
-	b
+	b .+= vec(sum(d; dims = 2))
 end
 
 """
@@ -397,24 +394,8 @@ deviations, written into `dx` (added to it with `add`), as `layer_norm_backward!
 """
 function trocr_norm_backward!(dx::AbstractMatrix, g::LayerNorm, norm::LayerNorm, normed::AbstractMatrix,
 		inverse::AbstractMatrix, dy::AbstractMatrix; add::Bool = false)
-	n = Float32(size(dy, 1))
-	w = norm.weight
-	@inbounds for j in axes(dy, 2)
-		s1, s2 = 0.0f0, 0.0f0
-		for i in axes(dy, 1)
-			g.weight[i] += dy[i, j] * normed[i, j]
-			g.bias[i] += dy[i, j]
-			d = dy[i, j] * w[i]
-			s1 += d
-			s2 += d * normed[i, j]
-		end
-		m1, m2, r = s1 / n, s2 / n, inverse[1, j]
-		for i in axes(dy, 1)
-			value = r * (dy[i, j] * w[i] - m1 - normed[i, j] * m2)
-			dx[i, j] = add ? dx[i, j] + value : value
-		end
-	end
-	dx
+	add_row_sums!(g.bias, dy)
+	layer_norm_input_gradient!(dx, dy, normed, inverse, norm.weight, g.weight; add)
 end
 
 """`weight * x .+ bias`, written into `y`."""

@@ -673,6 +673,39 @@ end
 			for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Normalisations: RMS and layer normalisation, forward and backward, on a GPU's arrays as on the CPU's" begin
+		# eps 0, weight (1, 2, 3, 4), output gradient of ones. RMS: the columns (1, -1, 1, -1) and (2, 2, 2, 2), of root mean
+		# squares 1 and 2; dx = r w - r³ x Σ(w x) / 4, (1.5, 1.5, 3.5, 3.5) and 0.5 w - 0.625 × 2; the weight's, Σ x r
+		x, weight = Float32[1 2; -1 2; 1 2; -1 2], Float32[1, 2, 3, 4]
+		rms = (Float32[1 1; -2 2; 3 3; -4 4], Float32[1, 0.5], Float32[1.5 -0.75; 1.5 -0.25; 3.5 0.25; 3.5 0.75], Float32[2, 0, 2, 0])
+		# layer: the columns (1, 3, 1, 3) and (0, 0, 4, 4), of mean 2 and deviations 1 and 2, normalised (-1, 1, -1, 1) and
+		# (-1, -1, 1, 1); bias (0, 0, 0, 1); dx = r (w - mean(w) - normed mean(w normed)), the means 2.5 and (0.5, 1)
+		z, bias = Float32[1 0; 3 0; 1 4; 3 4], Float32[0, 0, 0, 1]
+		normed = Float32[-1 -1; 1 -1; -1 1; 1 1]
+		layer = (Float32[-1 -1; 2 -2; -3 3; 5 5], normed, Float32[1 0.5], Float32[-1 -0.25; -1 0.25; 1 -0.25; 1 0.25],
+			Float32[-2, 0, 0, 2], Float32[2, 2, 2, 2])
+		results = map([Array; gpu_arrays()]) do A
+			dy = A(ones(Float32, 4, 2))
+			y, inverse = A(zeros(Float32, 4, 2)), A(zeros(Float32, 2))
+			w, gw = A(weight), A(zeros(Float32, 4))
+			Seshat.rms_norm_saved!(y, inverse, w, A(x), 0.0f0)
+			dx = Seshat.rms_norm_backward!(A(zeros(Float32, 4, 2)), dy, A(x), inverse, w, Seshat.ParameterGradients(arrays = IdDict{Any, Any}(w => gw)))
+			norm = Seshat.LayerNorm(A(weight), A(bias), 0)
+			out, n, r = Seshat.layer_norm_forward(norm, A(z))
+			again = Seshat.layer_norm!(A(zeros(Float32, 4, 2)), norm, A(z))
+			lw, lb = A(zeros(Float32, 4)), A(zeros(Float32, 4))
+			ldx = Seshat.layer_norm_backward!(A(fill(1.0f0, 4, 2)), dy, n, r, norm,
+				Seshat.ParameterGradients(arrays = IdDict{Any, Any}(norm.weight => lw, norm.bias => lb)); add = true)
+			g = Seshat.LayerNorm(A(zeros(Float32, 4)), A(zeros(Float32, 4)), 0)
+			tdx = Seshat.trocr_norm_backward!(A(zeros(Float32, 4, 2)), g, norm, n, r, dy)
+			pdx = Seshat.layer_norm_backward!(Seshat.LayerNorm(A(zeros(Float32, 4)), A(zeros(Float32, 4)), 0), norm, n, r, dy)
+			nameof(A) => ((Array(y), Array(inverse), Array(dx), Array(gw)),
+				(Array(out), Array(n), Array(r), Array(ldx) .- 1, Array(lw), Array(lb)),
+				(Array(again), Array(tdx), Array(g.weight), Array(g.bias), Array(pdx)))
+		end
+		@test results == [nameof(A) => (rms, layer, (layer[1], layer[4], layer[5], layer[6], layer[4])) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

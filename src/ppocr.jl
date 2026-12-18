@@ -254,10 +254,10 @@ end
 `norm` of `x` (channels, columns) into `y`, as [`LayerNorm`](@ref) computes it, in the same order of operations; `y`
 may be `x`.
 """
-function layer_norm!(y::AbstractMatrix{Float32}, norm::LayerNorm, x::AbstractMatrix{Float32})
-	means = sum(x; dims = 1) ./ Float32(size(x, 1))
+function layer_norm!(y::AbstractMatrix, norm::LayerNorm, x::AbstractMatrix)
+	means = sum(x; dims = 1) ./ size(x, 1)
 	y .= x .- means
-	variances = sum(abs2, y; dims = 1) ./ Float32(size(y, 1))
+	variances = sum(abs2, y; dims = 1) ./ size(y, 1)
 	y .= y ./ sqrt.(variances .+ norm.eps) .* norm.weight .+ norm.bias
 end
 

@@ -139,24 +139,14 @@ end
 
 """
 The RMS normalisation of each column of `x` by `weight` written into `y`, each column divided by the square root of
-the mean of its squares plus `eps`, then multiplied by `weight`, in `Float32`; and the inverse of each column's root
-mean square written into `inverse`, which the backward pass reads.
+the mean of its squares plus `eps`, then multiplied by `weight`; and the inverse of each column's root mean square
+written into `inverse`, which the backward pass reads: a reduction over each column and a broadcast, on any device.
 """
 function rms_norm_saved!(y::AbstractMatrix, inverse::AbstractVector, weight::AbstractVector,
-		x::AbstractMatrix, eps::Float32)
-	n = Float32(size(x, 1))
-	@inbounds for j in axes(x, 2)
-		s = 0.0f0
-		@simd for i in axes(x, 1)
-			s += x[i, j] * x[i, j]
-		end
-		r = 1.0f0 / sqrt(s / n + eps)
-		inverse[j] = r
-		@simd for i in axes(x, 1)
-			y[i, j] = weight[i] * (x[i, j] * r)
-		end
-	end
-	y
+		x::AbstractMatrix, eps::Real)
+	r = reshape(inverse, 1, :)
+	r .= inv.(sqrt.(sum(abs2, x; dims = 1) ./ size(x, 1) .+ eps))
+	y .= weight .* (x .* r)
 end
 
 """
@@ -326,13 +316,27 @@ end
 The backward pass of [`rms_norm_saved!`](@ref): from `dy`, the gradient of the normalised `y = weight .* x .* r` of
 each column of `x` (r its inverse root mean square, `inverse`), the gradient of `x` written into `dx`, or added to it
 with `add`, `r (dy .* weight) - r³ x mean((dy .* weight) .* x)` in each column; and that of `weight`, the sum over the
-columns of `dy .* x .* r`, given to `gradients`.
+columns of `dy .* x .* r`, given to `gradients`: by reductions and broadcasts on any device, a column at a time on the CPU.
 """
 function rms_norm_backward!(dx::AbstractMatrix, dy::AbstractMatrix, x::AbstractMatrix,
 		inverse::AbstractVector, weight::AbstractVector, gradients::ParameterGradients; add::Bool = false)
+	gw = haskey(gradients.arrays, weight) ? zeros_like(dy, length(weight)) : nothing
+	if all(host_array, (dx, dy, x, inverse, weight))
+		rms_norm_backward_columns!(dx, dy, x, inverse, weight, gw, add)
+	else
+		r = reshape(inverse, 1, :)
+		gw === nothing || (gw .+= vec(sum(dy .* x .* r; dims = 2)))
+		c = r .* r .* r .* sum(dy .* weight .* x; dims = 1) ./ size(x, 1)
+		add ? (dx .+= r .* dy .* weight .- c .* x) : (dx .= r .* dy .* weight .- c .* x)
+	end
+	gw === nothing || add_vector_gradient!(gradients, weight, gw)
+	dx
+end
+
+# rms_norm_backward! on the CPU, a column at a time, the weight's gradient added to `gw` (unless `nothing`) in the same
+# pass: four times as fast there as the reductions and broadcasts, which make arrays of the size of `dy`
+function rms_norm_backward_columns!(dx, dy, x, inverse, weight, gw, add::Bool)
 	n = Float32(size(x, 1))
-	trained = haskey(gradients.arrays, weight)
-	gw = trained ? zeros_like(dy, length(weight)) : similar(dy, 0)
 	@inbounds for j in axes(x, 2)
 		r = inverse[j]
 		s = 0.0f0
@@ -349,13 +353,12 @@ function rms_norm_backward!(dx::AbstractMatrix, dy::AbstractMatrix, x::AbstractM
 				dx[i, j] = r * dy[i, j] * weight[i] - c * x[i, j]
 			end
 		end
-		if trained
+		if gw !== nothing
 			@simd for i in axes(x, 1)
 				gw[i] += dy[i, j] * x[i, j] * r
 			end
 		end
 	end
-	trained && add_vector_gradient!(gradients, weight, gw)
 	dx
 end
 

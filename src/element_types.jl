@@ -20,6 +20,15 @@ of bfloat16 in Float32, exactly, as bfloat16 is Float32 cut to its first 16 bits
 accumulate_copy(x::AbstractArray{T}) where {T} = accumulate_type(T) === T ? copy(x) : accumulate_type(T).(x)
 
 """
+	host_array(x)
+
+Whether `x` is an `Array` in the CPU's memory, or a view, reshaping or transpose of one: the loops written for the CPU
+run on such arrays, and the reductions and broadcasts of every device on the others.
+"""
+host_array(x::Array) = true
+host_array(x::AbstractArray) = (p = parent(x)) !== x && host_array(p)
+
+"""
 `src` written into `dest`, each value turned into `dest`'s element type: of bfloat16, from its bits ([`widened`](@ref)),
 so that the broadcast compiles on every device, OpenCL's among them, whose compilers take no bfloat16 values.
 """

@@ -64,10 +64,37 @@ and those of its weight, the sum over the columns of `dy .* normed`, and of its 
 """
 function layer_norm_backward!(dx::AbstractMatrix, dy::AbstractMatrix, normed::AbstractMatrix,
 		inverse::AbstractArray, norm::LayerNorm, gradients::ParameterGradients; add::Bool = false)
+	gw = haskey(gradients.arrays, norm.weight) ? zeros_like(dy, length(norm.weight)) : nothing
+	layer_norm_input_gradient!(dx, dy, normed, inverse, norm.weight, gw; add)
+	gw === nothing || add_vector_gradient!(gradients, norm.weight, gw)
+	haskey(gradients.arrays, norm.bias) && add_bias_gradient!(gradients, norm.bias, dy)
+	dx
+end
+
+"""
+	layer_norm_input_gradient!(dx, dy, normed, inverse, weight, gw; add = false)
+
+The gradient of the input of a layer normalisation of weight `weight`, from `dy`, the gradient of its output, and its
+forward pass's normalised values `normed` and inverse deviations `inverse` (one for each column, as a vector or a row),
+`r (d - mean(d) - normed mean(d normed))` in each column, `d = dy .* weight`, written into `dx`, or added to it with
+`add`; and the weight's gradient, the sum over the columns of `dy .* normed`, added to `gw` unless it is `nothing`. By
+reductions over the columns and broadcasts on any device; on the CPU, a column at a time, four times as fast there.
+"""
+function layer_norm_input_gradient!(dx::AbstractMatrix, dy::AbstractMatrix, normed::AbstractMatrix, inverse::AbstractArray,
+		weight::AbstractVector, gw::Union{Nothing, AbstractVector}; add::Bool = false)
+	all(host_array, (dx, dy, normed, inverse, weight)) && return layer_norm_input_gradient_columns!(dx, dy, normed, inverse, weight, gw, add)
+	gw === nothing || (gw .+= vec(sum(dy .* normed; dims = 2)))
+	n = size(dy, 1)
+	d = dy .* weight
+	m1 = sum(d; dims = 1) ./ n
+	m2 = sum(d .* normed; dims = 1) ./ n
+	r = reshape(inverse, 1, :)
+	add ? (dx .+= r .* (d .- m1 .- normed .* m2)) : (dx .= r .* (d .- m1 .- normed .* m2))
+	dx
+end
+
+function layer_norm_input_gradient_columns!(dx, dy, normed, inverse, w, gw, add::Bool)
 	n = Float32(size(dy, 1))
-	w = norm.weight
-	weighted, biased = haskey(gradients.arrays, norm.weight), haskey(gradients.arrays, norm.bias)
-	gw = weighted ? zeros_like(dy, length(w)) : similar(dy, 0)
 	@inbounds for j in axes(dy, 2)
 		s1, s2 = 0.0f0, 0.0f0
 		@simd for i in axes(dy, 1)
@@ -76,6 +103,11 @@ function layer_norm_backward!(dx::AbstractMatrix, dy::AbstractMatrix, normed::Ab
 			s2 += d * normed[i, j]
 		end
 		m1, m2, r = s1 / n, s2 / n, inverse[j]
+		if gw !== nothing
+			@simd for i in axes(dy, 1)
+				gw[i] += dy[i, j] * normed[i, j]
+			end
+		end
 		if add
 			@simd for i in axes(dy, 1)
 				dx[i, j] += r * (dy[i, j] * w[i] - m1 - normed[i, j] * m2)
@@ -85,14 +117,7 @@ function layer_norm_backward!(dx::AbstractMatrix, dy::AbstractMatrix, normed::Ab
 				dx[i, j] = r * (dy[i, j] * w[i] - m1 - normed[i, j] * m2)
 			end
 		end
-		if weighted
-			@simd for i in axes(dy, 1)
-				gw[i] += dy[i, j] * normed[i, j]
-			end
-		end
 	end
-	weighted && add_vector_gradient!(gradients, norm.weight, gw)
-	biased && add_bias_gradient!(gradients, norm.bias, dy)
 	dx
 end
 

@@ -417,24 +417,21 @@ Kraken's `LayerNorm` of the columns of `x` (channels, columns), as [`LayerNorm`]
 values and the inverse of their deviation; the output in `out` and the normalised values in `normed` when they are given
 (of the size of `x`), with the same operations.
 """
-function layer_norm_forward(norm::LayerNorm, x::AbstractMatrix{Float32}; out::Union{Nothing, Matrix{Float32}} = nothing,
-		normed::Union{Nothing, Matrix{Float32}} = nothing)
-	means = sum(x; dims = 1) ./ Float32(size(x, 1))
+function layer_norm_forward(norm::LayerNorm, x::AbstractMatrix; out::Union{Nothing, AbstractMatrix} = nothing,
+		normed::Union{Nothing, AbstractMatrix} = nothing)
+	means = sum(x; dims = 1) ./ size(x, 1)
 	centred = normed === nothing ? x .- means : (normed .= x .- means)
-	variances = sum(abs2, centred; dims = 1) ./ Float32(size(x, 1))
+	variances = sum(abs2, centred; dims = 1) ./ size(x, 1)
 	root = sqrt.(variances .+ norm.eps)
 	normed = normed === nothing ? centred ./ root : (centred ./= root)
 	y = out === nothing ? normed .* norm.weight .+ norm.bias : (out .= normed .* norm.weight .+ norm.bias)
-	y, normed, 1.0f0 ./ root
+	y, normed, inv.(root)
 end
 
 """The gradient of the input of `norm`, from `dy`, its output's, and its forward pass's normalised values and inverse deviations; its weights' added to `g`."""
-function layer_norm_backward!(g::LayerNorm, norm::LayerNorm, normed::Matrix{Float32}, inverse::Matrix{Float32}, dy::Matrix{Float32})
-	g.weight .+= vec(sum(dy .* normed; dims = 2))
-	g.bias .+= vec(sum(dy; dims = 2))
-	d = dy .* norm.weight
-	n = Float32(size(dy, 1))
-	inverse .* (d .- sum(d; dims = 1) ./ n .- normed .* (sum(d .* normed; dims = 1) ./ n))
+function layer_norm_backward!(g::LayerNorm, norm::LayerNorm, normed::AbstractMatrix, inverse::AbstractMatrix, dy::AbstractMatrix)
+	add_row_sums!(g.bias, dy)
+	layer_norm_input_gradient!(similar(dy), dy, normed, inverse, norm.weight, g.weight)
 end
 
 """
