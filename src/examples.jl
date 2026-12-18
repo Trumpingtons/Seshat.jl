@@ -26,11 +26,20 @@ const EXAMPLES = Dict(
 		false),
 )
 
+# Whether `file` holds its content on this computer: not missing, not empty, and on macOS not a placeholder of iCloud
+# Drive, which has a size but no blocks on disk, and which reading would wait on (or read as empty) until iCloud
+# downloads it
+function on_disk(file::AbstractString)
+	status = stat(file)
+	isfile(status) && status.size > 0 && !(Sys.isapple() && status.blocks == 0)
+end
+
 """
 	example_document(name::Symbol, folder::AbstractString) -> String
 
 Downloads the example document `name` into `folder`: its page images, and in `folder/ground_truth` its authoritative transcription, an
-ALTO file for each page, when it has one, each file only when it is missing. Returns `folder`. The examples are
+ALTO file for each page, when it has one, each file only when it is missing, empty, or on macOS a placeholder of
+iCloud Drive whose content is not on this computer. Returns `folder`. The examples are
 `:leipzig_ms758`, folios 228r to 231r of Leipzig, Universitätsbibliothek, Ms 758, a 14th-century Latin manuscript, from
 CREMMA Medieval LAT (CC BY 4.0); and `:seshat_pages`, two pages to read region by region ([`read_pages_regions`](@ref)),
 a page of an earlier version of Seshat's vignette, with a table of 15 rows, and a page of 12 formulas and their
@@ -48,7 +57,7 @@ function example_document(name::Symbol, folder::AbstractString)
 	truth_folder = joinpath(folder, "ground_truth")
 	mkpath(example.transcribed ? truth_folder : folder)
 	for page in example.pages, file in (example.transcribed ? (joinpath(folder, page * ".jpg"), joinpath(truth_folder, page * ".xml")) : (joinpath(folder, page * ".jpg"),))
-		isfile(file) && continue
+		on_disk(file) && continue
 		partial = file * ".part"
 		Downloads.download(example.url * basename(file), partial)
 		mv(partial, file; force = true)
