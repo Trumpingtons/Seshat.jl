@@ -1065,13 +1065,24 @@ function trocr_generate_lines!(caches::AbstractVector{<:TrOCRCache}, network::Tr
 		# the lines start together, so that the token of each is at the same place
 		current = searches[first(searching)].current
 		tokens = reduce(vcat, [searches[i].running[current, :] for i in searching])
-		logits = trocr_step!(view(caches, searching), network, tokens, current - 1, B; buffers)
+		logits = host_logits(trocr_step!(view(caches, searching), network, tokens, current - 1, B; buffers))
 		for (k, i) in enumerate(searching)
 			from = advance!(searches[i], view(logits, :, (k - 1) * B + 1:k * B), network, generation)
 			reorder!(caches[i], from, current)
 		end
 	end
 	[best_text(s, network, generation) for s in searches]
+end
+
+"""
+The outputs of a step of the decoder on the CPU, where the beam search runs: those of a device copied back, the
+live beams' only, their time and bytes counted in [`transfers`](@ref); the CPU's as they are.
+"""
+function host_logits(logits::AbstractMatrix)
+	host_array(logits) && return logits
+	seconds = @elapsed host = Array(logits)
+	count_transfer(seconds, logits)
+	host
 end
 
 """

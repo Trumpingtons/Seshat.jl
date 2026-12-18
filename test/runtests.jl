@@ -1271,6 +1271,46 @@ end
 		@test results == [nameof(A) => ((true, true), (true, true), (true, true)) for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "TrOCR's decoder on a GPU: its loss a token at a time, keys and values cached, as transformers computes it, and the texts of its beam search, on a GPU's arrays as on the CPU's" begin
+		# the networks, images and labels of the tests of DINOv2 and DINOv3 above: the decoder given the tokens before each
+		# label a step at a time, the keys and values of the tokens and of the image cached on the device, room for 2
+		# tokens at first; the mean of the labels' cross-entropy is transformers' loss. The texts of a beam search of 3
+		# beams and of 1, against the CPU's
+		generation = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_length = 6, early_stopping = true)
+		cases = (("vit_registers", (98, 42)), ("vit_dinov3_gelu", (112, 48)), ("vit_dinov3_gated", (112, 48)))
+		function decoded(A)
+			map(cases) do (name, size)
+				folder = joinpath(DATA, name)
+				network = Seshat.trocr_network(folder)
+				n = Seshat.Adapt.adapt(A, network)
+				_, r = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+				reference = JSON.parsefile(joinpath(folder, "reference.json"))
+				pixels = reshape(r["pixels"].values, size..., 3, 2)
+				encoded = Seshat.trocr_encode(n, [pixels[:, :, :, l] for l in 1:2])
+				loss, tokens = 0.0, 0
+				for (e, labels) in zip(encoded, reference["labels"])
+					taught = Seshat.trocr_teacher(network, Int.(labels))
+					cache = Seshat.TrOCRCache(n, e, 2, 1)
+					for (position, (input, target)) in enumerate(zip(taught.inputs, taught.targets))
+						logits = Float64.(vec(Array(Seshat.trocr_step!(cache, n, [input], position - 1))))
+						m = maximum(logits)
+						loss += m + log(sum(exp.(logits .- m))) - logits[target + 1]
+						tokens += 1
+					end
+				end
+				texts = [Seshat.trocr_generate_lines(n, encoded, g) for g in (generation, merge(generation, (beams = 1,)))]
+				abs(loss / tokens - reference["loss"]) < 1.0e-5, [[t for (t, _) in lines] for lines in texts], [[p for (_, p) in lines] for lines in texts]
+			end
+		end
+		cpu = decoded(Array)
+		results = map([Array; gpu_arrays()]) do A
+			nameof(A) => map(decoded(A), cpu) do (close, tokens, logp), (_, want, want_logp)
+				(close, tokens == want, maximum(abs, reduce(vcat, reduce(vcat, logp)) .- reduce(vcat, reduce(vcat, want_logp))) < 1.0e-4)
+			end
+		end
+		@test results == [nameof(A) => ntuple(_ -> (true, true, true), 3) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin
 		# test/data/lora_vit_registers and lora_vit_dinov3_gated: adapters of peft 0.22.0 of rank 4 and alpha 8 on every linear
 		# layer ("all-linear") of the models of test/data/vit_registers and vit_dinov3_gated, their B drawn at random, the
