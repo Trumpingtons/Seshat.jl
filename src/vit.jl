@@ -183,11 +183,26 @@ function vit_first!(hidden::AbstractMatrix, b::ViTBlock, x::AbstractMatrix)
 	hidden
 end
 
+"""
+The patches of the image `x` (width, height, 3) on the device of `like`, each a column of `p` × `p` × 3 values, row by
+row, as [`vit_encode`](@ref) lays them out on the CPU: the image moved once (its bytes counted in
+[`transfers`](@ref)) when it is the CPU's, then one reshape and one permutation.
+"""
+function device_patches(like::AbstractMatrix, x::AbstractArray{<:Real, 3}, p::Int, across::Int, down::Int)
+	image = view(x, 1:across * p, 1:down * p, :)
+	if host_array(x)
+		seconds = @elapsed image = copyto!(similar(like, size(image)), convert(Array{eltype(like)}, image))
+		count_transfer(seconds, image)
+	end
+	reshape(permutedims(reshape(image, p, across, p, down, 3), (1, 3, 5, 2, 4)), p * p * 3, across * down)
+end
+
 """SiLU, `x` times its sigmoid, computed as PyTorch's CPU kernel computes it, `x / (1 + exp(-x))`."""
 vit_silu(x::T) where {T <: AbstractFloat} = x / (one(T) + exp(-x))
 
 """SwiGLU of the outputs `hidden` of the first layer (2n, columns), written into `a` (n, columns): SiLU of the first n times the last n."""
 function vit_swiglu!(a::AbstractMatrix, hidden::AbstractMatrix)
+	host_array(hidden) || return vit_swiglu_device!(a, hidden)
 	n = size(a, 1)
 	@inbounds for j in axes(a, 2)
 		@simd for i in 1:n
@@ -195,6 +210,12 @@ function vit_swiglu!(a::AbstractMatrix, hidden::AbstractMatrix)
 		end
 	end
 	a
+end
+
+# vit_swiglu! on a device, by a broadcast
+function vit_swiglu_device!(a::AbstractMatrix, hidden::AbstractMatrix)
+	n = size(a, 1)
+	a .= vit_silu.(view(hidden, 1:n, :)) .* view(hidden, n + 1:2n, :)
 end
 
 """The gradient of `hidden` (2n, columns) from `da`, that of SwiGLU's output (n, columns), written into `dhidden`."""
@@ -374,9 +395,13 @@ function vit_encode(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}, buf
 	h, normed, q, k, v, heads, projected, all_hidden = (first_columns(m, places * lines) for m in (buffers.h, buffers.normed,
 		buffers.q, buffers.k, buffers.v, buffers.heads, buffers.projected, buffers.hidden))
 	for (l, x) in enumerate(xs)
-		# the patches row by row, as the convolution's output is flattened
-		for row in 0:down - 1, column in 0:across - 1
-			patches[:, (l - 1) * n + row * across + column + 1] = vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
+		if host_array(patches)
+			# the patches row by row, as the convolution's output is flattened
+			for row in 0:down - 1, column in 0:across - 1
+				patches[:, (l - 1) * n + row * across + column + 1] = vec(view(x, column * p + 1:column * p + p, row * p + 1:row * p + p, :))
+			end
+		else
+			view(patches, :, (l - 1) * n + 1:l * n) .= device_patches(patches, x, p, across, down)
 		end
 	end
 	project!(embedded, encoder.patch_weight, encoder.patch_bias, patches)

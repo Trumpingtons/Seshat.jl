@@ -1252,6 +1252,25 @@ end
 		@test results == ((true, true, Pair{String, Float32}[], 71, true, String[]), (true, true, Pair{String, Float32}[], 75, true, String[]))
 	end
 
+	@testset "Vision Transformers on a GPU: DINOv2 with registers and DINOv3 of GELU and of gated SiLU, their encoders' output as transformers computes it, on a GPU's arrays as on the CPU's" begin
+		# the networks and images of the tests above, the networks moved to each array's kind, the images given on the CPU
+		# and on the device
+		results = map([Array; gpu_arrays()]) do A
+			nameof(A) => map((("vit_registers", (98, 42), 25), ("vit_dinov3_gelu", (112, 48), 24), ("vit_dinov3_gated", (112, 48), 24))) do (name, size, places)
+				folder = joinpath(DATA, name)
+				n = Seshat.Adapt.adapt(A, Seshat.trocr_network(folder))
+				_, r = Seshat.read_safetensors(read(joinpath(folder, "reference.safetensors")), "reference")
+				pixels = reshape(r["pixels"].values, size..., 3, 2)
+				want = reshape(r["encoded"].values, :, places, 2)
+				map((identity, A)) do place
+					encoded = cat(Array.(Seshat.trocr_encode(n, [place(pixels[:, :, :, l]) for l in 1:2]))...; dims = 3)
+					maximum(abs, encoded .- want) < 1.0e-5
+				end
+			end
+		end
+		@test results == [nameof(A) => ((true, true), (true, true), (true, true)) for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin
 		# test/data/lora_vit_registers and lora_vit_dinov3_gated: adapters of peft 0.22.0 of rank 4 and alpha 8 on every linear
 		# layer ("all-linear") of the models of test/data/vit_registers and vit_dinov3_gated, their B drawn at random, the
