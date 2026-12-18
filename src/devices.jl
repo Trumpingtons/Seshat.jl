@@ -152,9 +152,76 @@ end
 `task` there ([`check_device`](@ref)).
 """
 function on_device(model, device; task::Symbol = :reading)
-	device = check_device(model, device, task)
-	device isa CPUDevice ? model : device(model)
+	to_device(check_device(model, device, task), model)
 end
+
+# The arrays moved between the computer's memory and a device's, since Seshat was loaded or reset_transfers!
+const TRANSFER_SECONDS = Threads.Atomic{Float64}(0.0)
+const TRANSFER_BYTES = Threads.Atomic{Int}(0)
+
+"""
+	Seshat.transfers() -> NamedTuple
+
+The arrays moved between the computer's memory and a device's since Seshat was loaded, or since
+[`reset_transfers!`](@ref): their `seconds` and their `bytes`, those of the arrays on the device. A model moved to a
+device by `load_model(...; device)` counts, and each batch moved there or back while it reads or trains.
+"""
+transfers() = (seconds = TRANSFER_SECONDS[], bytes = TRANSFER_BYTES[])
+
+"""
+	Seshat.reset_transfers!()
+
+Counts the transfers of [`transfers`](@ref) from zero again.
+"""
+function reset_transfers!()
+	TRANSFER_SECONDS[] = 0.0
+	TRANSFER_BYTES[] = 0
+	nothing
+end
+
+"""
+	to_device(device, x)
+
+`x` (an array, a tuple of arrays, a model) moved to the arrays of `device`, its time and bytes counted in
+[`transfers`](@ref); `x` itself on the CPU.
+"""
+function to_device(device::AbstractDevice, x)
+	device isa CPUDevice && return x
+	seconds = @elapsed moved = device(x)
+	count_transfer(seconds, moved)
+	moved
+end
+
+"""
+	to_host(x)
+
+`x` (an array, a tuple of arrays, a model) moved to the computer's memory, as `Array`s, its time and bytes counted in
+[`transfers`](@ref).
+"""
+function to_host(x)
+	seconds = @elapsed moved = Adapt.adapt(Array, x)
+	count_transfer(seconds, x)
+	moved
+end
+
+# the seconds of a transfer and the bytes of the arrays of `x` held on a device
+function count_transfer(seconds, x)
+	bytes = Ref(0)
+	each_array_pair(x, x) do a, _
+		a isa Array || (bytes[] += length(a) * sizeof(eltype(a)))
+	end
+	Threads.atomic_add!(TRANSFER_SECONDS, Float64(seconds))
+	Threads.atomic_add!(TRANSFER_BYTES, bytes[])
+	nothing
+end
+
+"""
+	device_memory_used(device) -> Union{Int, Missing}
+
+The memory in use on `device` now, in bytes: the memory CUDA.jl's arrays take for CUDA.jl, that Metal allocated on
+the GPU for Metal.jl; `missing` for the CPU, whose peak the process's own measures give, and for the other devices.
+"""
+device_memory_used(::AbstractDevice) = missing
 
 # How far a device's results may be from the CPU's: its gradients by a relative norm, within a tolerance set by the
 # element type of the model's arithmetic, and its reading by CER and by the lines whose text changes. The checks run

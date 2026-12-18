@@ -8,5 +8,6 @@ using MLDataDevices: MetalDevice
 
 Seshat.device_name(::MetalDevice) = String(Metal.device().name)
 Seshat.device_memory(::MetalDevice) = Int(Metal.device().recommendedMaxWorkingSetSize)
+Seshat.device_memory_used(::MetalDevice) = Int(Metal.device().currentAllocatedSize)
 
 end

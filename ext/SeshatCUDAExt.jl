@@ -10,6 +10,7 @@ gpu(device::CUDADevice) = device.device === nothing ? CUDA.device() : device.dev
 
 Seshat.device_name(device::CUDADevice) = CUDA.name(gpu(device))
 Seshat.device_memory(device::CUDADevice) = Int(CUDA.totalmem(gpu(device)))
+Seshat.device_memory_used(::CUDADevice) = Int(CUDA.used_memory())
 
 # CUDA.jl's default math mode, which uses TensorFloat-32 in no product, for the time of `f`
 function Seshat.with_exact_arithmetic(f, ::CUDADevice)
