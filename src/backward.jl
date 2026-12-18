@@ -54,11 +54,18 @@ end
 
 """
 `x` times the mask of the dropout `layer`, the `k`-th of the network, with `seed`, into `y` (which can be `x`), value by
-value as `x .* dropout_mask(layer, x, seed, k)`, without the mask.
+value as `x .* dropout_mask(layer, x, seed, k)`, without the mask; on a device, by a broadcast of the draws.
 """
-function dropout!(y::Array{Float32, 4}, layer::Dropout, x::Array{Float32, 4}, seed::UInt64, k::Int)
+function dropout!(y::AbstractArray{Float32, 4}, layer::Dropout, x::AbstractArray{Float32, 4}, seed::UInt64, k::Int)
 	p = Float32(layer.p)
 	keep = 1f0 / Float32(1 - layer.p)
+	if !(host_array(x) && host_array(y))
+		w, h, c, b = size(x)
+		# by channel, the draws of each channel of each image (1 × 1 × channels × images), or by value
+		draws = layer.dim == 2 ? reshape(1:c * b, 1, 1, c, b) : places(x)
+		y .= x .* ifelse.(uniform.(seed, k, draws) .< p, 0f0, keep)
+		return y
+	end
 	if layer.dim == 2
 		w, h, c, b = size(x)
 		X, Y = reshape(x, w * h, c * b), reshape(y, w * h, c * b)

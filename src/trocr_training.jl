@@ -89,6 +89,10 @@ value 0 when its draw ([`uniform`](@ref)) is below `p`, else times 1 / (1 - p); 
 function trocr_drop!(x::AbstractArray, seed, p::Float32, site::Int)
 	(seed === nothing || p == 0) && return x
 	keep = 1.0f0 / (1.0f0 - p)
+	if !host_array(x)
+		x .= ifelse.(uniform.(seed, site, places(x)) .< p, 0.0f0, x .* keep)
+		return x
+	end
 	@inbounds for j in eachindex(x)
 		x[j] = uniform(seed, site, j) < p ? 0.0f0 : x[j] * keep
 	end

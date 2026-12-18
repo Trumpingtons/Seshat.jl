@@ -301,6 +301,29 @@ function uniform(seed::UInt64, layer::Int, i::Int)
 end
 
 """
+	dropout_mask!(m, p, seed, site) -> m
+
+`m` filled with the mask of a dropout of `p` drawn from `seed` and `site`: 0 where the draw of a value's place (its
+linear index, [`uniform`](@ref)) is below `p`, 1 / (1 - p) elsewhere, PyTorch's scale in single precision. The draws
+are a hash of the place, with no random state, so that the mask is the same on any device, bit for bit: a loop on the
+CPU's arrays, a broadcast of the hash on a device's, which Reactant can trace.
+"""
+function dropout_mask!(m::AbstractArray, p::Real, seed::UInt64, site::Int)
+	q, keep = Float32(p), 1.0f0 / Float32(1 - p)
+	if host_array(m)
+		@inbounds for j in 1:length(m)
+			m[j] = uniform(seed, site, j) < q ? 0.0f0 : keep
+		end
+	else
+		m .= ifelse.(uniform.(seed, site, places(m)) .< q, 0.0f0, keep)
+	end
+	m
+end
+
+# the linear index of each place of `x`, in its shape, as a range a device can broadcast over
+places(x::AbstractArray) = reshape(1:length(x), size(x))
+
+"""
 `layer` on `x` in training, and the length of the line after it, `len` before it. `seed` draws the masks of dropout, the
 layer `k`-th of the network; without a seed (`nothing`), the network is in evaluation mode.
 """
@@ -313,7 +336,11 @@ end
 The mask of the dropout `layer`, the `k`-th of the network, on `x` with `seed`: 0 for a value dropped, 1 / (1 - p) for
 one kept, by channel (`dim` 2, an array of 1 × 1 × channels × images) or by value.
 """
-function dropout_mask(layer::Dropout, x::Array{Float32, 4}, seed::UInt64, k::Int)
+function dropout_mask(layer::Dropout, x::AbstractArray{Float32, 4}, seed::UInt64, k::Int)
+	if !host_array(x)
+		w, h, c, b = size(x)
+		return dropout_mask!(layer.dim == 2 ? similar(x, 1, 1, c, b) : similar(x), layer.p, seed, k)
+	end
 	p = Float32(layer.p)
 	# PyTorch's scale: 1 divided by 1 - p, in single precision
 	keep = 1f0 / Float32(1 - layer.p)

@@ -801,6 +801,29 @@ end
 			for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Dropout: SplitMix64's draws, and the masks of Kraken's, TrOCR's and PP-OCR's dropouts the same on a GPU's arrays as on the CPU's, bit for bit" begin
+		# SplitMix64 from a state of 0 (Steele, Lea and Flood 2014; Vigna's splitmix64.c): its first two outputs are
+		# 0xe220a8397b1dcdaf and 0x6e789e6aa1b965f4, and a draw is their top 24 bits over 2^24
+		@test (Seshat.uniform(UInt64(0), 0, 0), Seshat.uniform(0x9e3779b97f4a7c15, 0, 0)) == (0xe220a8 / 2.0f0^24, 0x6e789e / 2.0f0^24)
+		seed = 0x0123456789abcdef
+		x = reshape(Float32.(1:120), 5, 4, 3, 2)
+		by_value, by_channel = Seshat.Dropout(0.3, 1), Seshat.Dropout(0.5, 2)
+		# the CPU's masks, by the comprehensions of the Enzyme path and of PP-OCR's neck
+		cpu = (Seshat.dropout_mask(by_value, x, seed, 3), Seshat.dropout_mask(by_channel, x, seed, 4), x .* Seshat.dropout_mask(by_value, x, seed, 3),
+			x .* Seshat.dropout_mask(by_channel, x, seed, 4), Seshat.neck_dropout(seed, 7, 6, 5))
+		results = map([Array; gpu_arrays()]) do A
+			trocr = Seshat.trocr_drop!(A(copy(x)), seed, 0.1f0, Seshat.TROCR_SITE)
+			nameof(A) => (Array(Seshat.dropout_mask(by_value, A(x), seed, 3)), Array(Seshat.dropout_mask(by_channel, A(x), seed, 4)),
+				Array(Seshat.dropout!(A(zeros(Float32, 5, 4, 3, 2)), by_value, A(x), seed, 3)),
+				Array(Seshat.dropout!(A(zeros(Float32, 5, 4, 3, 2)), by_channel, A(x), seed, 4)),
+				Array(Seshat.dropout_mask!(A(zeros(Float32, 6, 5)), Seshat.PPOCR_DROPOUT, seed, 7)), Array(trocr))
+		end
+		trocr = Seshat.trocr_drop!(copy(x), seed, 0.1f0, Seshat.TROCR_SITE)
+		@test results == [nameof(A) => (cpu..., trocr) for A in [Array; gpu_arrays()]]
+		# each mask 0 or 1 / (1 - p), and some values of each dropped and kept
+		@test [sort(unique(m)) for m in cpu[[1, 2, 5]]] == [[0, 1 / 0.7f0], [0, 2.0f0], [0, 1 / 0.9f0]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))
