@@ -41,8 +41,9 @@ end
 """
 	device_name(device) -> String
 
-The name of the device `device`: the CPU's model for the CPU, else the name of its package's backend. The extension of
-each backend's package gives the name of its device.
+The name of the device `device`: the CPU's model for the CPU; the GPU's, as its driver names it, for CUDA.jl, AMDGPU.jl,
+oneAPI.jl, Metal.jl and OpenCL.jl, each given by Seshat's extension for that package; the kind of device XLA compiles for,
+for Reactant.jl.
 """
 device_name(::CPUDevice) = String(strip(Sys.cpu_info()[1].model))
 device_name(device::AbstractDevice) = string(DEVICE_KINDS[findfirst(k -> device isa k.type, DEVICE_KINDS)].package)
@@ -50,8 +51,9 @@ device_name(device::AbstractDevice) = string(DEVICE_KINDS[findfirst(k -> device 
 """
 	device_memory(device) -> Union{Int, Missing}
 
-The memory of the device `device`, in bytes: the computer's for the CPU; `missing` where its package's extension does
-not give it.
+The memory of the device `device`, in bytes: the computer's for the CPU; the GPU's for CUDA.jl, AMDGPU.jl, oneAPI.jl
+and OpenCL.jl; for Metal.jl, the share of the memory shared with the CPU that the GPU can use without slowing the
+computer; `missing` for Reactant.jl, and for a device whose package's extension is not loaded.
 """
 device_memory(::CPUDevice) = Int(Sys.total_memory())
 device_memory(::AbstractDevice) = missing

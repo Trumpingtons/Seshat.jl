@@ -26,6 +26,7 @@ import FileIO
 import FixedPointNumbers
 import ImageIO
 import JSON
+import KernelAbstractions
 import LibGEOS
 import LinearAlgebra
 import MLDataDevices
