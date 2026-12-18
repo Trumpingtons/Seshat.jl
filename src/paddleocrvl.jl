@@ -319,35 +319,17 @@ paddleocrvl_project(network::PaddleOCRVLNetwork, encoded::AbstractMatrix, rows::
 	first(patch_merger_forward(network, encoded, rows, columns; activation = :gelu, keep = false))
 
 """
-The keys and values the decoder's layers have computed of the tokens so far (`keys[l]` and `values[l]`, (kv heads ×
-size, places), of layer `l`, rotated), `length` of their columns filled, made longer as the text grows; and the
-position of the next token (`next`). They are of the kind of the network's arrays (`M`).
+The keys and values the decoder's layers have computed of the tokens so far (`text`, a [`KeyValueCache`](@ref) of one
+beam, (kv heads × size) rows, rotated), made longer as the text grows; and the position of the next token (`next`).
+They are of the kind of the network's arrays (`A`).
 """
-mutable struct PaddleOCRVLCache{M <: AbstractMatrix}
-	keys::Vector{M}
-	values::Vector{M}
-	length::Int
+mutable struct PaddleOCRVLCache{A <: AbstractArray{<:Any, 3}}
+	text::KeyValueCache{A}
 	next::Int
 end
 
-function PaddleOCRVLCache(network::PaddleOCRVLNetwork, places::Int)
-	rows = network.kv_heads * network.head_size
-	like = network.norm
-	PaddleOCRVLCache([similar(like, rows, places) for _ in network.layers], [similar(like, rows, places) for _ in network.layers], 0, 0)
-end
-
-function make_room!(cache::PaddleOCRVLCache, places::Int)
-	size(cache.keys[1], 2) >= places && return cache
-	n = max(places, 2size(cache.keys[1], 2))
-	for l in eachindex(cache.keys)
-		keys, values = cache.keys[l], cache.values[l]
-		cache.keys[l] = similar(keys, size(keys, 1), n)
-		cache.values[l] = similar(values, size(values, 1), n)
-		copyto!(view(cache.keys[l], :, 1:cache.length), view(keys, :, 1:cache.length))
-		copyto!(view(cache.values[l], :, 1:cache.length), view(values, :, 1:cache.length))
-	end
-	cache
-end
+PaddleOCRVLCache(network::PaddleOCRVLNetwork, places::Int) =
+	PaddleOCRVLCache(KeyValueCache(network.norm, length(network.layers), network.kv_heads * network.head_size, places), 0)
 
 """The RMS normalisation of each column of `x` by `weight`, written into `y`, in `Float32` as ERNIE-4.5 computes it."""
 function paddleocrvl_rms!(y::AbstractMatrix, weight::AbstractVector, x::AbstractMatrix, eps::Real)
@@ -378,8 +360,9 @@ The decoder of `network` on the embedded tokens `x` (width, tokens), of `positio
 """
 function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwork, x::AbstractMatrix, positions::AbstractMatrix{Int})
 	tokens = size(x, 2)
-	start = cache.length
-	make_room!(cache, start + tokens)
+	text = cache.text
+	start = text.length
+	make_room!(text, start + tokens)
 	cosines, sines = paddleocrvl_angles(network, positions)
 	width = size(x, 1)
 	h = copy(x)
@@ -394,11 +377,12 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 	for (l, layer) in enumerate(network.layers)
 		paddleocrvl_rms!(normed, layer.input_norm, h, network.rms_eps)
 		rotate_half!(project_transposed!(q, layer.q_weight, nothing, normed), cosines, sines, network.head_size)
-		k = view(cache.keys[l], :, start + 1:start + tokens)
-		v = view(cache.values[l], :, start + 1:start + tokens)
+		keys, values = one_beam(text, l)
+		k = view(keys, :, start + 1:start + tokens)
+		v = view(values, :, start + 1:start + tokens)
 		rotate_half!(project_transposed!(k, layer.k_weight, nothing, normed), cosines, sines, network.head_size)
 		project_transposed!(v, layer.v_weight, nothing, normed)
-		grouped_attention!(heads, q, view(cache.keys[l], :, 1:start + tokens), view(cache.values[l], :, 1:start + tokens),
+		grouped_attention!(heads, q, view(keys, :, 1:start + tokens), view(values, :, 1:start + tokens),
 			network.heads, network.kv_heads, network.head_size; causal = true, first = start, scores)
 		h .+= project_transposed!(projected, layer.o_weight, nothing, heads)
 		paddleocrvl_rms!(normed, layer.post_norm, h, network.rms_eps)
@@ -407,7 +391,7 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 		elementwise!(swiglu, gate, gate, up)
 		h .+= project_transposed!(projected, layer.down_weight, nothing, gate)
 	end
-	cache.length = start + tokens
+	text.length = start + tokens
 	cache.next = maximum(positions) + 1
 	final = paddleocrvl_rms!(similar(h, width, 1), network.norm, view(h, :, tokens:tokens), network.rms_eps)
 	vec(project_transposed!(similar(h, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
@@ -454,7 +438,7 @@ each; and the logits of the first.
 function paddleocrvl_generate(network::PaddleOCRVLNetwork, prompt::AbstractVector{Int}, image::AbstractMatrix,
 		rows::Int, columns::Int; max_tokens::Int = 4096)
 	x, positions = paddleocrvl_embed(network, prompt, image, rows, columns)
-	cache = PaddleOCRVLCache(network, length(prompt) + 64)
+	cache = PaddleOCRVLCache(network, cache_room(network.norm, length(prompt) + 64, length(prompt) + max_tokens))
 	logits = paddleocrvl_decode!(cache, network, x, positions)
 	first_logits = copy(logits)
 	written = Int[]
