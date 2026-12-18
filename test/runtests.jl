@@ -13,7 +13,11 @@
 # the example in workflow.jl. The kernels' types and allocations are tested in performance/runtests.jl, in an environment
 # of its own.
 using Seshat, Test, JSON, Random
-using JLArrays: JLArray
+using JLArrays: JLArray, GPUArrays
+# OpenCL's arrays on pocl, the CPU compiled for as a GPU is; scalar indexing, which a GPU cannot do, fails on them and on JLArrays
+using OpenCL: CLArray
+import pocl_jll
+GPUArrays.allowscalar(false)
 
 const BACKENDS = get(ENV, "SESHAT_TEST_BACKENDS", "false") == "true"
 if BACKENDS
@@ -123,6 +127,21 @@ function nrtr_tensors(d::Seshat.NRTRDecoder)
 		end
 	end
 	out
+end
+
+"""
+The arrays of the GPUs the tests run on: JLArrays' and OpenCL's on pocl, on any computer, and those of Metal.jl, CUDA.jl,
+AMDGPU.jl and oneAPI.jl when the package is loaded before the tests (`using Metal`) and finds a device.
+"""
+function gpu_arrays()
+	names = (metal = ("Metal", :MtlArray), cuda = ("CUDA", :CuArray), rocm = ("AMDGPU", :ROCArray), oneapi = ("oneAPI", :oneArray))
+	found = Any[JLArray, CLArray]
+	for device in Seshat.devices()
+		haskey(names, device.device) || continue
+		package, array = names[device.device]
+		push!(found, getfield(only(m for (id, m) in Base.loaded_modules if id.name == package), array))
+	end
+	found
 end
 
 @testset "Seshat" begin
@@ -576,8 +595,8 @@ end
 			(28, true, true, true, true, "unknown:fine-tuned", true, 2 * 9 + 2)
 	end
 
-	@testset "Devices: the CPU listed first, a device of a package not loaded refused, and a TrOCR network and a PaddleOCR-VL model moved to a GPU's arrays and back" begin
-		# JLArrays, arrays held as a GPU holds them, on the CPU; Metal, CUDA and the others are not loaded
+	@testset "Devices: the CPU listed first and OpenCL's device on pocl, a device of a package not loaded refused, and a TrOCR network and a PaddleOCR-VL model moved to the arrays of each GPU and back" begin
+		# AMDGPU.jl is loaded nowhere the tests run: it has no Apple GPU, and Colab's are NVIDIA's
 		errors(f) = try f(); "" catch e; sprint(showerror, e) end
 		function leaves(x)
 			x isa AbstractArray{<:Number} && return Any[x]
@@ -587,20 +606,25 @@ end
 		end
 		folder = joinpath(DATA, "paddleocrvl_training")
 		vit, paddle = Seshat.trocr_network(joinpath(DATA, "vit_dinov3_gated")), load_model(folder; device = :cpu)
-		results = map((vit, paddle)) do model
-			moved = Seshat.Adapt.adapt(JLArray, model)
-			back = Seshat.Adapt.adapt(Array, moved)
-			on = leaves(moved)
-			(any(a -> a isa JLArray, on), typeof(back) == typeof(model),
-				all(Array(a) == b for (a, b) in zip(on, leaves(model))), all(a == b for (a, b) in zip(leaves(back), leaves(model))))
+		arrays = gpu_arrays()
+		results = map(arrays) do A
+			nameof(A) => map((vit, paddle)) do model
+				moved = Seshat.Adapt.adapt(A, model)
+				back = Seshat.Adapt.adapt(Array, moved)
+				on = leaves(moved)
+				(any(a -> a isa A, on), typeof(back) == typeof(model),
+					all(Array(a) == b for (a, b) in zip(on, leaves(model))), all(a == b for (a, b) in zip(leaves(back), leaves(model))))
+			end
 		end
+		opencl = only(d for d in Seshat.devices() if d.device === :opencl)
 		moved = Seshat.Adapt.adapt(JLArray, paddle).network
-		@test (first(Seshat.devices()).device, results, moved.embedding isa JLArray{Seshat.BFloat16}, moved.inv_freq isa Vector{Float32},
-			Seshat.seshat_device(:auto) isa Seshat.CPUDevice, errors(() -> load_model(folder; device = :metal)),
+		@test (first(Seshat.devices()).device, !isempty(opencl.name), opencl.memory isa Int && opencl.memory > 0, results,
+			moved.embedding isa JLArray{Seshat.BFloat16}, Seshat.Adapt.adapt(CLArray, paddle).network.embedding isa CLArray{Seshat.BFloat16},
+			moved.inv_freq isa Vector{Float32}, Seshat.seshat_device(:auto) isa Seshat.CPUDevice, errors(() -> load_model(folder; device = :rocm)),
 			errors(() -> Seshat.seshat_device(:tpu)), errors(() -> Seshat.check_device(paddle, Seshat.MetalDevice(), :reading)),
 			errors(() -> fine_tune(paddle, String[]; device = Seshat.MetalDevice()))) ==
-			(:cpu, ((true, true, true, true), (true, true, true, true)), true, true, true,
-				"ArgumentError: device = :metal runs on Metal.jl: load it first, with using Metal.",
+			(:cpu, true, true, [nameof(A) => ((true, true, true, true), (true, true, true, true)) for A in arrays], true, true, true, true,
+				"ArgumentError: device = :rocm runs on AMDGPU.jl: load it first, with using AMDGPU.",
 				"ArgumentError: device is :auto, :cpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
 				"ArgumentError: PaddleOCRVLRecogniser reads only on the CPU in this version of Seshat; use device = :cpu.",
 				"ArgumentError: PaddleOCRVLRecogniser is trained only on the CPU in this version of Seshat; use device = :cpu.")
