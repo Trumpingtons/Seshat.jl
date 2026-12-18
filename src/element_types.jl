@@ -18,3 +18,20 @@ A copy of the array `x` in its accumulation type ([`accumulate_type`](@ref)), as
 of bfloat16 in Float32, exactly, as bfloat16 is Float32 cut to its first 16 bits.
 """
 accumulate_copy(x::AbstractArray{T}) where {T} = accumulate_type(T) === T ? copy(x) : accumulate_type(T).(x)
+
+"""
+`src` written into `dest`, each value turned into `dest`'s element type: of bfloat16, from its bits ([`widened`](@ref)),
+so that the broadcast compiles on every device, OpenCL's among them, whose compilers take no bfloat16 values.
+"""
+widen!(dest::AbstractArray, src::AbstractArray) = (dest .= src)
+widen!(dest::AbstractArray, src::AbstractArray{BFloat16}) = (dest .= widened.(bfloat16_bits(src)))
+
+"""The Float32 of the bfloat16 whose bits are `bits`, exactly: bfloat16 is Float32 cut to its first 16 bits."""
+widened(bits::UInt16) = reinterpret(Float32, UInt32(bits) << 16)
+
+"""
+The bits of the bfloat16 values of `x`, as `UInt16`, in an array of its kind without copying it; of a view, the view
+of its parent's bits.
+"""
+bfloat16_bits(x::AbstractArray{BFloat16}) = reinterpret(UInt16, x)
+bfloat16_bits(x::SubArray{BFloat16}) = view(bfloat16_bits(parent(x)), parentindices(x)...)

@@ -107,17 +107,17 @@ function lora_merge!(a::LoRAAdapter)
 	if a.transposed
 		w = view(a.weight, :, a.rows)
 		lora_base!(w, view(a.base, :, a.rows))
-		LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, 1.0f0)
+		LinearAlgebra.mul!(w, transpose(a.A), transpose(a.B), a.scale, true)
 	else
 		w = view(a.weight, a.rows, :)
 		lora_base!(w, view(a.base, a.rows, :))
-		LinearAlgebra.mul!(w, a.B, a.A, a.scale, 1.0f0)
+		LinearAlgebra.mul!(w, a.B, a.A, a.scale, true)
 	end
 	a
 end
 
 # A layer's own weights copied into the weights its network reads, those of bfloat16 turned into Float32
-lora_base!(w::AbstractMatrix, base::AbstractMatrix) = (w .= base)
+lora_base!(w::AbstractMatrix, base::AbstractMatrix) = widen!(w, base)
 
 """
 The gradients of the A and B of `adapter` from `g`, the gradient of the weights its network reads (of the size of its
@@ -130,12 +130,12 @@ function lora_project!(adapter::LoRAAdapter, g::AbstractMatrix)
 	s = adapter.scale
 	if adapter.transposed
 		G = view(g, :, adapter.rows)
-		LinearAlgebra.mul!(adapter.dB, transpose(G), transpose(adapter.A), s, 1.0f0)
-		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), transpose(G), s, 1.0f0)
+		LinearAlgebra.mul!(adapter.dB, transpose(G), transpose(adapter.A), s, true)
+		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), transpose(G), s, true)
 	else
 		G = view(g, adapter.rows, :)
-		LinearAlgebra.mul!(adapter.dB, G, transpose(adapter.A), s, 1.0f0)
-		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), G, s, 1.0f0)
+		LinearAlgebra.mul!(adapter.dB, G, transpose(adapter.A), s, true)
+		LinearAlgebra.mul!(adapter.dA, transpose(adapter.B), G, s, true)
 	end
 	adapter
 end
@@ -174,7 +174,7 @@ adapters' A and B are added instead ([`lora_gradient!`](@ref)), each from its ro
 layer not trained, nothing.
 """
 function add_weight_gradient!(gw::AbstractMatrix, d::AbstractMatrix, x::AbstractMatrix, lora = nothing)
-	isempty(gw) || return LinearAlgebra.mul!(gw, d, transpose(x), 1.0f0, 1.0f0)
+	isempty(gw) || return LinearAlgebra.mul!(gw, d, transpose(x), true, true)
 	lora === nothing && return gw
 	for adapter in get(lora.gradients, gw, LoRAAdapter[])
 		lora_gradient!(adapter, view(d, adapter.rows, :), x)
@@ -188,9 +188,9 @@ The gradients of the A and B of `adapter` from `d`, the gradient of its layer's 
 """
 function lora_gradient!(adapter::LoRAAdapter, d::AbstractMatrix, x::AbstractMatrix)
 	u = adapter.A * x
-	LinearAlgebra.mul!(adapter.dB, d, transpose(u), adapter.scale, 1.0f0)
+	LinearAlgebra.mul!(adapter.dB, d, transpose(u), adapter.scale, true)
 	v = transpose(adapter.B) * d
-	LinearAlgebra.mul!(adapter.dA, v, transpose(x), adapter.scale, 1.0f0)
+	LinearAlgebra.mul!(adapter.dA, v, transpose(x), adapter.scale, true)
 	adapter
 end
 

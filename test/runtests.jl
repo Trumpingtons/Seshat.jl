@@ -645,6 +645,34 @@ end
 			(1 / sqrt(14), 0.0, (cer = 1 / 6, changed = [1]), 2, (Float32[1, 2], (weight = Float32[2 0; 0 0],)), 24, true)
 	end
 
+	@testset "Products: a projection by bfloat16 weights in two blocks, its backward pass, the weights' gradient and LoRA's, on a GPU's arrays as on the CPU's" begin
+		# weight (2 inputs, 600 outputs), its column j (1, j mod 7), widened in blocks of 512 and 88 outputs; x = [1 2; 3 4],
+		# bias j: output j of column c is x[1, c] + (j mod 7) x[2, c] + j
+		weight = Seshat.BFloat16.(vcat(ones(1, 600), reshape(mod.(1:600, 7), 1, 600)))
+		x, bias = Float32[1 2; 3 4], Float32.(1:600)
+		projected = Float32[x[1, c] + mod(j, 7) * x[2, c] + j for j in 1:600, c in 1:2]
+		# with an output gradient of ones, the input's is (600, Σ j mod 7 = 85 × 21 + 15 = 1800), added to ones; the weights' is
+		# x[i, 1] + x[i, 2] in each column, (3, 7)
+		input_gradient, weight_gradient = Float32[601 601; 1801 1801], repeat(Float32[3, 7], 1, 600)
+		# LoRA of rank 1, scale 2, on a bfloat16 base [1 0 0; 0 1 0], A = [1 2 3], B = [1, -1]: merged, base + 2 B A; with
+		# x = ones(3) and d = (1, 2), u = A x = 6, dB = 2 d u = (12, 24) and dA = 2 (Bᵀ d) xᵀ = 2 × (-1) × ones
+		merged, dA, dB = Float32[3 4 6; -2 -3 -6], fill(-2.0f0, 1, 3), reshape(Float32[12, 24], 2, 1)
+		results = map([Array; gpu_arrays()]) do A
+			w, xs, ds = A(weight), A(x), A(ones(Float32, 600, 2))
+			y = Seshat.project_transposed!(A(zeros(Float32, 600, 2)), w, A(bias), xs)
+			column = Seshat.project_transposed!(A(zeros(Float32, 600, 1)), w, A(bias), A(x[:, 1:1]))
+			dx = Seshat.project_transposed_backward!(A(ones(Float32, 2, 2)), w, ds; add = true)
+			g = A(zeros(Float32, 2, 600))
+			Seshat.add_projection_gradient!(Seshat.ParameterGradients(arrays = IdDict{Any, Any}(w => g)), w, ds, xs)
+			adapter = Seshat.LoRAAdapter("q", A(zeros(Float32, 2, 3)), 1:2, A(Seshat.BFloat16[1 0 0; 0 1 0]), A(Float32[1 2 3]),
+				A(reshape(Float32[1, -1], 2, 1)), 2.0f0, A(zeros(Float32, 1, 3)), A(zeros(Float32, 2, 1)), false)
+			Seshat.lora_gradient!(Seshat.lora_merge!(adapter), A(reshape(Float32[1, 2], 2, 1)), A(ones(Float32, 3, 1)))
+			nameof(A) => (Array(y), Array(column), Array(dx), Array(g), Array(adapter.weight), Array(adapter.dA), Array(adapter.dB))
+		end
+		@test results == [nameof(A) => (projected, projected[:, 1:1], input_gradient, weight_gradient, merged, dA, dB)
+			for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

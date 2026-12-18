@@ -12,45 +12,61 @@
 
 """`transpose(weight) * x .+ bias` (weight as PyTorch stores it, (inputs, outputs)), written into `y`."""
 function project_transposed!(y::AbstractMatrix, weight::AbstractMatrix, bias::Union{Nothing, AbstractVector}, x::AbstractMatrix)
-	LinearAlgebra.mul!(y, transpose(weight), x)
+	product_transposed!(y, weight, x)
 	bias === nothing || (y .+= bias)
 	y
 end
 
 """
-`transpose(weight) * x .+ bias` for a weight held in bfloat16 in the CPU's memory: for one column, each output a sum over
-the weight's column, each weight turned into Float32 exactly (bfloat16 is Float32 cut to its first 16 bits), the columns
-shared among the threads; for more, the weight turned into Float32 a block of outputs at a time and multiplied by BLAS.
+`transpose(weight) * x` written into `y`: by the array's own product (BLAS, or a device's) when `weight` and `x` are of
+one element type; for a weight of another type, such as bfloat16, by [`each_widened_block`](@ref).
 """
-function project_transposed!(y::AbstractMatrix{Float32}, weight::Matrix{BFloat16}, bias::Union{Nothing, AbstractVector{Float32}}, x::AbstractMatrix{Float32})
+product_transposed!(y::AbstractMatrix, weight::AbstractMatrix{T}, x::AbstractMatrix{T}) where {T} =
+	LinearAlgebra.mul!(y, transpose(weight), x)
+
+product_transposed!(y::AbstractMatrix, weight::AbstractMatrix, x::AbstractMatrix) =
+	each_widened_block((w, columns) -> LinearAlgebra.mul!(view(y, columns, :), transpose(w), x), weight, x)
+
+"""
+`transpose(weight) * x` for a weight held in bfloat16 in the CPU's memory and one column: each output a sum over the
+weight's column, each weight turned into Float32 exactly (bfloat16 is Float32 cut to its first 16 bits), the columns
+shared among the threads; for more columns, by [`each_widened_block`](@ref) and BLAS.
+"""
+function product_transposed!(y::AbstractMatrix{Float32}, weight::Matrix{BFloat16}, x::AbstractMatrix{Float32})
+	size(x, 2) == 1 || return each_widened_block((w, columns) -> LinearAlgebra.mul!(view(y, columns, :), transpose(w), x), weight, x)
 	inputs, outputs = size(weight)
-	if size(x, 2) == 1
-		chunks = collect(Iterators.partition(1:outputs, cld(outputs, 4 * Threads.nthreads())))
-		Threads.@threads for chunk in chunks
-			@inbounds for j in chunk
-				s = 0.0f0
-				@simd for i in 1:inputs
-					s = muladd(Float32(weight[i, j]), x[i, 1], s)
-				end
-				y[j, 1] = s
+	chunks = collect(Iterators.partition(1:outputs, cld(outputs, 4 * Threads.nthreads())))
+	Threads.@threads for chunk in chunks
+		@inbounds for j in chunk
+			s = 0.0f0
+			@simd for i in 1:inputs
+				s = muladd(Float32(weight[i, j]), x[i, 1], s)
 			end
-		end
-	else
-		block = min(outputs, 512)
-		widened = Matrix{Float32}(undef, inputs, block)
-		for from in 1:block:outputs
-			to = min(from + block - 1, outputs)
-			w = view(widened, :, 1:to - from + 1)
-			@inbounds for (k, j) in enumerate(from:to)
-				@simd for i in 1:inputs
-					w[i, k] = Float32(weight[i, j])
-				end
-			end
-			LinearAlgebra.mul!(view(y, from:to, :), transpose(w), x)
+			y[j, 1] = s
 		end
 	end
-	bias === nothing || (y .+= bias)
 	y
+end
+
+"""
+	each_widened_block(f, weight, x; block = 512)
+
+`f(w, columns)` for each block of up to `block` columns of `weight`, `w` those columns turned into the element type of
+`x`, in an array of its kind (in the CPU's memory or a device's): the products of a weight held in a narrower type, such
+as bfloat16, with values of `x`'s type, by the array's own product, a block at a time, so that the whole weight is never
+held widened ([`widen!`](@ref)).
+"""
+function each_widened_block(f, weight::AbstractMatrix, x::AbstractArray; block::Int = 512)
+	inputs, outputs = size(weight)
+	n = min(outputs, block)
+	buffer = similar(x, inputs, n)
+	for from in 1:n:outputs
+		to = min(from + n - 1, outputs)
+		w = to - from + 1 == n ? buffer : similar(x, inputs, to - from + 1)
+		widen!(w, view(weight, :, from:to))
+		f(w, from:to)
+	end
+	nothing
 end
 
 """
@@ -238,26 +254,15 @@ end
 
 """
 `weight * d`, the gradient of the input of the projection `transpose(weight) * x` (weight held as PyTorch stores it,
-(inputs, outputs)) whose output's gradient is `d`, written into `dx`, or added to it with `add`; a weight held as
-bfloat16 in the CPU's memory turned into `Float32` a block of outputs at a time and multiplied by BLAS.
+(inputs, outputs)) whose output's gradient is `d`, written into `dx`, or added to it with `add`; a weight of another
+element type than `d`, such as bfloat16, turned into it a block of outputs at a time ([`each_widened_block`](@ref)).
 """
-function project_transposed_backward!(dx::AbstractMatrix, weight::AbstractMatrix, d::AbstractMatrix; add::Bool = false)
-	LinearAlgebra.mul!(dx, weight, d, 1.0f0, add ? 1.0f0 : 0.0f0)
-end
+project_transposed_backward!(dx::AbstractMatrix, weight::AbstractMatrix{T}, d::AbstractMatrix{T}; add::Bool = false) where {T} =
+	LinearAlgebra.mul!(dx, weight, d, true, add)
 
-function project_transposed_backward!(dx::AbstractMatrix{Float32}, weight::Matrix{BFloat16}, d::AbstractMatrix{Float32}; add::Bool = false)
-	inputs, outputs = size(weight)
-	block = min(outputs, 512)
-	widened = Matrix{Float32}(undef, inputs, block)
-	for from in 1:block:outputs
-		to = min(from + block - 1, outputs)
-		w = view(widened, :, 1:to - from + 1)
-		@inbounds for (k, j) in enumerate(from:to)
-			@simd for i in 1:inputs
-				w[i, k] = Float32(weight[i, j])
-			end
-		end
-		LinearAlgebra.mul!(dx, w, view(d, from:to, :), 1.0f0, (add || from > 1) ? 1.0f0 : 0.0f0)
+function project_transposed_backward!(dx::AbstractMatrix, weight::AbstractMatrix, d::AbstractMatrix; add::Bool = false)
+	each_widened_block(weight, d) do w, columns
+		LinearAlgebra.mul!(dx, w, view(d, columns, :), true, add || first(columns) > 1)
 	end
 	dx
 end
@@ -296,7 +301,7 @@ A and B from their columns of it; nothing for a weight not trained.
 """
 function add_projection_gradient!(gradients::ParameterGradients, weight::AbstractMatrix, d::AbstractMatrix, x::AbstractMatrix)
 	g = get(gradients.arrays, weight, nothing)
-	g === nothing || LinearAlgebra.mul!(g, x, transpose(d), 1.0f0, 1.0f0)
+	g === nothing || LinearAlgebra.mul!(g, x, transpose(d), true, true)
 	for a in get(gradients.adapters, weight, ())
 		lora_gradient!(a, view(d, a.rows, :), x)
 	end
