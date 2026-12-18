@@ -706,6 +706,35 @@ end
 		@test results == [nameof(A) => (rms, layer, (layer[1], layer[4], layer[5], layer[6], layer[4])) for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Activations: GELU of tanh and of erf, quick GELU, SwiGLU and PP-OCR's with a bias, with their derivatives, on a GPU's arrays as on the CPU's, within 1e-5 of Float64's" begin
+		# Float64's: the formulas with SpecialFunctions' erf, and the derivatives by central differences
+		x, u = Float32[-3, -1, -0.5, 0, 0.5, 1, 3], Float32[2, -1, 0.5, 4, 1, -2, 0.25]
+		X, U = Float64.(x), Float64.(u)
+		σ(v) = 1 / (1 + exp(-v))
+		gelu_tanh(v) = 0.5v * (1 + tanh(sqrt(2 / π) * (v + 0.044715v^3)))
+		gelu(v) = 0.5v * (1 + Seshat.SpecialFunctions.erf(v / sqrt(2)))
+		quick(v) = v * σ(1.702v)
+		silu(v) = v * σ(v)
+		hardswish(v) = v * clamp(v + 3, 0, 6) / 6
+		derivative(f, v) = (f(v + 1e-6) - f(v - 1e-6)) / 2e-6
+		# SwiGLU of the gates x and values u, and with the output's gradient u, its gates' and values' gradients
+		expected = (gelu_tanh.(X), gelu.(X), quick.(X), derivative.(gelu_tanh, X) .* U, derivative.(gelu, X) .* U,
+			derivative.(quick, X) .* U, silu.(X) .* U, U .* U .* derivative.(silu, X), U .* silu.(X),
+			gelu.(X), silu.(X), hardswish.(X), max.(X, 0), gelu.(X), derivative.(gelu, X))
+		errors = map([Array; gpu_arrays()]) do A
+			y, d = A(x), A(u)
+			activated, derivatives = copy(y), similar(y)
+			Seshat.gelu_with_derivative!(activated, derivatives)
+			got = (Seshat.gelu_tanh!(copy(y)), Seshat.trocr_gelu!(copy(y)), Seshat.activate!(copy(y), :quick_gelu),
+				Seshat.activation_backward!(copy(d), y, :gelu_tanh), Seshat.activation_backward!(copy(d), y, :gelu),
+				Seshat.activation_backward!(copy(d), y, :quick_gelu), Seshat.swiglu.(y, d), Seshat.swiglu_gradients(d, y, d)...,
+				(Seshat.bias_activate!(reshape(y .- 1.0f0, 7, 1), A(ones(Float32, 7)), a) for a in (:gelu, :silu, :hardswish, :relu))...,
+				activated, derivatives)
+			nameof(A) => maximum(maximum(abs.(vec(Array(a)) .- e)) for (a, e) in zip(got, expected))
+		end
+		@test all(e < 1e-5 for (_, e) in errors)
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

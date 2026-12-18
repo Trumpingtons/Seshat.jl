@@ -137,6 +137,20 @@ struct CausalDecoderSaved{M <: AbstractMatrix, V <: AbstractVector}
 	up::M
 end
 
+"""`silu(g) * u`, the SwiGLU of the gate `g` and the value `u` of a feed-forward layer, `silu(g) = g σ(g)`."""
+@inline swiglu(g, u) = g / (1.0f0 + exp(-g)) * u
+
+"""
+	swiglu_gradients(d, g, u) -> (dg, du)
+
+The gradients of the gates `g` and values `u` of [`swiglu`](@ref) from `d`, that of its output, `d u σ(g) (1 + g (1 -
+σ(g)))` and `d g σ(g)`, by broadcasts, on any device: σ once for both.
+"""
+function swiglu_gradients(d::AbstractArray, g::AbstractArray, u::AbstractArray)
+	σ = inv.(1.0f0 .+ exp.(.-g))
+	d .* u .* σ .* (1.0f0 .+ g .* (1.0f0 .- σ)), d .* g .* σ
+end
+
 """
 The RMS normalisation of each column of `x` by `weight` written into `y`, each column divided by the square root of
 the mean of its squares plus `eps`, then multiplied by `weight`; and the inverse of each column's root mean square
@@ -204,11 +218,7 @@ function causal_decoder_forward(layers::AbstractVector, x::AbstractMatrix, cosin
 		rms_norm_saved!(normed2, inverse2, layer.post_norm, h, eps)
 		gate = project_transposed!(similar(h, feed, tokens), layer.gate_weight, nothing, normed2)
 		up = project_transposed!(similar(h, feed, tokens), layer.up_weight, nothing, normed2)
-		activated = similar(gate)
-		@inbounds @simd for i in eachindex(gate)
-			g = gate[i]
-			activated[i] = g / (1.0f0 + exp(-g)) * up[i]
-		end
+		activated = elementwise!(swiglu, similar(gate), gate, up)
 		h .+= project_transposed!(projected, layer.down_weight, nothing, activated)
 		push!(saved, CausalDecoderSaved(input, inverse, normed, q, k, v, attended, middle, inverse2, normed2, gate, up))
 	end
@@ -434,20 +444,10 @@ function causal_decoder_backward!(gradients::ParameterGradients, dlogits::Abstra
 		layer, s = layers[l], saved.layers[l]
 		feed = size(s.gate, 1)
 		# the feed-forward layer: out = middle + downᵀ (silu(gate) .* up)
-		activated = similar(s.gate)
-		@inbounds @simd for i in eachindex(activated)
-			g = s.gate[i]
-			activated[i] = g / (1.0f0 + exp(-g)) * s.up[i]
-		end
+		activated = elementwise!(swiglu, similar(s.gate), s.gate, s.up)
 		dactivated = project_transposed_backward!(similar(s.gate), layer.down_weight, dh)
 		add_projection_gradient!(gradients, layer.down_weight, dh, activated)
-		dgate, dup = similar(dactivated), similar(dactivated)
-		@inbounds @simd for i in eachindex(dactivated)
-			g = s.gate[i]
-			σ = 1.0f0 / (1.0f0 + exp(-g))
-			dup[i] = dactivated[i] * g * σ
-			dgate[i] = dactivated[i] * s.up[i] * σ * (1.0f0 + g * (1.0f0 - σ))
-		end
+		dgate, dup = swiglu_gradients(dactivated, s.gate, s.up)
 		project_transposed_backward!(dnormed, layer.gate_weight, dgate)
 		project_transposed_backward!(dnormed, layer.up_weight, dup; add = true)
 		add_projection_gradient!(gradients, layer.gate_weight, dgate, s.normed2)

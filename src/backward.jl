@@ -27,15 +27,13 @@ end
 GELU of the tanh approximation (SigLIP's `gelu_pytorch_tanh`, [`gelu_tanh!`](@ref)), `:gelu`, GELU of erf
 (transformers' `GELUActivation`, [`trocr_gelu!`](@ref)), and `:quick_gelu`, `x σ(1.702 x)` (CLIP's).
 """
-function activate!(y::Array{Float32}, name::Symbol)
+function activate!(y::AbstractArray, name::Symbol)
 	if name === :gelu_tanh
 		gelu_tanh!(y)
 	elseif name === :gelu
 		trocr_gelu!(y)
 	elseif name === :quick_gelu
-		@inbounds @simd for i in eachindex(y)
-			y[i] = y[i] / (1.0f0 + exp(-1.702f0 * y[i]))
-		end
+		elementwise!(quick_gelu, y, y)
 	elseif name === :relu
 		y .= NNlib.relu.(y)
 	elseif haskey(LEAKY_SLOPES, name)

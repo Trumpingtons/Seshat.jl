@@ -379,11 +379,11 @@ end
 
 const INVERSE_SQRT2 = Float32(1 / sqrt(2))
 
-@inline fast_activation(x::Float32, ::Val{:none}) = x
-@inline fast_activation(x::Float32, ::Val{:relu}) = max(x, 0.0f0)
+@inline fast_activation(x, ::Val{:none}) = x
+@inline fast_activation(x, ::Val{:relu}) = max(x, zero(x))
 @inline fast_activation(x::Float32, ::Val{:gelu}) = x * 0.5f0 * (1.0f0 + erf32(x * INVERSE_SQRT2))
 @inline fast_activation(x::Float32, ::Val{:silu}) = x / (1.0f0 + exp32(-x))
-@inline fast_activation(x::Float32, ::Val{:hardswish}) = x * clamp(x + 3.0f0, 0.0f0, 6.0f0) / 6.0f0
+@inline fast_activation(x, ::Val{:hardswish}) = x * clamp(x + 3.0f0, 0.0f0, 6.0f0) / 6.0f0
 
 """Each value of `y` (channels, ...) plus its channel's `bias`, through the activation `A`, in place."""
 function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, ::Val{A}) where {A}
@@ -423,7 +423,13 @@ function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, ::Val{:gelu})
 	y
 end
 
-function bias_activate!(y::Array{Float32}, bias::Vector{Float32}, activation::Symbol)
+"""
+Each value of `y` (channels, ...) plus its channel's `bias`, through the activation `A`, in place, by a broadcast: on
+any device.
+"""
+bias_activate!(y::AbstractArray, bias::AbstractVector, ::Val{A}) where {A} = (y .= fast_activation.(y .+ bias, Val(A)))
+
+function bias_activate!(y::AbstractArray, bias::AbstractVector, activation::Symbol)
 	activation === :none && return bias_activate!(y, bias, Val(:none))
 	activation === :relu && return bias_activate!(y, bias, Val(:relu))
 	activation === :gelu && return bias_activate!(y, bias, Val(:gelu))

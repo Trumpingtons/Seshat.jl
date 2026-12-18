@@ -149,6 +149,15 @@ function gelu_with_derivative!(y::Array{Float32}, d::Array{Float32})
 	y
 end
 
+# gelu_with_derivative! on a device's arrays: the derivative of each value, then its GELU, by broadcasts
+function gelu_with_derivative!(y::AbstractArray, d::AbstractArray)
+	d .= ppocr_gelu_derivative.(y)
+	y .= fast_activation.(y, Val(:gelu))
+end
+
+"""The derivative of PyTorch's exact GELU at `v`, `(1 + erf(v / √2)) / 2 + v φ(v)`, as [`gelu_with_derivative!`](@ref) computes it."""
+@inline ppocr_gelu_derivative(v) = 0.5f0 * (1.0f0 + erf32(v * INVERSE_SQRT2)) + v * exp32(-0.5f0 * v * v) * Float32(1 / sqrt(2π))
+
 """`layer` without its activation: its convolution and folded batch normalisation alone."""
 linear_part(layer::Pointwise) = Pointwise(layer.weight, layer.bias, :none)
 linear_part(layer::Depthwise) = Depthwise(layer.weight, layer.bias, layer.stride, layer.pad, :none)

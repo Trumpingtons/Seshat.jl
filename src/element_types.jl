@@ -29,6 +29,36 @@ host_array(x::Array) = true
 host_array(x::AbstractArray) = (p = parent(x)) !== x && host_array(p)
 
 """
+	elementwise!(f, out, a)
+	elementwise!(f, out, a, b)
+
+`f` of each value of `a` (and the value of `b` at the same place) written into `out`, which may be `a` or `b`: on
+the CPU's arrays ([`host_array`](@ref)), by a loop whose places are independent (`@simd ivdep`), as fast as a loop
+written for `f`, where a broadcast takes up to an eighth longer; on a device's, by a broadcast.
+"""
+function elementwise!(f, out::AbstractArray, a::AbstractArray)
+	if host_array(out) && host_array(a)
+		@inbounds @simd ivdep for i in eachindex(out, a)
+			out[i] = f(a[i])
+		end
+	else
+		out .= f.(a)
+	end
+	out
+end
+
+function elementwise!(f, out::AbstractArray, a::AbstractArray, b::AbstractArray)
+	if host_array(out) && host_array(a) && host_array(b)
+		@inbounds @simd ivdep for i in eachindex(out, a, b)
+			out[i] = f(a[i], b[i])
+		end
+	else
+		out .= f.(a, b)
+	end
+	out
+end
+
+"""
 `src` written into `dest`, each value turned into `dest`'s element type: of bfloat16, from its bits ([`widened`](@ref)),
 so that the broadcast compiles on every device, OpenCL's among them, whose compilers take no bfloat16 values.
 """

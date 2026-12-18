@@ -16,42 +16,46 @@
 
 # --- Activations ---------------------------------------------------------------------------------------------------------
 
-"""GELU of the tanh approximation, as PyTorch's `gelu(approximate = "tanh")`, in place."""
-function gelu_tanh!(y::AbstractArray)
-	@inbounds for i in eachindex(y)
-		x = y[i]
-		y[i] = 0.5f0 * x * (1.0f0 + tanh(0.7978846f0 * (x + 0.044715f0 * x * x * x)))
-	end
-	y
+# Each activation is a function of one value, applied by `elementwise!`, on any device; its derivative too.
+
+"""GELU of the tanh approximation of `x`, as PyTorch's `gelu(approximate = "tanh")`."""
+@inline gelu_tanh(x) = 0.5f0 * x * (1.0f0 + tanh(0.7978846f0 * (x + 0.044715f0 * x * x * x)))
+
+"""The derivative of [`gelu_tanh`](@ref) at `v`."""
+@inline function gelu_tanh_derivative(v)
+	t = tanh(0.7978846f0 * (v + 0.044715f0 * v * v * v))
+	0.5f0 * (1.0f0 + t) + 0.5f0 * v * (1.0f0 - t * t) * 0.7978846f0 * (1.0f0 + 3.0f0 * 0.044715f0 * v * v)
 end
 
+"""The derivative of GELU of erf ([`trocr_gelu`](@ref)) at `v`, its erf by `trocr_erf`."""
+@inline gelu_derivative(v) = 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0)) + v * Float32(1 / sqrt(2π)) * exp(-0.5f0 * v * v)
+
+"""CLIP's quick GELU of `x`, `x σ(1.702 x)`."""
+@inline quick_gelu(x) = x / (1.0f0 + exp(-1.702f0 * x))
+
+"""The derivative of [`quick_gelu`](@ref) at `v`."""
+@inline function quick_gelu_derivative(v)
+	s = 1.0f0 / (1.0f0 + exp(-1.702f0 * v))
+	s + 1.702f0 * v * s * (1.0f0 - s)
+end
+
+# the gradient `g` of an activation's output at `v` turned into that of its input
+@inline gelu_tanh_backward(g, v) = g * gelu_tanh_derivative(v)
+@inline gelu_backward(g, v) = g * gelu_derivative(v)
+@inline quick_gelu_backward(g, v) = g * quick_gelu_derivative(v)
+
+"""GELU of the tanh approximation, as PyTorch's `gelu(approximate = "tanh")`, of each value of `y`, in place."""
+gelu_tanh!(y::AbstractArray) = elementwise!(gelu_tanh, y, y)
+
 """
-The gradient `d` of the output of the activation `kind` (`:gelu_tanh`, `:gelu` or `:quick_gelu`, [`activate!`](@ref)) turned, in place, into that of its
-input `x`: each times the activation's derivative at `x`.
+The gradient `d` of the output of the activation `kind` (`:gelu_tanh`, `:gelu` or `:quick_gelu`, [`activate!`](@ref))
+turned, in place, into that of its input `x`: each times the activation's derivative at `x`.
 """
 function activation_backward!(d::AbstractArray, x::AbstractArray, kind::Symbol)
-	if kind === :gelu_tanh
-		@inbounds for i in eachindex(d)
-			v = x[i]
-			t = tanh(0.7978846f0 * (v + 0.044715f0 * v * v * v))
-			d[i] *= 0.5f0 * (1.0f0 + t) + 0.5f0 * v * (1.0f0 - t * t) * 0.7978846f0 * (1.0f0 + 3.0f0 * 0.044715f0 * v * v)
-		end
-	elseif kind === :gelu
-		density = Float32(1 / sqrt(2π))
-		@inbounds for i in eachindex(d)
-			v = x[i]
-			d[i] *= 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0)) + v * density * exp(-0.5f0 * v * v)
-		end
-	elseif kind === :quick_gelu
-		@inbounds @simd for i in eachindex(d)
-			v = x[i]
-			s = 1.0f0 / (1.0f0 + exp(-1.702f0 * v))
-			d[i] *= s + 1.702f0 * v * s * (1.0f0 - s)
-		end
-	else
-		throw(ArgumentError("The activation is :gelu_tanh, :gelu or :quick_gelu, not $(repr(kind))."))
-	end
-	d
+	kind === :gelu_tanh && return elementwise!(gelu_tanh_backward, d, d, x)
+	kind === :gelu && return elementwise!(gelu_backward, d, d, x)
+	kind === :quick_gelu && return elementwise!(quick_gelu_backward, d, d, x)
+	throw(ArgumentError("The activation is :gelu_tanh, :gelu or :quick_gelu, not $(repr(kind))."))
 end
 
 # --- Layer normalisation -------------------------------------------------------------------------------------------------

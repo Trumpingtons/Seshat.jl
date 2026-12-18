@@ -602,13 +602,10 @@ end
 The GELU of TrOCR, `x / 2 (1 + erf(x / √2))`, of each element of `y`, in place, its erf by `trocr_erf`, within 5e-7 of
 PyTorch's exact GELU.
 """
-function trocr_gelu!(y::AbstractArray)
-	@inbounds @simd for i in eachindex(y)
-		v = y[i]
-		y[i] = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
-	end
-	y
-end
+trocr_gelu!(y::AbstractArray) = elementwise!(trocr_gelu, y, y)
+
+"""The GELU of TrOCR of `v`, `v / 2 (1 + erf(v / √2))`, its erf by `trocr_erf`."""
+@inline trocr_gelu(v) = v * 0.5f0 * (1.0f0 + trocr_erf(v * 0.70710677f0))
 
 """
 The heads of the attention `attention` of the queries `q` to the keys `k` and values `v`, each projected (width,

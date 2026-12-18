@@ -404,10 +404,7 @@ function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwor
 		paddleocrvl_rms!(normed, layer.post_norm, h, network.rms_eps)
 		project_transposed!(gate, layer.gate_weight, nothing, normed)
 		project_transposed!(up, layer.up_weight, nothing, normed)
-		@inbounds @simd for i in eachindex(gate)
-			g = gate[i]
-			gate[i] = g / (1.0f0 + exp(-g)) * up[i]
-		end
+		elementwise!(swiglu, gate, gate, up)
 		h .+= project_transposed!(projected, layer.down_weight, nothing, gate)
 	end
 	cache.length = start + tokens
