@@ -769,6 +769,35 @@ end
 		@test results == [nameof(A) => (turned, rotated, z, bilinear, dgrid, true, true) for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Attention: grouped-query and TrOCR's, with and without a causal mask, forward and backward, on a GPU's arrays as on the CPU's" begin
+		# two heads of 2 sharing one group of keys and values, the queries 0: every score 0, so each query's probabilities
+		# are even over the keys it sees, its output their values' mean, (3, 7) of (2, 6) and (4, 8); with the causal mask,
+		# the first query sees the first key alone, (2, 6)
+		q, k, v = zeros(Float32, 4, 2), Float32[1 0; 0 1], Float32[2 4; 6 8]
+		even, causal = repeat(Float32[3, 7], 2, 2), Float32[2 3; 6 7; 2 3; 6 7]
+		# backward from an output gradient of ones, each query seeing both keys: dP = vᵀ d is (8, 12) in each column, of
+		# mean 10, so dS = P (dP - 10) = (-1, 1); dq = k dS × 2^-0.5, k the identity; dk = q dSᵀ = 0; dv = d Pᵀ, 1 a head,
+		# 2 for the group's two heads
+		a = Float32(2^-0.5)
+		dq, dk, dv = repeat(Float32[-a -a; a a], 2, 1), zeros(Float32, 2, 2), fill(2.0f0, 2, 2)
+		# TrOCR's attention, two heads of 2, each its own keys and values (the same as above), the scale after the product
+		kt, vt = repeat(k, 2, 1), repeat(v, 2, 1)
+		results = map([Array; gpu_arrays()]) do A
+			forward = Array(Seshat.grouped_attention!(A(zeros(Float32, 4, 2)), A(q), A(k), A(v), 2, 1, 2))
+			masked = Array(Seshat.grouped_attention!(A(zeros(Float32, 4, 2)), A(q), A(k), A(v), 2, 1, 2; causal = true, first = 0))
+			gq, gk, gv = A(zeros(Float32, 4, 2)), A(zeros(Float32, 2, 2)), A(zeros(Float32, 2, 2))
+			Seshat.grouped_attention_backward!(gq, gk, gv, A(ones(Float32, 4, 2)), A(q), A(k), A(v), 2, 1, 2; causal = false)
+			scores = A(zeros(Float32, 2, 2))
+			trocr = Array(Seshat.trocr_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, false, scores))
+			trocr_masked = Array(Seshat.trocr_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, true, scores))
+			tq, tk, tv = A(zeros(Float32, 4, 2)), A(zeros(Float32, 4, 2)), A(zeros(Float32, 4, 2))
+			Seshat.trocr_attention_backward!(tq, tk, tv, A(ones(Float32, 4, 2)), A(q), A(kt), A(vt), 2, false, scores, A(zeros(Float32, 2, 2)))
+			nameof(A) => (forward, masked, Array(gq), Array(gk), Array(gv), trocr, trocr_masked, Array(tq), Array(tk), Array(tv))
+		end
+		@test results == [nameof(A) => (even, causal, dq, dk, dv, even, causal, dq, zeros(Float32, 4, 2), ones(Float32, 4, 2))
+			for A in [Array; gpu_arrays()]]
+	end
+
 	@testset "LoRA on Kraken's segmentation model and on Tesseract: only the weights adapted change, Tesseract's biases kept, and the adapters merged again give them" begin
 		page = joinpath(DATA, "page.alto.xml")
 		segmenter = new_model(BaselineSegmenter; vgsl = "[1,120,0,3 Cr3,3,8,2,2 Gn4 Lbx8 Lby8]", rng = Xoshiro(2))

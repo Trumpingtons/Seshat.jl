@@ -568,8 +568,12 @@ for several numbers at once. `x` is taken between -87 and 88: below, a result of
 	reinterpret(Float32, reinterpret(Int32, p) + (unsafe_trunc(Int32, k) << 23))
 end
 
-"""The softmax of each column of `s`, in place, its exponentials by `trocr_exp`."""
+"""
+The softmax of each column of `s`, in place, its exponentials by `trocr_exp`: by a loop on the CPU, by reductions and
+broadcasts on a device ([`softmax_columns!`](@ref)).
+"""
 function trocr_softmax!(s::AbstractMatrix)
+	host_array(s) || return softmax_columns!(s, trocr_exp)
 	@inbounds for j in axes(s, 2)
 		column = view(s, :, j)
 		m = maximum(column)
@@ -586,6 +590,36 @@ function trocr_softmax!(s::AbstractMatrix)
 	end
 	s
 end
+
+"""
+	softmax_columns!(s, f = exp)
+
+The softmax of each column of `s` (keys, queries), in place, its exponentials by `f`: the column's maximum taken off,
+then each value's exponential times the inverse of their sum. Reductions and broadcasts, on any device; a key hidden
+by -Inf has a probability of 0 with `exp`.
+"""
+function softmax_columns!(s::AbstractMatrix, f = exp)
+	m = maximum(s; dims = 1)
+	s .= f.(s .- m)
+	s .*= inv.(sum(s; dims = 1))
+end
+
+"""
+	hide_later_keys!(s, first)
+
+The scores `s` (keys, queries) of the keys after `first + j` set to -Inf for query `j`, as a causal attention hides
+them: by a broadcast over the places, on any device.
+"""
+hide_later_keys!(s::AbstractMatrix, first::Int) =
+	(s .= ifelse.(reshape(1:size(s, 1), :, 1) .> first .+ reshape(1:size(s, 2), 1, :), -Inf32, s))
+
+"""
+	softmax_backward!(dP, P, scale = 1)
+
+The gradient of the scores of a softmax over each column from `dP`, that of its probabilities `P`, in place:
+`P (dP - Σ P dP) scale` in each column, by a reduction and a broadcast, on any device.
+"""
+softmax_backward!(dP::AbstractMatrix, P::AbstractMatrix, scale = 1.0f0) = (dP .= P .* (dP .- sum(P .* dP; dims = 1)) .* scale)
 
 """
 The error function of `x`, by formula 7.1.26 of Abramowitz and Stegun, within 1.5e-7 of it: arithmetic and an

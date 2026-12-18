@@ -301,9 +301,14 @@ end
 
 """
 The softmax of each column of the scores `s` (keys, queries) times `scale`, in place; with `causal`, a query seeing no
-key after its own place, those keys' probabilities 0.
+key after its own place, those keys' probabilities 0: by a loop on the CPU, by reductions and broadcasts on a device.
 """
-function trocr_scaled_softmax!(s::AbstractMatrix{Float32}, scale::Float32, causal::Bool)
+function trocr_scaled_softmax!(s::AbstractMatrix, scale::Float32, causal::Bool)
+	if !host_array(s)
+		s .*= scale
+		causal && hide_later_keys!(s, 0)
+		return softmax_columns!(s)
+	end
 	keys = size(s, 1)
 	@inbounds for i in axes(s, 2)
 		last = causal ? min(i, keys) : keys
@@ -365,14 +370,18 @@ function trocr_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv::A
 		LinearAlgebra.mul!(view(dv, rows, :), view(dout, rows, :), transpose(P))
 		LinearAlgebra.mul!(dP, transpose(view(v, rows, :)), view(dout, rows, :))
 		# the softmax over the keys of each query, then the scale; keys a query does not see have a probability of 0
-		@inbounds for i in axes(P, 2)
-			s = 0.0f0
-			for j in axes(P, 1)
-				s += P[j, i] * dP[j, i]
+		if host_array(P)
+			@inbounds for i in axes(P, 2)
+				s = 0.0f0
+				for j in axes(P, 1)
+					s += P[j, i] * dP[j, i]
+				end
+				for j in axes(P, 1)
+					dP[j, i] = P[j, i] * (dP[j, i] - s) * scale
+				end
 			end
-			for j in axes(P, 1)
-				dP[j, i] = P[j, i] * (dP[j, i] - s) * scale
-			end
+		else
+			softmax_backward!(dP, P, scale)
 		end
 		LinearAlgebra.mul!(view(dk, rows, :), view(q, rows, :), transpose(dP))
 		LinearAlgebra.mul!(view(dq, rows, :), view(k, rows, :), dP)

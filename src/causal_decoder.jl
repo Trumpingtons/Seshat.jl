@@ -113,7 +113,9 @@ function grouped_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractM
 		r = (h - 1) * size_head + 1:h * size_head
 		g = ((h - 1) ÷ per) * size_head + 1:((h - 1) ÷ per + 1) * size_head
 		LinearAlgebra.mul!(s, transpose(view(k, g, :)), view(q, r, :), scale, false)
-		if causal
+		if causal && !host_array(s)
+			hide_later_keys!(s, first)
+		elseif causal
 			@inbounds for j in 1:queries, i in first + j + 1:keys
 				s[i, j] = -Inf32
 			end
@@ -397,7 +399,8 @@ end
 The backward pass of [`grouped_attention!`](@ref), with `causal` from its start (each query sees the keys up to its
 own), else each query seeing every key: from `dout` (heads × size, queries), the gradients of the queries `q` written
 into `dq` and of the keys `k` and values `v` into `dk` and `dv` (groups × size, keys), each head's softmax computed
-again from `q` and `k`.
+again from `q` and `k`. Each head's products by the array's own (BLAS, or a device's); its mask, softmax and the
+softmax's backward pass by loops on the CPU and by reductions and broadcasts on a device.
 """
 function grouped_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv::AbstractMatrix,
 		dout::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix, v::AbstractMatrix,
@@ -413,7 +416,9 @@ function grouped_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv:
 		r = (h - 1) * size_head + 1:h * size_head
 		g = ((h - 1) ÷ per) * size_head + 1:((h - 1) ÷ per + 1) * size_head
 		LinearAlgebra.mul!(P, transpose(view(k, g, :)), view(q, r, :), scale, false)
-		if causal
+		if causal && !host_array(P)
+			hide_later_keys!(P, 0)
+		elseif causal
 			@inbounds for j in 1:queries, i in j + 1:keys
 				P[i, j] = -Inf32
 			end
@@ -423,14 +428,18 @@ function grouped_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv:
 		LinearAlgebra.mul!(view(dv, g, :), d, transpose(P), 1.0f0, 1.0f0)
 		LinearAlgebra.mul!(dP, transpose(view(v, g, :)), d)
 		# the softmax's backward pass, column by column: dS = P (dP - Σ P dP)
-		@inbounds for j in 1:queries
-			s = 0.0f0
-			@simd for i in 1:keys
-				s += P[i, j] * dP[i, j]
+		if host_array(P)
+			@inbounds for j in 1:queries
+				s = 0.0f0
+				@simd for i in 1:keys
+					s += P[i, j] * dP[i, j]
+				end
+				@simd for i in 1:keys
+					dP[i, j] = P[i, j] * (dP[i, j] - s)
+				end
 			end
-			@simd for i in 1:keys
-				dP[i, j] = P[i, j] * (dP[i, j] - s)
-			end
+		else
+			softmax_backward!(dP, P)
 		end
 		LinearAlgebra.mul!(view(dq, r, :), view(k, g, :), dP, scale, false)
 		LinearAlgebra.mul!(view(dk, g, :), view(q, r, :), transpose(dP), scale, 1.0f0)
