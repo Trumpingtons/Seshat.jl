@@ -414,25 +414,24 @@ perspective_transform(corners::AbstractVector{<:NTuple{2, Real}}, width::Int, he
 
 """
 The quadrilateral `corners` of `image` (bands, width, height), PaddleOCR's order, straightened to a rectangle of
-`width` by `height` pixels as OpenCV's `warpPerspective` does with bicubic interpolation and its edges repeated: each
-pixel from the sixteen around its place in `image`, through the perspective transform from the rectangle to the corners.
+`width` by `height` pixels as OpenCV's `warpPerspective` does with bicubic interpolation and its edges repeated: the
+perspective transform from the rectangle to the corners, each pixel's place in 32nds of a pixel (`warp_place`) and
+the sixteen pixels around it weighed in 32768ths (`CUBIC_TABLE`).
 """
 function warp_perspective(image::AbstractArray{UInt8, 3}, corners::AbstractVector{<:NTuple{2, Real}}, width::Int, height::Int)
 	m = LinearAlgebra.inv(perspective_transform(corners, width, height))
 	bands, w, h = size(image)
 	out = Array{UInt8}(undef, bands, width, height)
 	@inbounds for y in 0:height - 1, x in 0:width - 1
-		sx, sy = source_place(m, x, y)
-		isfinite(sx) && isfinite(sy) || (sx = sy = 0.0)
-		sx, sy = clamp(sx, -2.0, w + 1.0), clamp(sy, -2.0, h + 1.0)
-		ix, iy = floor(Int, sx), floor(Int, sy)
-		wx, wy = cubic_weights(sx - ix), cubic_weights(sy - iy)
+		X, Y = warp_place(m, x, y)
+		ix, iy = X >> 5, Y >> 5
+		weights = view(CUBIC_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
 		for band in 1:bands
-			total = 0.0
+			total = 0
 			for k1 in 0:3, k2 in 0:3
-				total += image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1] * (wy[k1 + 1] * wx[k2 + 1])
+				total += Int(image[band, clamp(ix - 1 + k2, 0, w - 1) + 1, clamp(iy - 1 + k1, 0, h - 1) + 1]) * weights[k1 * 4 + k2 + 1]
 			end
-			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, total), 0, 255))
+			out[band, x + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
 		end
 	end
 	out

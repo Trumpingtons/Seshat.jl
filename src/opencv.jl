@@ -456,6 +456,33 @@ function cubic_weights(x::Float64)
 end
 
 """
+OpenCV's table of bicubic weights in fixed point (`initInterTab2D`): for each of 32 by 32 fractions of a pixel, the
+16 weights of the pixels around it, in 32768ths, their sum made exactly 32768 at the largest or smallest of the
+middle four.
+"""
+const CUBIC_TABLE = let
+	table = Array{Int}(undef, 16, 32 * 32)
+	for fy in 0:31, fx in 0:31
+		wy, wx = cubic_weights(fy / 32), cubic_weights(fx / 32)
+		t = [round(Int, wy[k1] * wx[k2] * 32768) for k2 in 1:4, k1 in 1:4]
+		diff = sum(t) - 32768
+		if diff != 0
+			small = large = (3, 3)
+			for k1 in 3:4, k2 in 3:4
+				if t[k2, k1] < t[small...]
+					small = (k2, k1)
+				elseif t[k2, k1] > t[large...]
+					large = (k2, k1)
+				end
+			end
+			diff < 0 ? (t[large...] -= diff) : (t[small...] -= diff)
+		end
+		table[:, fy * 32 + fx + 1] = vec(t)
+	end
+	table
+end
+
+"""
 The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` does by bicubic
 interpolation (`INTER_CUBIC`): each pixel from the sixteen around its place (`cubic_weights`), those beyond the image
 the nearest within, rounded and kept within 0 to 255; the image itself when the size is its own.
@@ -490,33 +517,52 @@ end
 
 """
 The place in the source image of the pixel (`x`, `y`, from 0) of a warped image, through the inverse perspective
-transform `m`; `(NaN, NaN)` where its third coordinate is 0.
+transform `m`, as OpenCV's `warpPerspective` finds it: in fixed point of 32nds of a pixel, rounded; (0, 0) where its
+third coordinate is 0.
 """
-@inline function source_place(m::AbstractMatrix{Float64}, x::Real, y::Real)
+@inline function warp_place(m::AbstractMatrix{Float64}, x::Real, y::Real)
 	w = m[3, 1] * x + m[3, 2] * y + m[3, 3]
-	w == 0 && return (NaN, NaN)
-	((m[1, 1] * x + m[1, 2] * y + m[1, 3]) / w, (m[2, 1] * x + m[2, 2] * y + m[2, 3]) / w)
+	w = w != 0 ? 32 / w : 0.0
+	limit(z) = clamp(z, Float64(typemin(Int32)), Float64(typemax(Int32)))
+	(round(Int, limit((m[1, 1] * x + m[1, 2] * y + m[1, 3]) * w)), round(Int, limit((m[2, 1] * x + m[2, 2] * y + m[2, 3]) * w)))
+end
+
+"""
+OpenCV's bilinear weights in 32768ths (`initInterTab2D`, `INTER_LINEAR`) of the four pixels around each of 32 by 32
+fractions of a pixel: at no fraction, 32767 and 1, as OpenCV's table holds them, which give the pixel itself.
+"""
+const LINEAR_TABLE = let
+	table = Array{Int}(undef, 4, 32 * 32)
+	for fy in 0:31, fx in 0:31
+		table[:, fy * 32 + fx + 1] .= ((32 - fy) * (32 - fx) * 32, (32 - fy) * fx * 32, fy * (32 - fx) * 32, fy * fx * 32)
+	end
+	table[:, 1] .= (32767, 0, 0, 1)
+	table
 end
 
 """
 `image` (bands, width, height) taken through the perspective transform `m` (from its pixels to those of the result)
 to an image of `width` by `height`, as OpenCV's `warpPerspective` does with bilinear interpolation and a constant
-border of `border`: each pixel from the four around its place in `image`, those beyond `image` taken as `border`.
+border of `border`: each pixel from the four around its place in `image` (`warp_place`), weighed in 32768ths
+(`LINEAR_TABLE`), those beyond `image` taken as `border`.
 """
 function warp_linear(image::AbstractArray{UInt8, 3}, m::AbstractMatrix{Float64}, width::Int, height::Int; border::UInt8 = 0xff)
 	inverse = LinearAlgebra.inv(Matrix{Float64}(m))
 	bands, w, h = size(image)
-	out = fill(border, bands, width, height)
+	out = Array{UInt8}(undef, bands, width, height)
 	@inbounds for y in 0:height - 1, x in 0:width - 1
-		sx, sy = source_place(inverse, x, y)
-		(-1 <= sx < w && -1 <= sy < h) || continue
-		x0, y0 = floor(Int, sx), floor(Int, sy)
-		fx, fy = sx - x0, sy - y0
-		for band in 1:bands
-			value(a, b) = 0 <= a < w && 0 <= b < h ? Float64(image[band, a + 1, b + 1]) : Float64(border)
-			v = (1 - fy) * ((1 - fx) * value(x0, y0) + fx * value(x0 + 1, y0)) +
-				fy * ((1 - fx) * value(x0, y0 + 1) + fx * value(x0 + 1, y0 + 1))
-			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
+		X, Y = warp_place(inverse, x, y)
+		sx, sy = clamp(X >> 5, -32768, 32767), clamp(Y >> 5, -32768, 32767)
+		if sx >= w || sx + 1 < 0 || sy >= h || sy + 1 < 0
+			out[:, x + 1, y + 1] .= border
+		else
+			weights = view(LINEAR_TABLE, :, (Y & 31) * 32 + (X & 31) + 1)
+			for band in 1:bands
+				value(a, b) = 0 <= a < w && 0 <= b < h ? Int(image[band, a + 1, b + 1]) : Int(border)
+				total = value(sx, sy) * weights[1] + value(sx + 1, sy) * weights[2] + value(sx, sy + 1) * weights[3] +
+					value(sx + 1, sy + 1) * weights[4]
+				out[band, x + 1, y + 1] = clamp((total + (1 << 14)) >> 15, 0, 255)
+			end
 		end
 	end
 	out

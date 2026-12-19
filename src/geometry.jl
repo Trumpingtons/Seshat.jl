@@ -40,17 +40,22 @@ end
 
 The rectangle of least area around `points` (as (x, y)), as OpenCV's `minAreaRect` gives it: one of its sides lies
 along a side of their convex hull (Freeman and Shapira 1975), tried in turn. Given as its centre, its width and height
-and its angle in degrees, from -90 up to but not including 0: the width lies along that angle, the height across it.
-No points give a rectangle of no size at (0, 0), one point one at that point, both at -90 degrees.
+and its angle in degrees, above 0 up to 90, as OpenCV's since 4.5.1: the width lies along that angle, the height
+across it. No points give a rectangle of no size at (0, 0) and one point one at that point, both at 0 degrees; two
+points the segment between them, its length the width, at its own angle.
 """
 function min_area_rect(points::AbstractVector{<:NTuple{2, Real}})
 	hull = convex_hull(points)
 	n = length(hull)
-	n == 0 && return ((0.0, 0.0), (0.0, 0.0), -90.0)
-	n == 1 && return (Float64.(hull[1]), (0.0, 0.0), -90.0)
+	n == 0 && return ((0.0, 0.0), (0.0, 0.0), 0.0)
+	n == 1 && return (Float64.(hull[1]), (0.0, 0.0), 0.0)
+	if n == 2
+		(ax, ay), (bx, by) = Float64.(hull[1]), Float64.(hull[2])
+		return (((ax + bx) / 2, (ay + by) / 2), (hypot(bx - ax, by - ay), 0.0), atand(by - ay, bx - ax))
+	end
 	best_area = Inf
 	centre, along, extent = (0.0, 0.0), (1.0, 0.0), (0.0, 0.0)
-	for i in 1:(n == 2 ? 1 : n)
+	for i in 1:n
 		(ax, ay), (bx, by) = Float64.(hull[i]), Float64.(hull[mod1(i + 1, n)])
 		length = hypot(bx - ax, by - ay)
 		ux, uy = (bx - ax) / length, (by - ay) / length
@@ -68,9 +73,9 @@ function min_area_rect(points::AbstractVector{<:NTuple{2, Real}})
 			along, extent = (ux, uy), (hi_u - lo_u, hi_v - lo_v)
 		end
 	end
-	# the side whose direction lies from -90 up to 0 degrees (a side's direction taken to 180 degrees) is the width
-	angle = mod(atand(along[2], along[1]) + 90, 180) - 90
-	angle < 0 ? (centre, extent, angle) : (centre, (extent[2], extent[1]), angle - 90)
+	# the side whose direction lies above 0 up to 90 degrees (a side's direction taken to 180 degrees) is the width
+	angle = mod(atand(along[2], along[1]), 180)
+	0 < angle <= 90 ? (centre, extent, angle) : (centre, (extent[2], extent[1]), angle == 0 ? 90.0 : angle - 90)
 end
 
 """
