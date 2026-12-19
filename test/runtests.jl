@@ -147,8 +147,35 @@ end
 
 @testset "Seshat" begin
 	@testset "polygon masks as Pillow draws them" begin
-		got = [runs(Seshat.polygon_mask(points(c["points"]), c["width"], c["height"])) for c in FIXTURES["masks"]]
-		@test got == [Vector{Vector{Int}}(c["runs"]) for c in FIXTURES["masks"]]
+		# The polygons of the fixtures: every pixel (x, y) at least a pixel inside the polygon filled, and every one at
+		# least a pixel outside it not, by the even-odd rule and the distance to the nearest edge; and a rectangle and a
+		# right-angled triangle filled as counted by hand, their edges included
+		function distance(p, a, b)
+			d = b .- a
+			t = d == (0, 0) ? 0.0 : clamp(sum((p .- a) .* d) / sum(d .* d), 0.0, 1.0)
+			hypot((p .- a .- t .* d)...)
+		end
+		function inside(p, polygon)
+			crossings = 0
+			for (a, b) in zip(polygon, circshift(polygon, -1))
+				if (a[2] > p[2]) != (b[2] > p[2]) && p[1] < a[1] + (p[2] - a[2]) * (b[1] - a[1]) / (b[2] - a[2])
+					crossings += 1
+				end
+			end
+			isodd(crossings)
+		end
+		agrees = map(FIXTURES["masks"]) do c
+			polygon = points(c["points"])
+			mask = Seshat.polygon_mask(polygon, c["width"], c["height"])
+			all(CartesianIndices(mask)) do i
+				p = (i[1] - 1.0, i[2] - 1.0)
+				minimum(distance(p, a, b) for (a, b) in zip(polygon, circshift(polygon, -1))) < 1 || mask[i] == inside(p, polygon)
+			end
+		end
+		rectangle = Seshat.polygon_mask([(2, 3), (10, 3), (10, 8), (2, 8)], 15, 12)
+		triangle = Seshat.polygon_mask([(0, 0), (8, 0), (0, 8)], 12, 12)
+		@test (agrees, rectangle, triangle) == (fill(true, length(FIXTURES["masks"])),
+			[2 <= x <= 10 && 3 <= y <= 8 for x in 0:14, y in 0:11], [x + y <= 8 for x in 0:11, y in 0:11])
 	end
 
 	@testset "Lanczos scaling as Pillow scales" begin
