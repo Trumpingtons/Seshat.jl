@@ -19,17 +19,30 @@ const DEVICE_KINDS = (
 """
 	seshat_device(device) -> MLDataDevices.AbstractDevice
 
-The device `device` names: `:auto`, the CPU, until Seshat measures which device is fastest for a model; `:cpu`;
-`:cuda`, `:rocm`, `:oneapi`, `:metal`, `:opencl` or `:reactant`, the device of CUDA.jl, AMDGPU.jl, oneAPI.jl, Metal.jl,
-OpenCL.jl or Reactant.jl, a package loaded beforehand (`using Metal`); or a device of MLDataDevices.jl, as it is.
+The device `device` names: `:auto`, the CPU, until Seshat measures which device is fastest for a model; `:cpu`; `:gpu`,
+the computer's GPU, whichever it is: the first of CUDA.jl's (NVIDIA), AMDGPU.jl's (AMD), oneAPI.jl's (Intel), Metal.jl's
+(Apple) and OpenCL.jl's whose package is loaded beforehand (`using CUDA`, `using Metal`) and finds one; `:cuda`, `:rocm`,
+`:oneapi`, `:metal`, `:opencl` or `:reactant`, the device of that package by name; or a device of MLDataDevices.jl, as
+it is. A named tuple names a device for each component of a model, as `(encoder = :gpu, decoder = :cpu)`
+([`components`](@ref)).
 """
 seshat_device(device::AbstractDevice) = device
 
+seshat_device(devices::NamedTuple) = map(seshat_device, devices)
+
 function seshat_device(device::Symbol)
 	device in (:auto, :cpu) && return cpu_device()
+	if device === :gpu
+		for kind in DEVICE_KINDS
+			kind.device === :reactant && continue
+			MLDataDevices.loaded(kind.type) && MLDataDevices.functional(kind.type) && return kind.type()
+		end
+		throw(ArgumentError("device = :gpu finds no GPU: load the package of the computer's GPU first, with using CUDA (NVIDIA), " *
+			"using AMDGPU (AMD), using oneAPI (Intel) or using Metal (Apple)."))
+	end
 	kind = findfirst(k -> k.device === device, DEVICE_KINDS)
 	kind === nothing &&
-		throw(ArgumentError("device is :auto, :cpu, $(join((repr(k.device) for k in DEVICE_KINDS), ", ")), not $(repr(device))."))
+		throw(ArgumentError("device is :auto, :cpu, :gpu, $(join((repr(k.device) for k in DEVICE_KINDS), ", ")), not $(repr(device))."))
 	kind = DEVICE_KINDS[kind]
 	MLDataDevices.loaded(kind.type) ||
 		throw(ArgumentError("device = $(repr(device)) runs on $(kind.package).jl: load it first, with using $(kind.package)."))
@@ -137,6 +150,16 @@ runs_on(model::TrOCRRecogniser, device::AbstractDevice, task::Symbol) =
 	device isa CPUDevice || task === :reading && !(device isa ReactantDevice)
 
 """
+	components(model) -> Tuple{Vararg{Symbol}}
+
+The parts of `model` that can each be held and read on a device of their own, as `device = (encoder = :gpu, decoder =
+:cpu)` names them: a TrOCR model's `encoder` (the Vision Transformer) and `decoder` (the decoder of tokens, with its
+attention to the image); none for a model held whole on one device.
+"""
+components(model) = ()
+components(model::TrOCRRecogniser) = (:encoder, :decoder)
+
+"""
 	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
 
 The device `device` names (as [`seshat_device`](@ref) names it), when `model` runs `task` (`:reading` or `:training`)
@@ -149,6 +172,16 @@ function check_device(model, device, task::Symbol)
 	device
 end
 
+# a device for each component of `model`, in the order of its components
+function check_device(model, devices::NamedTuple, task::Symbol)
+	name, parts = nameof(typeof(model)), components(model)
+	isempty(parts) && throw(ArgumentError("$name is held whole on one device: give one, as device = :gpu."))
+	task === :training && throw(ArgumentError("$name is trained on one device: give one, as device = :gpu."))
+	sort!(collect(keys(devices))) == sort!(collect(parts)) ||
+		throw(ArgumentError("The components of $name are $(join(parts, " and ")): give a device for each, as device = ($(join(("$p = :gpu" for p in parts), ", ")))."))
+	map(device -> check_device(model, device, task), devices[parts])
+end
+
 """
 	on_device(model, device; task = :reading)
 
@@ -157,6 +190,50 @@ end
 """
 function on_device(model, device; task::Symbol = :reading)
 	to_device(check_device(model, device, task), model)
+end
+
+# each component of `model` on its device (`to_components`); `model` itself when all are the CPU
+function on_device(model, devices::NamedTuple; task::Symbol = :reading)
+	devices = check_device(model, devices, task)
+	all(device -> device isa CPUDevice, devices) ? model : to_components(devices, model)
+end
+
+"""The fields of a [`TrOCRNetwork`](@ref) of its encoder, the Vision Transformer; the others are its decoder's."""
+const TROCR_ENCODER_FIELDS = (:patch_weight, :patch_bias, :cls, :position, :blocks, :norm, :registers, :table, :rope)
+
+"""
+	to_components(devices, model)
+
+`model` with each of its components ([`components`](@ref)) on its device of `devices`, the arrays of each moved there,
+their time and bytes counted in [`transfers`](@ref).
+"""
+function to_components(devices::NamedTuple{(:encoder, :decoder)}, model::TrOCRRecogniser)
+	network = model.network
+	declared = Base.unwrap_unionall(TrOCRNetwork)
+	seconds = @elapsed fields = ntuple(fieldcount(declared)) do i
+		value = getfield(network, i)
+		device = fieldname(declared, i) in TROCR_ENCODER_FIELDS ? devices.encoder : devices.decoder
+		Base.has_free_typevars(fieldtype(declared, i)) && !(device isa CPUDevice) ? adapt_field(device, value) : value
+	end
+	moved = TrOCRNetwork(fields...)
+	count_transfer(seconds, moved)
+	TrOCRRecogniser(moved, ntuple(i -> getfield(model, i + 1), fieldcount(TrOCRRecogniser) - 1)...)
+end
+
+"""
+	as_kind_of(like, x)
+
+`x` as an array of the kind of `like`: `x` itself when they are of one kind (both the CPU's, both one device's), else
+copied there, through the CPU's memory from another device, its time and bytes counted in [`transfers`](@ref).
+"""
+function as_kind_of(like::AbstractArray, x::AbstractArray)
+	typeof(similar(like, 0, 0)) === typeof(similar(x, eltype(like), 0, 0)) && return x
+	seconds = @elapsed begin
+		host = host_array(x) ? x : Array(copy(x))
+		moved = host_array(like) ? convert(Array{eltype(like)}, host) : copyto!(similar(like, size(x)), host)
+	end
+	count_transfer(seconds, host_array(moved) ? x : moved)
+	moved
 end
 
 # The arrays moved between the computer's memory and a device's, since Seshat was loaded or reset_transfers!

@@ -325,7 +325,7 @@ function hardware_advice(h::Hardware = hardware(); model = nothing, lora::Intege
 	gpu_found = h.gpu === nothing ? "" : h.gpu.cores === missing ? "The $(h.gpu.name) GPU stays idle: " :
 		"The GPU, $(h.gpu.name) with $(h.gpu.cores) cores, stays idle: "
 	push!(advice, Advice("GPU", isempty(gpus) ? gpu_found * "Seshat runs on the CPU; no GPU package is loaded. The TrOCR models read on the GPU once one is (using Metal, using CUDA)." :
-			"$(join((d.name for d in gpus), ", ")) is found: the TrOCR models read on it (device = :$(first(gpus).device)); Seshat reads and trains the other models on the CPU in this version.",
+			"$(join((d.name for d in gpus), ", ")) is found: the TrOCR models read on it (device = :gpu); Seshat reads and trains the other models on the CPU in this version.",
 		"A GPU computes many products at once, but a model runs there only once its family's layers are written for the " *
 		"GPU's arrays, and the time to move lines and weights there pays off only for large models and batches." *
 		(h.shared_memory ? " On this computer the GPU shares the memory with the processor: what a model takes there, the processor no longer has." : "")))

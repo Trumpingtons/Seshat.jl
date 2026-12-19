@@ -184,8 +184,10 @@ TrOCR model, as transformers saves it, as [`load_trocr`](@ref) loads it,
 a folder of a PaddleOCR-VL model, as PaddlePaddle publishes it, as [`load_paddleocr_vl`](@ref) loads it,
 the folder of a PyLaia model (`model`, `weights.ckpt`, `syms.txt`) as [`load_pylaia`](@ref) loads it, and an ONNX file
 Seshat wrote of a PyLaia model, of a recognition model in Kraken's format or of a PP-OCRv6 model ([`save_onnx`](@ref)) as the model it was
-written from. `device` is the device the model is held and read on: `:auto` or `:cpu`, the CPU, or another of
-[`Seshat.devices`](@ref), for a model that runs there.
+written from. `device` is the device the model is held and read on: `:auto` or `:cpu`, the CPU; `:gpu`, the computer's
+GPU, whichever it is, its package loaded beforehand (`using CUDA`, `using Metal`); or another of
+[`Seshat.devices`](@ref), for a model that runs there ([`seshat_device`](@ref)). For a model of several components, a
+device for each, as `device = (encoder = :gpu, decoder = :cpu)` for a TrOCR model ([`components`](@ref)).
 """
 function load_model(path::AbstractString; device = :auto)
 	device = seshat_device(device)

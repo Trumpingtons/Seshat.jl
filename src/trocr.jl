@@ -63,19 +63,20 @@ not interpolated). An encoder of DINOv3's has no table: its positions are rotary
 for the others). Its tensors are named as ViT's, DINOv2's or DINOv3's (`kind`, `:vit`, `:dinov2` or `:dinov3`), and
 `dinov2` is true of DINOv2's and DINOv3's, whose image is prepared by their image processor.
 
-Its weights are of element type `T`, in matrices of type `M` and vectors of type `V` (`Float32`, `Matrix{Float32}` and
-`Vector{Float32}` as it is read); the image's `mean` and `std` and the `taps` of its positions, with which a line is
+Its weights are of element type `T`, the decoder's in matrices of type `M` and vectors of type `V`, the encoder's in
+matrices of type `EM` and vectors of type `EV` (`Float32`, `Matrix{Float32}` and `Vector{Float32}` as it is read; the
+encoder's of another device's arrays when the two are held on two devices, [`components`](@ref)); the image's `mean` and `std` and the `taps` of its positions, with which a line is
 prepared and the positions interpolated, in `Float32`.
 """
-struct TrOCRNetwork{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
+struct TrOCRNetwork{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}, EM <: AbstractMatrix{T}, EV <: AbstractVector{T}}
 	size::Int
 	patch::Int
-	patch_weight::M
-	patch_bias::V
-	cls::V
-	position::M
-	blocks::Vector{ViTBlock{T, M, V}}
-	norm::LayerNorm{T, V}
+	patch_weight::EM
+	patch_bias::EV
+	cls::EV
+	position::EM
+	blocks::Vector{ViTBlock{T, EM, EV}}
+	norm::LayerNorm{T, EV}
 	embedding::M
 	positions::M
 	embedding_norm::LayerNorm{T, V}
@@ -97,11 +98,11 @@ struct TrOCRNetwork{T, M <: AbstractMatrix{T}, V <: AbstractVector{T}}
 	dinov2::Bool
 	token_type::V
 	tied::Bool
-	registers::M
-	table::M
+	registers::EM
+	table::EM
 	taps::Union{Nothing, NTuple{2, Vector{Tuple{Vector{Int}, Vector{Float32}}}}}
 	kind::Symbol
-	rope::Union{Nothing, ViTRope{M}}
+	rope::Union{Nothing, ViTRope{EM}}
 end
 
 """
@@ -692,7 +693,7 @@ trocr_cache_type(network::TrOCRNetwork) = TrOCRCache{typeof(similar(network.embe
 """The cache of a line encoded as `encoded`, with room for `tokens` tokens of each of `beams` beams at first."""
 function TrOCRCache(network::TrOCRNetwork, encoded::AbstractMatrix, tokens::Int, beams::Int)
 	width = size(network.embedding, 1)
-	encoded = bridged(network, encoded)
+	encoded = bridged(network, as_kind_of(network.embedding, encoded))
 	product(weight, bias) = project!(similar(encoded, size(weight, 1), size(encoded, 2)), weight, bias, encoded)
 	memory = [(product(l.cross_attention.k_weight, l.cross_attention.k_bias), product(l.cross_attention.v_weight, l.cross_attention.v_bias))
 		for l in network.layers]
@@ -705,7 +706,7 @@ line before; the keys and values of the tokens are written over as the new line'
 """
 function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatrix)
 	cache.text.length = 0
-	encoded = bridged(network, encoded)
+	encoded = bridged(network, as_kind_of(network.embedding, encoded))
 	for (l, layer) in enumerate(network.layers)
 		keys, values = cache.memory[l]
 		project!(keys, layer.cross_attention.k_weight, layer.cross_attention.k_bias, encoded)
@@ -1048,7 +1049,8 @@ end
 The tokens of the text `network` writes for each of the line images it encoded as `encodings` (width, places), by the
 beam search `generation` of each line ([`advance!`](@ref)), the lines decoded together, a step at a time, until the
 search of each is over: at each step, one `trocr_step!` for the beams of every line still searching. Returns, for each
-line, the tokens of its best text after the starting one, its end included, and the log-probability of each.
+line, the tokens of its best text after the starting one, its end included, and the log-probability of each. The
+encodings are moved to the decoder's arrays when the encoder is held on another device ([`as_kind_of`](@ref)).
 """
 function trocr_generate_lines(network::TrOCRNetwork, encodings::AbstractVector{<:AbstractMatrix}, generation::NamedTuple)
 	B = generation.beams
@@ -1262,14 +1264,16 @@ and of the decoder, its caches of the images among them, are made once for the p
 trocr_read_lines(model::TrOCRRecogniser, inputs::AbstractVector) = trocr_read_lines(model.network, model.generation, inputs)
 
 """
-`trocr_read_lines` by `network` and the beam search `generation`, `together` lines at a time. On a device, every
-group is of `together` lines, the last padded with blank images ([`padded_group`](@ref)), so that the encoder's and
-the decoder's arrays keep one shape.
+`trocr_read_lines` by `network` and the beam search `generation`, `together` lines at a time. With the encoder or the
+decoder on a device, every group is of `together` lines, the last padded with blank images ([`padded_group`](@ref)), so
+that the encoder's and the decoder's arrays keep one shape; with the decoder on the CPU, only the lines of the group are
+decoded. With the two on two devices, each line's encoding is moved to the decoder's ([`as_kind_of`](@ref)).
 """
 function trocr_read_lines(network::TrOCRNetwork, generation::NamedTuple, inputs::AbstractVector; together::Int = TROCR_LINES_TOGETHER)
 	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
 	isempty(inputs) && return outputs
-	fixed = !host_array(network.embedding)
+	decoding = !host_array(network.embedding)
+	fixed = decoding || !host_array(network.patch_weight)
 	lines = fixed ? together : min(together, length(inputs))
 	encoder = TrOCREncoderBuffers(network, lines)
 	decoder = TrOCRBuffers(network, lines * generation.beams, generation.beams, size(encoder.scores, 1), generation.max_length)
@@ -1279,11 +1283,13 @@ function trocr_read_lines(network::TrOCRNetwork, generation::NamedTuple, inputs:
 		images = [trocr_input(network, inputs[i]) for i in group]
 		fixed && (images = padded_group(images, together, blank))
 		encodings = trocr_encode(network, images; buffers = encoder)
-		for (k, encoded) in enumerate(encodings)
+		# a decoder on the CPU decodes the lines of the group alone, without the padding
+		decoded = decoding ? length(encodings) : length(group)
+		for (k, encoded) in enumerate(view(encodings, 1:decoded))
 			k > length(caches) ? push!(caches, TrOCRCache(network, encoded, cache_room(network.embedding, 32, generation.max_length), generation.beams)) :
 				renew!(caches[k], network, encoded)
 		end
-		read = trocr_generate_lines!(view(caches, 1:length(encodings)), network, generation, decoder; lines = length(group))
+		read = trocr_generate_lines!(view(caches, 1:decoded), network, generation, decoder; lines = length(group))
 		for (i, (tokens, logp)) in zip(group, read)
 			output = zeros(Float32, length(network.output_bias), length(tokens))
 			for (k, (t, l)) in enumerate(zip(tokens, logp))

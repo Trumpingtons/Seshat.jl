@@ -656,7 +656,7 @@ end
 			errors(() -> fine_tune(paddle, String[]; device = Seshat.MetalDevice()))) ==
 			(:cpu, true, true, [nameof(A) => ((true, true, true, true), (true, true, true, true)) for A in arrays], true, true, true, true,
 				"ArgumentError: device = :rocm runs on AMDGPU.jl: load it first, with using AMDGPU.",
-				"ArgumentError: device is :auto, :cpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
+				"ArgumentError: device is :auto, :cpu, :gpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
 				"ArgumentError: PaddleOCRVLRecogniser reads only on the CPU in this version of Seshat; use device = :cpu.",
 				"ArgumentError: PaddleOCRVLRecogniser is trained only on the CPU in this version of Seshat; use device = :cpu.")
 	end
