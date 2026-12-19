@@ -22,6 +22,7 @@ import DifferentiationInterface
 import Downloads
 import Enzyme
 import EzXML
+import XML2_jll
 import FileIO
 import FixedPointNumbers
 import ImageIO
@@ -46,6 +47,7 @@ import UUIDs
 
 export AbstractRecogniser, AbstractSegmenter, LineRecogniser, BaselineSegmenter
 export Character, load_model, probabilities, decode, transcription, cut_line, prepare_line
+export XMLSchemaError, validate_xml
 export TextLine, Page, Prediction, read_page, page_files, read_image, recognise, write_predictions, model_path, example_document
 export line_words, reads_words
 export model_artifact, download_models, install_model
@@ -110,6 +112,7 @@ include("nlbin.jl")
 include("segmenter.jl")
 include("lines.jl")
 include("xml.jl")
+include("xml_schema.jl")
 include("bidi.jl")
 include("unicode_scripts.jl")
 include("recognise.jl")

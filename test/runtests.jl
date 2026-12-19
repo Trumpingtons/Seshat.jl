@@ -1662,6 +1662,7 @@ end
 	include("licences.jl")
 	include("openiti.jl")
 	include("line_words.jl")
+	include("xml_schema.jl")
 	include("wikisource.jl")
 	# Steps 1 to 5 on page 228r of the example, run on GitHub on each system (SESHAT_WORKFLOW=true), or on its seven pages (SESHAT_WORKFLOW=all)
 	get(ENV, "SESHAT_WORKFLOW", "false") in ("true", "all") && include("workflow.jl")
