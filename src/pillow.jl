@@ -306,42 +306,43 @@ end
 
 Pillow's `resize` of a grey image (width, height) by the Lanczos filter, or by the bicubic one (`filter = :bicubic`,
 Pillow's default) or the bilinear one (`filter = :bilinear`): along the rows and along the columns, in the order
-Pillow takes them (`ImagingResampleInner`), rounded to bytes at the end.
+Pillow takes them (`ImagingResampleInner`), each pass giving an image of bytes, its values rounded and clipped to 0 to
+255, as Pillow's are: the filters' negative lobes overshoot at the edges of the ink.
 """
 function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = :lanczos)
 	inwidth, inheight = size(image)
 	(inwidth, inheight) == (width, height) && return copy(image)
 	horizontal(img) = begin
 		bounds, kk = coefficients(size(img, 1), width; filter)
-		out = Matrix{Float64}(undef, width, size(img, 2))
+		out = Matrix{UInt8}(undef, width, size(img, 2))
 		@inbounds for y in axes(img, 2), xx in 1:width
 			xmin, xmax = bounds[xx]
 			s = 0.0
 			@simd for x in 1:xmax
 				s += img[x + xmin, y] * kk[x, xx]
 			end
-			out[xx, y] = s
+			out[xx, y] = lept_byte(s)
 		end
 		out
 	end
 	vertical(img, rows) = begin
 		bounds, kk = rows
-		out = zeros(size(img, 1), height)
+		sums = zeros(size(img, 1), height)
 		@inbounds for yy in 1:height
 			ymin, ymax = bounds[yy]
 			for y in 1:ymax
 				k = kk[y, yy]
 				@simd for x in axes(img, 1)
-					out[x, yy] += img[x, y + ymin] * k
+					sums[x, yy] += img[x, y + ymin] * k
 				end
 			end
 		end
-		out
+		lept_byte.(sums)
 	end
 	need_horizontal, need_vertical = width != inwidth, height != inheight
 	horizontal_first = !((inheight - height) > 0 && (inheight - height) > (inwidth - width) * 2)
 	rows = coefficients(inheight, height; filter)
-	result = if horizontal_first
+	if horizontal_first
 		img = image
 		if need_horizontal
 			# the horizontal pass computes only the rows the vertical pass reads
@@ -355,5 +356,4 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = 
 		img = need_vertical ? vertical(image, rows) : image
 		need_horizontal ? horizontal(img) : img
 	end
-	map(v -> UInt8(clamp(round(Int, v), 0, 255)), result)
 end
