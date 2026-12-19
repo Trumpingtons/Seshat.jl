@@ -128,9 +128,13 @@ end
 	runs_on(model, device, task::Symbol) -> Bool
 
 Whether `model` runs `task` (`:reading` or `:training`) on `device`. Every model runs on the CPU; a model family runs on
-another device once its forward and backward passes are written for one.
+another device once its forward and backward passes are written for one. The TrOCR models read on a GPU (CUDA.jl,
+AMDGPU.jl, oneAPI.jl, Metal.jl, OpenCL.jl), not yet with Reactant.jl, whose programs are compiled.
 """
 runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice
+
+runs_on(model::TrOCRRecogniser, device::AbstractDevice, task::Symbol) =
+	device isa CPUDevice || task === :reading && !(device isa ReactantDevice)
 
 """
 	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
