@@ -301,13 +301,16 @@ function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
 	bounds, kk
 end
 
+"""A sum of a filter's weights as a byte of Pillow's: rounded, halves up, and clipped to 0 to 255."""
+pillow_byte(s::Float64) = UInt8(clamp(round(Int, s, RoundNearestTiesUp), 0, 255))
+
 """
 	resize(grey, width, height; filter = :lanczos) -> Matrix{UInt8}
 
 Pillow's `resize` of a grey image (width, height) by the Lanczos filter, or by the bicubic one (`filter = :bicubic`,
 Pillow's default) or the bilinear one (`filter = :bilinear`): along the rows and along the columns, in the order
-Pillow takes them (`ImagingResampleInner`), each pass giving an image of bytes, its values rounded and clipped to 0 to
-255, as Pillow's are: the filters' negative lobes overshoot at the edges of the ink.
+Pillow takes them (`ImagingResampleInner`), each pass giving an image of bytes, its values rounded, halves up, and
+clipped to 0 to 255, as Pillow's are: the filters' negative lobes overshoot at the edges of the ink.
 """
 function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = :lanczos)
 	inwidth, inheight = size(image)
@@ -321,7 +324,7 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = 
 			@simd for x in 1:xmax
 				s += img[x + xmin, y] * kk[x, xx]
 			end
-			out[xx, y] = lept_byte(s)
+			out[xx, y] = pillow_byte(s)
 		end
 		out
 	end
@@ -337,7 +340,7 @@ function resize(image::Matrix{UInt8}, width::Int, height::Int; filter::Symbol = 
 				end
 			end
 		end
-		lept_byte.(sums)
+		pillow_byte.(sums)
 	end
 	need_horizontal, need_vertical = width != inwidth, height != inheight
 	horizontal_first = !((inheight - height) > 0 && (inheight - height) > (inwidth - width) * 2)
