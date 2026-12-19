@@ -2,8 +2,8 @@
 # made by fixtures.py from the Kraken reference): polygon masks, Lanczos scaling, ALTO and PAGE reading, the lines of a
 # small drawn page as Kraken cuts, prepares and reads them, a transcription cut into those lines and written into ALTO
 # and PAGE files, the text read written in ALTO, PAGE XML, hOCR, plain text and LaTeX, the CTC loss of Kraken's training on those lines, its
-# gradient and two steps of AdamW, a model saved as it was read and saved changed, and the
-# lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
+# gradient and two steps of AdamW, a model saved as it was read and saved changed, BLLA's
+# lines on doclayout_page.jpg as Kraken 7.2 finds them, and the lines and regions Kraken finds on drawn maps, which stand in for the network's, with their ALTO and PAGE files, and the
 # lines of the drawn page read by PP-OCRv6 [Medium], its gradient on them and two steps of Kraken's AdamW+Muon, and a small
 # segmentation network trained one epoch on the drawn page's lines and regions as Kraken's segtrain trains it. The models are installed with Seshat (Artifacts.toml), each from the archive of its
 # published files. The gradient is
@@ -1553,6 +1553,14 @@ end
 				(length(model.codec) + 2, [[0, Dict("val_accuracy" => 0.9, "val_word_accuracy" => 0.7, "val_metric" => 0.9)]], [], "L",
 					length(model.codec) + 1, saved.vgsl, model.metadata["hyper_params"])
 		end
+	end
+
+	@testset "BLLA's lines on a page of print as Kraken 7.2 finds them" begin
+		# Kraken's blla.segment with the same model on doclayout_page.jpg (blla_reference.toml): the same lines, in the same
+		# order, their baselines point for point
+		reference = Seshat.TOML.parsefile(joinpath(DATA, "blla_reference.toml"))
+		s = segment(load_segmenter(:default_segmentation), read_image(joinpath(DATA, "doclayout_page.jpg")))
+		@test [[collect(p) for p in l.baseline] for l in s.lines] == reference["baselines"]
 	end
 
 	@testset "a convolution and its max pooling in one pass, as NNlib computes them one after the other" begin
