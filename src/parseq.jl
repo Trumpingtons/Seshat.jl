@@ -45,15 +45,26 @@ PARSeqAttention(q::AbstractMatrix, qb::AbstractVector, k::AbstractMatrix, kb::Ab
 """The attention of a PARSeq layer of `Float32` weights in the CPU's memory, as the models read with it hold theirs."""
 const PARSeqAttention32 = PARSeqAttention{Float32, Matrix{Float32}, Vector{Float32}}
 
-"""A block of PARSeq's encoder, as timm's: attention after a layer normalisation, then an MLP of GELU after another, each added to its input."""
-struct PARSeqBlock
-	norm1::LayerNorm32
-	attention::PARSeqAttention32
-	norm2::LayerNorm32
-	fc1_weight::Matrix{Float32}
-	fc1_bias::Vector{Float32}
-	fc2_weight::Matrix{Float32}
-	fc2_bias::Vector{Float32}
+"""
+A block of PARSeq's encoder, as timm's: attention after a layer normalisation, then an MLP of GELU after another, each
+added to its input. Its layer normalisations are of type `L`, its attention of type `A` and its MLP's arrays of types
+`M` and `V` (`LayerNorm32`, `PARSeqAttention32`, `Matrix{Float32}` and `Vector{Float32}` as it is read).
+"""
+struct PARSeqBlock{L <: LayerNorm, A <: PARSeqAttention, M <: AbstractMatrix, V <: AbstractVector}
+	norm1::L
+	attention::A
+	norm2::L
+	fc1_weight::M
+	fc1_bias::V
+	fc2_weight::M
+	fc2_bias::V
+	PARSeqBlock{L, A, M, V}(fields...) where {L, A, M, V} = new{L, A, M, V}(fields...)
+end
+
+function PARSeqBlock(norm1::LayerNorm, attention::PARSeqAttention, norm2::LayerNorm, fc1_weight::AbstractMatrix, fc1_bias::AbstractVector,
+		fc2_weight::AbstractMatrix, fc2_bias::AbstractVector)
+	w1, b1, w2, b2 = layer_storage(fc1_weight), layer_storage(fc1_bias), layer_storage(fc2_weight), layer_storage(fc2_bias)
+	PARSeqBlock{typeof(norm1), typeof(attention), typeof(w1), typeof(b1)}(norm1, attention, norm2, w1, b1, w2, b2)
 end
 
 """
@@ -65,36 +76,54 @@ character and one for the end of the line, the `embedding` of the tokens, the la
 one output for the end of the line, then one for each character); `cloze`, what its refinement adds to the score of
 the character after each place (`-Inf32`, PARSeq's, hides it; the 100 characters' model of NDLOCR-Lite adds 1), the number of its `refinements`; and the tensors of its file
 it was read from (`tensors`), each with its name as `onnx_weights` gives it, its shape in the file's order, its type
-and its count of numbers.
+and its count of numbers. The encoder's arrays are of types `EM` and `EV`, its blocks of type `B` and its last
+normalisation of type `EL`; the decoder's arrays of types `M` and `V`, its normalisations of type `L` and its
+attentions of type `A`, so that the encoder and the decoder may be held on two devices.
 """
-struct PARSeqNetwork
+struct PARSeqNetwork{EM <: AbstractMatrix, EV <: AbstractVector, B <: PARSeqBlock, EL <: LayerNorm, M <: AbstractMatrix,
+		V <: AbstractVector, L <: LayerNorm, A <: PARSeqAttention}
 	height::Int
 	width::Int
 	length::Int
 	patch_size::NTuple{2, Int}
-	patch_weight::Matrix{Float32}
-	patch_bias::Vector{Float32}
-	position::Matrix{Float32}
-	blocks::Vector{PARSeqBlock}
-	norm::LayerNorm32
-	queries::Matrix{Float32}
-	embedding::Matrix{Float32}
-	norm_q::LayerNorm32
-	norm_c::LayerNorm32
-	self_attention::PARSeqAttention32
-	norm1::LayerNorm32
-	cross_attention::PARSeqAttention32
-	norm2::LayerNorm32
-	linear1_weight::Matrix{Float32}
-	linear1_bias::Vector{Float32}
-	linear2_weight::Matrix{Float32}
-	linear2_bias::Vector{Float32}
-	decoder_norm::LayerNorm32
-	head_weight::Matrix{Float32}
-	head_bias::Vector{Float32}
+	patch_weight::EM
+	patch_bias::EV
+	position::EM
+	blocks::Vector{B}
+	norm::EL
+	queries::M
+	embedding::M
+	norm_q::L
+	norm_c::L
+	self_attention::A
+	norm1::L
+	cross_attention::A
+	norm2::L
+	linear1_weight::M
+	linear1_bias::V
+	linear2_weight::M
+	linear2_bias::V
+	decoder_norm::L
+	head_weight::M
+	head_bias::V
 	cloze::Float32
 	refinements::Int
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
+	PARSeqNetwork{EM, EV, B, EL, M, V, L, A}(fields...) where {EM, EV, B, EL, M, V, L, A} = new{EM, EV, B, EL, M, V, L, A}(fields...)
+end
+
+function PARSeqNetwork(height, width, length, patch_size, patch_weight::AbstractMatrix, patch_bias::AbstractVector, position::AbstractMatrix,
+		blocks::AbstractVector{<:PARSeqBlock}, norm::LayerNorm, queries::AbstractMatrix, embedding::AbstractMatrix, norm_q::LayerNorm,
+		norm_c::LayerNorm, self_attention::PARSeqAttention, norm1::LayerNorm, cross_attention::PARSeqAttention, norm2::LayerNorm,
+		linear1_weight::AbstractMatrix, linear1_bias::AbstractVector, linear2_weight::AbstractMatrix, linear2_bias::AbstractVector,
+		decoder_norm::LayerNorm, head_weight::AbstractMatrix, head_bias::AbstractVector, cloze, refinements, tensors)
+	pw, pb, pos = layer_storage(patch_weight), layer_storage(patch_bias), layer_storage(position)
+	q, e, w1, b1, w2, b2, hw, hb = layer_storage.((queries, embedding, linear1_weight, linear1_bias, linear2_weight, linear2_bias,
+		head_weight, head_bias))
+	blocks = identity.(blocks)
+	PARSeqNetwork{typeof(pw), typeof(pb), eltype(blocks), typeof(norm), typeof(q), typeof(b1), typeof(norm_q), typeof(self_attention)}(
+		height, width, length, patch_size, pw, pb, pos, blocks, norm, q, e, norm_q, norm_c, self_attention, norm1, cross_attention, norm2,
+		w1, b1, w2, b2, decoder_norm, hw, hb, cloze, refinements, tensors)
 end
 
 """
@@ -118,9 +147,11 @@ probability of each label (rows, the end of the line first) for each character r
 As NDLkotenOCR-Lite reads it, a line is cut as the box around its outline, turned a quarter to the left when it is
 taller than wide, so that its top is on the left, and read by the first network, scaled to its input by Pillow's
 bicubic filter, in blue, green and red; the characters are those it reads, spaces and all.
+
+Its networks may be held on a device, whole or by component: the `encoder`, the Vision Transformer, and the `decoder`.
 """
-struct PARSeqRecogniser <: AbstractRecogniser
-	networks::Vector{PARSeqNetwork}
+struct PARSeqRecogniser{N <: PARSeqNetwork} <: AbstractRecogniser
+	networks::Vector{N}
 	characters::Vector{String}
 	metadata::Dict{String, Any}
 	reading::Symbol
@@ -344,12 +375,12 @@ function parseq_input(network::PARSeqNetwork, image::AbstractArray{<:Real, 3})
 	out
 end
 
-project(weight::Matrix{Float32}, bias::Vector{Float32}, x::AbstractMatrix{Float32}) = weight * x .+ bias
+project(weight::AbstractMatrix{Float32}, bias::AbstractVector{Float32}, x::AbstractMatrix{Float32}) = weight * x .+ bias
 
 """
 The attention of `attention` of the queries `q` to the keys `k` and values `v`, each projected (width, places), in its
 heads, the scores of each query over the keys (keys, queries) added to `mask` when it is not `nothing`; its output
-projected.
+projected. On any device, each head's rows a view of them in the CPU's memory and a copy on a device ([`row_block`](@ref)).
 """
 function attend(attention::PARSeqAttention, q::AbstractMatrix{Float32}, k::AbstractMatrix{Float32}, v::AbstractMatrix{Float32}, mask)
 	width = size(q, 1)
@@ -358,15 +389,18 @@ function attend(attention::PARSeqAttention, q::AbstractMatrix{Float32}, k::Abstr
 	out = similar(q, width, size(q, 2))
 	for h in 1:attention.heads
 		r = (h - 1) * size_head + 1:h * size_head
-		scores = transpose(view(k, r, :)) * (view(q, r, :) .* scale)
+		scores = transpose(row_block(k, r)) * (row_block(q, r) .* scale)
 		mask === nothing || (scores .+= mask)
 		NNlib.softmax!(scores; dims = 1)
-		out[r, :] = view(v, r, :) * scores
+		out[r, :] = row_block(v, r) * scores
 	end
 	project(attention.out_weight, attention.out_bias, out)
 end
 
-"""The image `x` (width, height, 3), as `parseq_input` prepares it, encoded by the Vision Transformer of `network` (width, patches)."""
+"""
+The image `x` (width, height, 3), as `parseq_input` prepares it, encoded by the Vision Transformer of `network` (width,
+patches), its patches cut in the CPU's memory and moved to the encoder's arrays.
+"""
 function parseq_encode(network::PARSeqNetwork, x::Array{Float32, 3})
 	kw, kh = network.patch_size
 	across, down = network.width ÷ kw, network.height ÷ kh
@@ -375,7 +409,7 @@ function parseq_encode(network::PARSeqNetwork, x::Array{Float32, 3})
 	for row in 0:down - 1, column in 0:across - 1
 		patches[:, row * across + column + 1] = vec(view(x, column * kw + 1:column * kw + kw, row * kh + 1:row * kh + kh, :))
 	end
-	h = network.patch_weight * patches .+ network.patch_bias .+ network.position
+	h = network.patch_weight * as_kind_of(network.patch_weight, patches) .+ network.patch_bias .+ network.position
 	for b in network.blocks
 		normed = b.norm1(h)
 		a = b.attention
@@ -403,7 +437,7 @@ The decoder's outputs (outputs, queries) for the position queries `queries`, att
 and values (`keys`, `values`, with `mask`) and to the image by its (`memory_keys`, `memory_values`).
 """
 function decode_queries(network::PARSeqNetwork, queries::AbstractMatrix{Float32}, keys::AbstractMatrix{Float32}, values::AbstractMatrix{Float32},
-		memory_keys::Matrix{Float32}, memory_values::Matrix{Float32}, mask)
+		memory_keys::AbstractMatrix{Float32}, memory_values::AbstractMatrix{Float32}, mask)
 	a, c = network.self_attention, network.cross_attention
 	q = queries .+ attend(a, project(a.q_weight, a.q_bias, network.norm_q(queries)), keys, values, mask)
 	q = q .+ attend(c, project(c.q_weight, c.q_bias, network.norm1(q)), memory_keys, memory_values, nothing)
@@ -416,23 +450,26 @@ The outputs of `network` (outputs, places) on the image `x` (width, height, 3), 
 PARSeq computes them: written one place after the other, each the most probable token at its place given those before,
 from the start of the line, then refined `network.refinements` times, all the places at once, each given all the others
 up to the first end of the line, the place after it masked by `network.cloze`. The writing stops at the first end of
-the line, as the places after it change nothing the refinement reads.
+the line, as the places after it change nothing the refinement reads. The encoding moved to the decoder's arrays, the
+characters' keys and values kept there, each step's outputs brought back to the CPU, where its token is chosen.
 """
 function parseq_logits(network::PARSeqNetwork, x::Array{Float32, 3})
-	memory = parseq_encode(network, x)
+	memory = as_kind_of(network.queries, parseq_encode(network, x))
 	c = network.cross_attention
 	memory_keys, memory_values = project(c.k_weight, c.k_bias, memory), project(c.v_weight, c.v_bias, memory)
 	steps = size(network.queries, 2)
 	start = size(network.embedding, 2) - 2
 	tokens = fill(0, steps)
 	tokens[1] = start
-	keys = Matrix{Float32}(undef, size(network.queries, 1), steps)
+	keys = similar(network.queries, size(network.queries, 1), steps)
 	values = similar(keys)
 	k, v = content_keys(network, [start])
-	keys[:, 1], values[:, 1] = k, v
+	view(keys, :, 1:1) .= k
+	view(values, :, 1:1) .= v
 	logits = zeros(Float32, length(network.head_bias), steps)
 	for i in 1:steps
-		logits[:, i] = decode_queries(network, view(network.queries, :, i:i), view(keys, :, 1:i), view(values, :, 1:i), memory_keys, memory_values, nothing)
+		logits[:, i] = on_host(decode_queries(network, column_block(network.queries, i:i), column_block(keys, 1:i), column_block(values, 1:i),
+			memory_keys, memory_values, nothing))
 		token = argmax(view(logits, :, i)) - 1
 		(token == 0 || i == steps) && break
 		tokens[i + 1] = token
@@ -440,8 +477,8 @@ function parseq_logits(network::PARSeqNetwork, x::Array{Float32, 3})
 		content = network.embedding[:, token + 1] .* sqrt(Float32(size(network.embedding, 1))) .+ network.queries[:, i]
 		normed = network.norm_c(reshape(content, :, 1))
 		a = network.self_attention
-		keys[:, i + 1] = project(a.k_weight, a.k_bias, normed)
-		values[:, i + 1] = project(a.v_weight, a.v_bias, normed)
+		view(keys, :, i + 1:i + 1) .= project(a.k_weight, a.k_bias, normed)
+		view(values, :, i + 1:i + 1) .= project(a.v_weight, a.v_bias, normed)
 	end
 	for _ in 1:network.refinements
 		ends = findfirst(==(0), tokens)
@@ -451,7 +488,7 @@ function parseq_logits(network::PARSeqNetwork, x::Array{Float32, 3})
 			mask[i + 1, i] = network.cloze
 		end
 		ends === nothing || (mask[ends:end, :] .= -Inf32)
-		logits = decode_queries(network, network.queries, keys, values, memory_keys, memory_values, mask)
+		logits = on_host(decode_queries(network, network.queries, keys, values, memory_keys, memory_values, as_kind_of(network.queries, mask)))
 		tokens = [start; [argmax(view(logits, :, i)) - 1 for i in 1:steps - 1]]
 	end
 	logits
@@ -497,6 +534,9 @@ function ndlkoten_input(network::PARSeqNetwork, image::AbstractArray{<:Real, 3})
 	end
 	x
 end
+
+"""Whether `model` reads wholly in the CPU's memory, the encoders and the decoders of its networks."""
+reads_on_host(model::PARSeqRecogniser) = all(n -> host_array(n.patch_weight) && host_array(n.queries), model.networks)
 
 function network_output(model::PARSeqRecogniser, input::Array{Float32, 3})
 	if model.reading === :ndlkotenocr_lite

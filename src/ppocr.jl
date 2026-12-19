@@ -292,12 +292,19 @@ function layer_norm!(y::AbstractMatrix, norm::LayerNorm, x::AbstractMatrix)
 	y .= y ./ sqrt.(variances .+ norm.eps) .* norm.weight .+ norm.bias
 end
 
+"""A matrix in the CPU's memory, or a view of one."""
+const HostMatrix = Union{Matrix, SubArray{<:Any, 2, <:Array}}
+
 """
 The rows `rows` of `x`: a view of them in the CPU's memory; a copy of them on a device, whose products of matrices
 take whole arrays.
 """
-row_block(x::Array, rows::UnitRange{Int}) = view(x, rows, :)
+row_block(x::HostMatrix, rows::UnitRange{Int}) = view(x, rows, :)
 row_block(x::AbstractMatrix, rows::UnitRange{Int}) = x[rows, :]
+
+"""The columns `columns` of `x`: a view of them in the CPU's memory, a copy of them on a device."""
+column_block(x::HostMatrix, columns::UnitRange{Int}) = view(x, :, columns)
+column_block(x::AbstractMatrix, columns::UnitRange{Int}) = x[:, columns]
 
 """The product of `a` and `b` written into the rows `rows` of `y`: in place in the CPU's memory, copied there on a device."""
 rows_product!(y::Array, rows::UnitRange{Int}, a, b) = LinearAlgebra.mul!(view(y, rows, :), a, b)

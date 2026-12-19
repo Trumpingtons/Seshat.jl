@@ -378,10 +378,6 @@ reads_on_host(model::PPOCRV5Recogniser) = host_array(layer_array(model.backbone)
 layer_array(backbone::LCNetV3Backbone) = backbone.stem.weight
 layer_array(backbone::HGNetV2) = backbone.stem4.weight
 
-# on the CPU on Julia's threads, on a device one line after another
-network_outputs(model::PPOCRV5Recogniser, inputs::AbstractVector) = reads_on_host(model) ?
-	invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) : Any[network_output(model, x) for x in inputs]
-
 free_buffers!(model::PPOCRV5Recogniser) = (lock(() -> empty!(model.workspaces), model.workspaces_lock); model)
 
 decode(model::PPOCRV5Recogniser, probabilities::AbstractMatrix{Float32}) = ctc_greedy(model.codec, probabilities)
