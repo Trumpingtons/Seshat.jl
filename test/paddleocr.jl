@@ -35,18 +35,24 @@ end
 end
 
 @testset "PP-OCRv6: OpenCV's rectangle of least area" begin
-	# cv2.minAreaRect of OpenCV 4.10 on boxes of four corners, as single-precision bits: the centre, the size, the angle
+	# cv2.minAreaRect of OpenCV 4.10 on boxes of four corners, as single-precision bits: the centre, the size, the angle;
+	# Seshat's in Float64, its centre and size within 0.001 of OpenCV's and its angle within 0.0001 degrees. And an
+	# upright rectangle 4 wide and 2 high, its width the side at 90 degrees, and a square of side √2 at 45 degrees
 	cases = [
 		([(529, 502), (2807, 598), (2796, 867), (517, 771)], UInt32[1154467154, 1143676698, 1158582358, 1132896803, 1075470240]),
 		([(536, 503), (2505, 252), (2524, 401), (555, 651)], UInt32[1153384448, 1138884610, 1125528800, 1157111317, 1118140544]),
 		([(524, 521), (1620, 1214), (1508, 1391), (412, 698)], UInt32[1149108223, 1148125184, 1151473937, 1129411956, 1107376246]),
 		([(870, 556), (2630, 641), (2625, 744), (865, 659)], UInt32[1155166208, 1143111679, 1155285622, 1120812568, 1076950371]),
 		([(521, 485), (2177, -614), (2248, -507), (592, 592)], UInt32[1152192510, 3241148416, 1124100559, 1157132317, 1113700398])]
-	found = map(cases) do (corners, _)
-		(c, s, a) = Seshat.min_area_rect([Float32.(p) for p in corners])
-		reinterpret.(UInt32, Float32[c..., s..., a])
+	near = map(cases) do (corners, bits)
+		(c, s, a) = Seshat.min_area_rect(corners)
+		opencv = Float64.(reinterpret.(Float32, bits))
+		maximum(abs.([c..., s...] .- opencv[1:4])) < 1.0e-3 && abs(a - opencv[5]) < 1.0e-4
 	end
-	@test found == last.(cases)
+	upright = Seshat.min_area_rect([(0, 0), (4, 0), (4, 2), (0, 2)])
+	turned = Seshat.min_area_rect([(0, 1), (1, 0), (2, 1), (1, 2)])
+	@test (near, upright, all(turned[1] .≈ (1.0, 1.0)) && all(turned[2] .≈ (sqrt(2), sqrt(2))), turned[3]) ==
+		(fill(true, length(cases)), ((2.0, 1.0), (2.0, 4.0), 90.0), true, 45.0)
 end
 
 @testset "PP-OCRv6: described as the Transcription panel describes a model" begin
@@ -102,7 +108,10 @@ end
 	image = read_image(joinpath(DATA, "ppocrv6_cyrillic.jpg"))
 	lines = segment(load_segmenter(:pp_ocrv6_medium_det), image).lines
 	width(line) = size(Seshat.network_input(model, Seshat.line_image(model, Seshat.line_cut(model, image, line))), 1)
-	@test ([p.text for p in recognise(model, image, lines)], width.(lines)) == (reference["texts"], reference["widths"])
+	# the texts as ONNX Runtime's, the width of each line's input within a column of its, as Seshat finds the boxes of
+	# the lines in Float64 and OpenCV in single precision, a box's corner sometimes a pixel apart
+	@test ([p.text for p in recognise(model, image, lines)], maximum(abs.(width.(lines) .- reference["widths"])) <= 1) ==
+		(reference["texts"], true)
 	path = model_path(:ppocrv6_cyrillic)
 	spec = model_specification(path)
 	checks = check_model(model; source = path)

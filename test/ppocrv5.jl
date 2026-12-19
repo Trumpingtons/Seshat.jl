@@ -24,9 +24,15 @@
 		image = read_image(joinpath(DATA, file))
 		[p.text for p in recognise(load_model(name), image, segment(detector, image).lines)]
 	end
-	@test (texts(:ppocrv5_devanagari, "ppocrv5_devanagari.png"), texts(:ppocrv5_thai, "ppocrv5_thai.jpg"),
-		texts(:ppocrv5_telugu, "ppocrv5_telugu.jpg"), texts(:ppocrv5_tamil, "ppocrv5_tamil.jpg")) ==
-		(reference["devanagari"], reference["th"], reference["te"], reference["ta"])
+	# as many lines as PaddleOCR on each page, and their texts within a character error rate of 2% of its, as Seshat
+	# finds the boxes of the lines in Float64 and OpenCV in single precision, a box's corner sometimes a pixel apart
+	function near(got, want)
+		errors = sum(Seshat.edit_distance(collect(a), collect(b)) for (a, b) in zip(got, want); init = 0)
+		length(got) == length(want) && errors <= 0.02 * sum(length, want)
+	end
+	@test (near(texts(:ppocrv5_devanagari, "ppocrv5_devanagari.png"), reference["devanagari"]),
+		near(texts(:ppocrv5_thai, "ppocrv5_thai.jpg"), reference["th"]), near(texts(:ppocrv5_telugu, "ppocrv5_telugu.jpg"), reference["te"]),
+		near(texts(:ppocrv5_tamil, "ppocrv5_tamil.jpg"), reference["ta"])) == (true, true, true, true)
 end
 
 @testset "PP-OCRv5: PaddleOCR's text with PP-OCRv5_server_rec and KoHandOCR" begin
