@@ -339,27 +339,9 @@ function trocr_scaled_softmax!(s::AbstractMatrix, scale::Float32, causal::Bool)
 end
 
 """
-Multi-head attention of the queries `q` (width, queries) of one line to its keys `k` and values `v` (width, keys), in
-`heads` heads, written into `out` (width, queries), each head's scores scaled after their product and, when `causal`,
-a query seeing no key after its own place: each head's probabilities computed in `scores` (keys, queries) and not kept.
-"""
-function trocr_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix,
-		v::AbstractMatrix, heads::Int, causal::Bool, scores::AbstractMatrix)
-	size_head = size(q, 1) ÷ heads
-	scale = Float32(size_head^-0.5)
-	for h in 1:heads
-		rows = (h - 1) * size_head + 1:h * size_head
-		LinearAlgebra.mul!(scores, transpose(view(k, rows, :)), view(q, rows, :))
-		trocr_scaled_softmax!(scores, scale, causal)
-		LinearAlgebra.mul!(view(out, rows, :), view(v, rows, :), scores)
-	end
-	out
-end
-
-"""
-The gradients of `q`, `k` and `v` of [`trocr_attention!`](@ref) from `dout`, its output's, written into `dq`, `dk`
-and `dv`: each head's probabilities computed again in `scores`, as the forward pass computed them, and the gradient of
-its scores in `dscores`.
+The gradients of `q`, `k` and `v` of multi-head attention ([`grouped_attention!`](@ref) of as many groups as heads),
+causal or not, from `dout`, its output's, written into `dq`, `dk` and `dv`: each head's probabilities computed again in
+`scores`, as the forward pass computed them, and the gradient of its scores in `dscores`.
 """
 function trocr_attention_backward!(dq::AbstractMatrix, dk::AbstractMatrix, dv::AbstractMatrix,
 		dout::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix, v::AbstractMatrix,
@@ -445,7 +427,6 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	span(l) = starts[l] + 1:starts[l + 1]
 	memory_span(l) = (l - 1) * places + 1:l * places
 	width, hidden_width = size(network.embedding, 1), size(first(network.layers).fc1_weight, 1)
-	wide() = kept_array(workspace, (width, columns))
 	tokens = reduce(vcat, inputs)
 	padding = network.padding_token
 	place = roberta ? reduce(vcat, [[t == padding ? padding + 1 : padding + 1 + c for (t, c) in zip(i, cumsum(i .!= padding))] for i in inputs]) :
@@ -453,76 +434,36 @@ function trocr_decoder_gradient!(g::TrOCRNetwork, network::TrOCRNetwork, memory:
 	# the image as the decoder's attention to it takes it, through the bridge from the encoder's width to the decoder's
 	cross = network.bridge === nothing ? memory :
 		affine_into!(kept_array(workspace, (width, size(memory, 2))), network.bridge[1], network.bridge[2], memory)
-	x0 = passed_array(workspace, 1, (width, columns))
-	for t in 1:columns
-		if isempty(network.token_type)
-			view(x0, :, t) .= view(network.embedding, :, tokens[t] + 1) .+ view(network.positions, :, place[t])
-		else
-			view(x0, :, t) .= view(network.embedding, :, tokens[t] + 1) .+ network.token_type .+ view(network.positions, :, place[t])
-		end
-	end
-	x, normed0 = wide(), wide()
-	_, _, inverse0 = layer_norm_forward(network.embedding_norm, x0; out = x, normed = normed0)
-	trocr_drop!(x, seed, p, TROCR_SITE)
 	self_scores = [kept_array(workspace, (length(i), length(i))) for i in inputs]
 	cross_scores = [kept_array(workspace, (places, length(i))) for i in inputs]
-	saved = Vector{Any}(undef, length(network.layers))
-	for (i, layer) in enumerate(network.layers)
-		a, c = layer.self_attention, layer.cross_attention
-		site = TROCR_SITE + 10i
-		# the attention of each token to those before it
-		q1, k1, v1, a1 = wide(), wide(), wide(), wide()
-		affine_into!(q1, a.q_weight, a.q_bias, x)
-		affine_into!(k1, a.k_weight, a.k_bias, x)
-		affine_into!(v1, a.v_weight, a.v_bias, x)
+	# each line's tokens attend to those before each, on threads of their own
+	function attend_tokens!(a1, q1, k1, v1, i)
+		heads = network.layers[i].self_attention.heads
 		Threads.@threads for l in 1:lines
 			r = span(l)
-			trocr_attention!(view(a1, :, r), view(q1, :, r), view(k1, :, r), view(v1, :, r), a.heads, true, self_scores[l])
+			grouped_attention!(view(a1, :, r), view(q1, :, r), view(k1, :, r), view(v1, :, r), heads, heads, width ÷ heads;
+				causal = true, first = 0, scores = self_scores[l])
 		end
-		s = trocr_drop!(affine_into!(passed_array(workspace, 1, (width, columns)), a.out_weight, a.out_bias, a1), seed, p, site + 1)
-		s .+= x
-		y1, normed1 = wide(), wide()
-		_, _, inverse1 = layer_norm_forward(layer.self_norm, s; out = y1, normed = normed1)
-		# the attention to the image
-		q2, a2 = wide(), wide()
-		affine_into!(q2, c.q_weight, c.q_bias, y1)
+	end
+	# each line's tokens attend to its image, its keys and values computed again and kept
+	function attend_image!(a2, q2, i)
+		c = network.layers[i].cross_attention
 		k2, v2 = kept_array(workspace, (width, size(cross, 2))), kept_array(workspace, (width, size(cross, 2)))
-		affine_into!(k2, c.k_weight, c.k_bias, cross)
-		affine_into!(v2, c.v_weight, c.v_bias, cross)
+		project!(k2, c.k_weight, c.k_bias, cross)
+		project!(v2, c.v_weight, c.v_bias, cross)
 		Threads.@threads for l in 1:lines
 			r, m = span(l), memory_span(l)
-			trocr_attention!(view(a2, :, r), view(q2, :, r), view(k2, :, m), view(v2, :, m), c.heads, false, cross_scores[l])
+			grouped_attention!(view(a2, :, r), view(q2, :, r), view(k2, :, m), view(v2, :, m), c.heads, c.heads, width ÷ c.heads;
+				scores = cross_scores[l])
 		end
-		s = trocr_drop!(affine_into!(passed_array(workspace, 1, (width, columns)), c.out_weight, c.out_bias, a2), seed, p, site + 2)
-		s .+= y1
-		y2, normed2 = wide(), wide()
-		_, _, inverse2 = layer_norm_forward(layer.cross_norm, s; out = y2, normed = normed2)
-		# the feed-forward layer
-		hidden = affine_into!(kept_array(workspace, (hidden_width, columns)), layer.fc1_weight, layer.fc1_bias, y2)
-		activated, derivative = passed_array(workspace, 2, (hidden_width, columns)), passed_array(workspace, 3, (hidden_width, columns))
-		gelu_with_derivative!(copyto!(activated, hidden), derivative)
-		s = trocr_drop!(affine_into!(passed_array(workspace, 1, (width, columns)), layer.fc2_weight, layer.fc2_bias, activated), seed, p, site + 3)
-		s .+= y2
-		y3, normed3 = wide(), wide()
-		_, _, inverse3 = layer_norm_forward(layer.final_norm, s; out = y3, normed = normed3)
-		saved[i] = (x = x, q1 = q1, k1 = k1, v1 = v1, a1 = a1, normed1 = normed1, inverse1 = inverse1, y1 = y1, q2 = q2,
-			k2 = k2, v2 = v2, a2 = a2, normed2 = normed2, inverse2 = inverse2, y2 = y2, hidden = hidden, normed3 = normed3,
-			inverse3 = inverse3, site = site)
-		x = y3
+		k2, v2
 	end
-	# RoBERTa's head before the output layer: dense, GELU, normalisation
-	last_hidden = x
-	if roberta
-		head_weight, head_bias, head_norm = network.head
-		head_hidden = affine_into!(kept_array(workspace, (width, columns)), head_weight, head_bias, x)
-		activated, derivative = passed_array(workspace, 2, (width, columns)), passed_array(workspace, 3, (width, columns))
-		gelu_with_derivative!(copyto!(activated, head_hidden), derivative)
-		x, head_normed = wide(), wide()
-		_, _, head_inverse = layer_norm_forward(head_norm, activated; out = x, normed = head_normed)
-	end
+	logits, forward = trocr_decoder_forward(network, tokens, place, attend_tokens!, attend_image!; workspace, seed, p)
+	saved, normed0, inverse0, x = forward.layers, forward.normed0, forward.inverse0, forward.x
+	last_hidden, head_hidden, head_normed, head_inverse = forward.last_hidden, forward.head_hidden, forward.head_normed, forward.head_inverse
+	head_weight, head_bias, head_norm = roberta ? network.head : (nothing, nothing, nothing)
 	# the cross-entropy of each token, and its gradient, the logits' softmax less 1 at the token to write
 	tied = trocr_tied(network)
-	logits = affine_into!(passed_array(workspace, 1, (size(network.output_weight, 1), columns)), network.output_weight, network.output_bias, x)
 	loss = token_cross_entropy!(logits, reduce(vcat, targets) .+ 1; scale)
 	dlogits = logits
 	if tied

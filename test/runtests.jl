@@ -783,7 +783,7 @@ end
 		# 2 for the group's two heads
 		a = Float32(2^-0.5)
 		dq, dk, dv = repeat(Float32[-a -a; a a], 2, 1), zeros(Float32, 2, 2), fill(2.0f0, 2, 2)
-		# TrOCR's attention, two heads of 2, each its own keys and values (the same as above), the scale after the product
+		# multi-head attention, two heads of 2, each its own keys and values (the same as above): as many groups as heads
 		kt, vt = repeat(k, 2, 1), repeat(v, 2, 1)
 		results = map([Array; gpu_arrays()]) do A
 			forward = Array(Seshat.grouped_attention!(A(zeros(Float32, 4, 2)), A(q), A(k), A(v), 2, 1, 2))
@@ -791,8 +791,8 @@ end
 			gq, gk, gv = A(zeros(Float32, 4, 2)), A(zeros(Float32, 2, 2)), A(zeros(Float32, 2, 2))
 			Seshat.grouped_attention_backward!(gq, gk, gv, A(ones(Float32, 4, 2)), A(q), A(k), A(v), 2, 1, 2; causal = false)
 			scores = A(zeros(Float32, 2, 2))
-			trocr = Array(Seshat.trocr_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, false, scores))
-			trocr_masked = Array(Seshat.trocr_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, true, scores))
+			trocr = Array(Seshat.grouped_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, 2, 2; scores))
+			trocr_masked = Array(Seshat.grouped_attention!(A(zeros(Float32, 4, 2)), A(q), A(kt), A(vt), 2, 2, 2; causal = true, first = 0, scores))
 			tq, tk, tv = A(zeros(Float32, 4, 2)), A(zeros(Float32, 4, 2)), A(zeros(Float32, 4, 2))
 			Seshat.trocr_attention_backward!(tq, tk, tv, A(ones(Float32, 4, 2)), A(q), A(kt), A(vt), 2, false, scores, A(zeros(Float32, 2, 2)))
 			nameof(A) => (forward, masked, Array(gq), Array(gk), Array(gv), trocr, trocr_masked, Array(tq), Array(tk), Array(tv))

@@ -331,22 +331,6 @@ end
 PaddleOCRVLCache(network::PaddleOCRVLNetwork, places::Int) =
 	PaddleOCRVLCache(KeyValueCache(network.norm, length(network.layers), network.kv_heads * network.head_size, places), 0)
 
-"""The RMS normalisation of each column of `x` by `weight`, written into `y`, in `Float32` as ERNIE-4.5 computes it."""
-function paddleocrvl_rms!(y::AbstractMatrix, weight::AbstractVector, x::AbstractMatrix, eps::Real)
-	n = Float32(size(x, 1))
-	@inbounds for j in axes(x, 2)
-		s = 0.0f0
-		@simd for i in axes(x, 1)
-			s += x[i, j] * x[i, j]
-		end
-		r = 1.0f0 / sqrt(s / n + eps)
-		@simd for i in axes(x, 1)
-			y[i, j] = weight[i] * (x[i, j] * r)
-		end
-	end
-	y
-end
-
 """
 The rotary cosines and sines of the decoder (size ÷ 2, places) for the `positions` (3, places) of time, row and
 column: frequency `i` turned by the position of its section (`network.sections`).
@@ -356,45 +340,16 @@ paddleocrvl_angles(network::PaddleOCRVLNetwork, positions::AbstractMatrix{Int}) 
 
 """
 The decoder of `network` on the embedded tokens `x` (width, tokens), of `positions` (3, tokens), after those of
-`cache`, which it extends: the logits of the last token.
+`cache`, which it extends: the logits of the last token, by the forward pass of training without saving
+([`causal_decoder_forward`](@ref)).
 """
 function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwork, x::AbstractMatrix, positions::AbstractMatrix{Int})
-	tokens = size(x, 2)
-	text = cache.text
-	start = text.length
-	make_room!(text, start + tokens)
 	cosines, sines = paddleocrvl_angles(network, positions)
-	width = size(x, 1)
-	h = copy(x)
-	normed = similar(h)
-	q = similar(h, network.heads * network.head_size, tokens)
-	heads = similar(q)
-	kv = network.kv_heads * network.head_size
-	feed = size(first(network.layers).gate_weight, 2)
-	gate, up = similar(h, feed, tokens), similar(h, feed, tokens)
-	projected = similar(h)
-	scores = similar(h, start + tokens, tokens)
-	for (l, layer) in enumerate(network.layers)
-		paddleocrvl_rms!(normed, layer.input_norm, h, network.rms_eps)
-		rotate_half!(project_transposed!(q, layer.q_weight, nothing, normed), cosines, sines, network.head_size)
-		keys, values = one_beam(text, l)
-		k = view(keys, :, start + 1:start + tokens)
-		v = view(values, :, start + 1:start + tokens)
-		rotate_half!(project_transposed!(k, layer.k_weight, nothing, normed), cosines, sines, network.head_size)
-		project_transposed!(v, layer.v_weight, nothing, normed)
-		grouped_attention!(heads, q, view(keys, :, 1:start + tokens), view(values, :, 1:start + tokens),
-			network.heads, network.kv_heads, network.head_size; causal = true, first = start, scores)
-		h .+= project_transposed!(projected, layer.o_weight, nothing, heads)
-		paddleocrvl_rms!(normed, layer.post_norm, h, network.rms_eps)
-		project_transposed!(gate, layer.gate_weight, nothing, normed)
-		project_transposed!(up, layer.up_weight, nothing, normed)
-		elementwise!(swiglu, gate, gate, up)
-		h .+= project_transposed!(projected, layer.down_weight, nothing, gate)
-	end
-	text.length = start + tokens
+	logits, _ = causal_decoder_forward(network.layers, x, cosines, sines, [size(x, 2)]; heads = network.heads,
+		kv_heads = network.kv_heads, head_size = network.head_size, eps = network.rms_eps, norm = network.norm,
+		output_weight = network.output_weight, cache = cache.text, save = false)
 	cache.next = maximum(positions) + 1
-	final = paddleocrvl_rms!(similar(h, width, 1), network.norm, view(h, :, tokens:tokens), network.rms_eps)
-	vec(project_transposed!(similar(h, size(network.output_weight, 2), 1), network.output_weight, nothing, final))
+	vec(logits)
 end
 
 """

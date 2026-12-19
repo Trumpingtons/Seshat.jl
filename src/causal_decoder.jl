@@ -195,11 +195,11 @@ those of its queries, keys and values.
 layer_bias(layer, name::Symbol) = hasproperty(layer, name) ? getproperty(layer, name) : nothing
 
 """
-	causal_decoder_forward(layers, x, cosines, sines, outputs; heads, kv_heads, head_size, eps, norm, output_weight)
-		-> (logits, saved)
+	causal_decoder_forward(layers, x, cosines, sines, outputs; heads, kv_heads, head_size, eps, norm, output_weight,
+		cache = nothing, save = true) -> (logits, saved)
 
-A causal decoder of the Llama family in training on the embedded tokens `x` (width, tokens), all at once, each token
-attending to those before it and to itself: the `logits` (one row for each token of the vocabulary, one column for each
+A causal decoder of the Llama family, in training and in reading, on the embedded tokens `x` (width, tokens), all at
+once, each token attending to those before it and to itself: the `logits` (one row for each token of the vocabulary, one column for each
 of the columns `outputs`) and what the backward pass reads (`saved`): the values of each layer
 ([`CausalDecoderSaved`](@ref)), the rotary `cosines` and `sines`, the state after the last layer at the columns
 `outputs` (`last`), its inverse root mean squares and normalised form (`final`), and `outputs`.
@@ -212,45 +212,67 @@ position, which the model gives: of a position in each of three sections (time, 
 Qwen2-VL, of one position for Llama. The queries are in `heads` heads and the keys and values in `kv_heads`, each of
 `head_size`; `eps` is that of the RMS normalisations, `norm` the weight of the last, and `output_weight` the output
 layer's (width, vocabulary).
+In reading, `save = false`: nothing kept (`saved` is `nothing`), the arrays of one layer those of the next; with a
+`cache` ([`KeyValueCache`](@ref) of one beam), the tokens of `x` come after those it holds, attend to them too, and
+their keys and values are written into it after them.
 """
 function causal_decoder_forward(layers::AbstractVector, x::AbstractMatrix, cosines::AbstractMatrix,
 		sines::AbstractMatrix, outputs::AbstractVector{Int}; heads::Int, kv_heads::Int, head_size::Int, eps::Float32,
-		norm::AbstractVector, output_weight::AbstractMatrix)
+		norm::AbstractVector, output_weight::AbstractMatrix, cache::Union{Nothing, KeyValueCache} = nothing, save::Bool = true)
 	tokens = size(x, 2)
 	size(cosines, 2) == tokens || throw(DimensionMismatch("$(tokens) tokens for the rotary angles of $(size(cosines, 2))."))
 	all(i -> 1 <= i <= tokens, outputs) || throw(ArgumentError("The columns of the outputs are not among the $(tokens) tokens."))
 	width = size(x, 1)
 	rows_q, rows_kv = heads * head_size, kv_heads * head_size
-	scores = similar(x, tokens, tokens)
+	feed = size(first(layers).gate_weight, 2)
+	# with a cache, the tokens of `x` after those it holds, their keys and values written into it
+	start = cache === nothing ? 0 : cache.length
+	cache === nothing || make_room!(cache, start + tokens)
+	scores = similar(x, start + tokens, tokens)
 	projected = similar(x, width, tokens)
 	h = copyto!(similar(x), x)
-	saved = CausalDecoderSaved{typeof(h), typeof(similar(h, 0))}[]
-	for layer in layers
-		feed = size(layer.gate_weight, 2)
-		input = copy(h)
-		inverse, normed = similar(h, tokens), similar(h, width, tokens)
+	saved = save ? CausalDecoderSaved{typeof(h), typeof(similar(h, 0))}[] : nothing
+	# the arrays of a layer: new ones for each layer when they are kept, else the same ones for all
+	fresh(rows) = similar(h, rows, tokens)
+	shared = save ? nothing : (inverse = similar(h, tokens), normed = fresh(width), q = fresh(rows_q), k = fresh(rows_kv),
+		v = fresh(rows_kv), attended = fresh(rows_q), gate = fresh(feed), up = fresh(feed))
+	array(name, rows) = save ? fresh(rows) : getfield(shared, name)
+	for (l, layer) in enumerate(layers)
+		input = save ? copy(h) : nothing
+		inverse, normed = save ? similar(h, tokens) : shared.inverse, array(:normed, width)
 		rms_norm_saved!(normed, inverse, layer.input_norm, h, eps)
-		q = project_transposed!(similar(h, rows_q, tokens), layer.q_weight, layer_bias(layer, :q_bias), normed)
-		k = project_transposed!(similar(h, rows_kv, tokens), layer.k_weight, layer_bias(layer, :k_bias), normed)
-		v = project_transposed!(similar(h, rows_kv, tokens), layer.v_weight, layer_bias(layer, :v_bias), normed)
+		q = project_transposed!(array(:q, rows_q), layer.q_weight, layer_bias(layer, :q_bias), normed)
+		if cache === nothing
+			k, v = array(:k, rows_kv), array(:v, rows_kv)
+			keys, values = k, v
+		else
+			all_keys, all_values = one_beam(cache, l)
+			k, v = view(all_keys, :, start + 1:start + tokens), view(all_values, :, start + 1:start + tokens)
+			keys, values = view(all_keys, :, 1:start + tokens), view(all_values, :, 1:start + tokens)
+		end
+		project_transposed!(k, layer.k_weight, layer_bias(layer, :k_bias), normed)
+		project_transposed!(v, layer.v_weight, layer_bias(layer, :v_bias), normed)
 		rotate_half!(q, cosines, sines, head_size)
 		rotate_half!(k, cosines, sines, head_size)
-		attended = grouped_attention!(similar(h, rows_q, tokens), q, k, v, heads, kv_heads, head_size;
-			causal = true, first = 0, scores)
+		attended = grouped_attention!(array(:attended, rows_q), q, keys, values, heads, kv_heads, head_size;
+			causal = true, first = start, scores)
 		h .+= project_transposed!(projected, layer.o_weight, nothing, attended)
-		middle = copy(h)
-		inverse2, normed2 = similar(h, tokens), similar(h, width, tokens)
+		middle = save ? copy(h) : nothing
+		inverse2, normed2 = save ? similar(h, tokens) : shared.inverse, array(:normed, width)
 		rms_norm_saved!(normed2, inverse2, layer.post_norm, h, eps)
-		gate = project_transposed!(similar(h, feed, tokens), layer.gate_weight, nothing, normed2)
-		up = project_transposed!(similar(h, feed, tokens), layer.up_weight, nothing, normed2)
-		activated = elementwise!(swiglu, similar(gate), gate, up)
+		gate = project_transposed!(array(:gate, feed), layer.gate_weight, nothing, normed2)
+		up = project_transposed!(array(:up, feed), layer.up_weight, nothing, normed2)
+		# SwiGLU into the gate's array when nothing is kept
+		activated = elementwise!(swiglu, save ? similar(gate) : gate, gate, up)
 		h .+= project_transposed!(projected, layer.down_weight, nothing, activated)
-		push!(saved, CausalDecoderSaved(input, inverse, normed, q, k, v, attended, middle, inverse2, normed2, gate, up))
+		save && push!(saved, CausalDecoderSaved(input, inverse, normed, q, k, v, attended, middle, inverse2, normed2, gate, up))
 	end
+	cache === nothing || (cache.length = start + tokens)
 	last = h[:, outputs]
 	inverse, final = similar(h, length(outputs)), similar(h, width, length(outputs))
 	rms_norm_saved!(final, inverse, norm, last, eps)
 	logits = project_transposed!(similar(h, size(output_weight, 2), length(outputs)), output_weight, nothing, final)
+	save || return logits, nothing
 	logits, (layers = saved, cosines = cosines, sines = sines, last = last, inverse = inverse, final = final, outputs = collect(Int, outputs))
 end
 

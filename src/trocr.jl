@@ -664,7 +664,7 @@ columns of `buffers.normed`, which the next encoding with the same `buffers` wri
 function trocr_encode(network::TrOCRNetwork, xs::AbstractVector{<:AbstractArray{<:Real, 3}};
 		buffers::TrOCREncoderBuffers = TrOCREncoderBuffers(network, length(xs)),
 		rope = network.rope === nothing ? nothing : (network.rope.cos, network.rope.sin))
-	vit_encode(network, xs, buffers; rope)
+	vit_forward(network, xs; buffers, rope)
 end
 
 """The image `x` (width, height, 3), as `trocr_input` prepares it, encoded by the Vision Transformer of `network` (width, places)."""
@@ -757,19 +757,8 @@ columns, so that the weights are read once for all the lines; each line attends 
 """
 function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int, beams::Int;
 		buffers::TrOCRBuffers = TrOCRBuffers(network, length(tokens), beams, size(first(caches[1].memory)[1], 2), position + 1))
-	n = length(tokens)
-	x, keys, values, q, heads, projected = (view(m, :, 1:n) for m in (buffers.x, buffers.keys, buffers.values, buffers.queries, buffers.heads, buffers.projected))
-	hidden, logits = view(buffers.hidden, :, 1:n), view(buffers.logits, :, 1:n)
-	for (j, t) in enumerate(tokens)
-		# a token of RoBERTa's padding index at its padding position, as RoBERTa numbers it
-		place = t == network.padding_token ? network.padding_token + 1 : position + positions_offset(network)
-		if isempty(network.token_type)
-			view(x, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, place)
-		else
-			view(x, :, j) .= view(network.embedding, :, t + 1) .+ network.token_type .+ view(network.positions, :, place)
-		end
-	end
-	layer_norm!(x, network.embedding_norm, x)
+	# a token of RoBERTa's padding index at its padding position, as RoBERTa numbers it
+	places = [t == network.padding_token ? network.padding_token + 1 : position + positions_offset(network) for t in tokens]
 	for cache in caches
 		make_room!(cache.text, position + 1)
 		cache.text.length = position + 1
@@ -777,15 +766,13 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 	columns(i) = (i - 1) * beams + 1:i * beams
 	# on the CPU, the keys and values of the tokens written; on a device, all the cache's places, those not written
 	# hidden, so that each step's arrays are of one shape ([`cache_room`](@ref))
-	seen = host_array(x) ? position + 1 : size(first(caches).text.keys[1], 2)
-	size_head = size(q, 1) ÷ first(network.layers).self_attention.heads
+	seen = host_array(buffers.x) ? position + 1 : size(first(caches).text.keys[1], 2)
+	size_head = size(buffers.x, 1) ÷ first(network.layers).self_attention.heads
 	room = length(buffers.self_scores) >= seen ? buffers.self_scores : similar(buffers.self_scores, seen)
 	self_scores = reshape(view(room, 1:seen), seen, 1)
-	for (l, layer) in enumerate(network.layers)
-		a = layer.self_attention
-		project!(keys, a.k_weight, a.k_bias, x)
-		project!(values, a.v_weight, a.v_bias, x)
-		project!(q, a.q_weight, a.q_bias, x)
+	# each beam's token attends to those before it in its cache, its keys and values written there first
+	function attend_tokens!(heads, q, keys, values, l)
+		a = network.layers[l].self_attention
 		for i in eachindex(caches)
 			text = caches[i].text
 			text.keys[l][:, position + 1, :] = view(keys, :, columns(i))
@@ -797,24 +784,114 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 					scores = self_scores)
 			end
 		end
-		layer_norm!(x, layer.self_norm, x .= x .+ project!(projected, a.out_weight, a.out_bias, heads))
-		c = layer.cross_attention
-		project!(q, c.q_weight, c.q_bias, x)
+	end
+	# each line's beams attend to its image, its keys and values those of its cache
+	function attend_image!(heads, q, l)
+		c = network.layers[l].cross_attention
 		for i in eachindex(caches)
 			memory_keys, memory_values = caches[i].memory[l]
 			grouped_attention!(view(heads, :, columns(i)), view(q, :, columns(i)), memory_keys, memory_values, c.heads, c.heads, size_head;
 				scores = buffers.cross_scores)
 		end
-		layer_norm!(x, layer.cross_norm, x .= x .+ project!(projected, c.out_weight, c.out_bias, heads))
-		trocr_gelu!(project!(hidden, layer.fc1_weight, layer.fc1_bias, x))
-		layer_norm!(x, layer.final_norm, x .= x .+ project!(projected, layer.fc2_weight, layer.fc2_bias, hidden))
 	end
+	trocr_decoder_forward(network, tokens, places, attend_tokens!, attend_image!; buffers)
+end
+
+"""
+	trocr_decoder_forward(network, tokens, places, attend_tokens!, attend_image!; buffers = nothing, workspace = nothing,
+		seed = nothing, p = 0) -> logits, or (logits, saved)
+
+The decoder of `network` and its head on `tokens`, each at its column of the positions (`places`), the forward pass of
+reading and of training: the logits (vocabulary, tokens). Layer `l` attends to the tokens by `attend_tokens!(heads, q,
+k, v, l)` and to the image by `attend_image!(heads, q, l)`, which returns the image's keys and values: in reading, to
+the tokens of a cache and the image's keys and values it holds ([`trocr_step!`](@ref)); in training, to the tokens of
+each line before each and to the image's keys and values computed again. In reading, given `buffers`
+([`TrOCRBuffers`](@ref)): nothing kept, each part's output written over its input. In training, in the arrays of
+`workspace`, with the dropout of `p` drawn from `seed` (none without one) as transformers' `TrOCRDecoder` drops, after
+the normalisation of the embeddings, after each attention and after the feed-forward layer, each before it is added to
+its input; and what the backward pass reads kept (`saved`): of each layer its input `x`, the queries, keys, values and
+heads' outputs of its attentions, the outputs, normalised values and inverse deviations of its normalisations, the
+input of its GELU (`hidden`) and the site of its dropout; those of the embeddings' normalisation; of RoBERTa's head,
+its input (`last_hidden`), the input of its GELU and its normalisation's; and the state the output layer reads (`x`).
+"""
+function trocr_decoder_forward(network::TrOCRNetwork, tokens::AbstractVector{Int}, places::AbstractVector{Int},
+		attend_tokens!, attend_image!; buffers = nothing, workspace = nothing, seed = nothing, p::Float32 = 0.0f0)
+	save = buffers === nothing
+	columns = length(tokens)
+	width, hidden_width = size(network.embedding, 1), size(first(network.layers).fc1_weight, 1)
+	buffer(name) = view(getfield(buffers, name), :, 1:columns)
+	# training: an array kept for the backward pass, or one passed on (`i`); reading: the first columns of a buffer
+	kept(name) = save ? kept_array(workspace, (width, columns)) : buffer(name)
+	passed(i, name) = save ? passed_array(workspace, i, (width, columns)) : buffer(name)
+	# training: the output of a part kept; reading: written over its input, the running state
+	output(x) = save ? kept_array(workspace, (width, columns)) : x
+	# the normalisation `norm` of `s` into `y`, and, kept for the backward pass, its normalised values and inverse deviations
+	function normalised!(y, norm, s)
+		save || (layer_norm!(y, norm, s); return nothing, nothing)
+		normed = kept_array(workspace, (width, columns))
+		_, _, inverse = layer_norm_forward(norm, s; out = y, normed)
+		normed, inverse
+	end
+	x0 = passed(1, :x)
+	for (j, (t, place)) in enumerate(zip(tokens, places))
+		if isempty(network.token_type)
+			view(x0, :, j) .= view(network.embedding, :, t + 1) .+ view(network.positions, :, place)
+		else
+			view(x0, :, j) .= view(network.embedding, :, t + 1) .+ network.token_type .+ view(network.positions, :, place)
+		end
+	end
+	x = output(x0)
+	normed0, inverse0 = normalised!(x, network.embedding_norm, x0)
+	trocr_drop!(x, seed, p, TROCR_SITE)
+	saved = save ? Vector{Any}(undef, length(network.layers)) : nothing
+	for (i, layer) in enumerate(network.layers)
+		a, c = layer.self_attention, layer.cross_attention
+		site = TROCR_SITE + 10i
+		# the attention of each token to those before it
+		q1, k1, v1, a1 = kept(:queries), kept(:keys), kept(:values), kept(:heads)
+		project!(q1, a.q_weight, a.q_bias, x)
+		project!(k1, a.k_weight, a.k_bias, x)
+		project!(v1, a.v_weight, a.v_bias, x)
+		attend_tokens!(a1, q1, k1, v1, i)
+		s = trocr_drop!(project!(passed(1, :projected), a.out_weight, a.out_bias, a1), seed, p, site + 1)
+		s .+= x
+		y1 = output(x)
+		normed1, inverse1 = normalised!(y1, layer.self_norm, s)
+		# the attention to the image
+		q2, a2 = kept(:queries), kept(:heads)
+		project!(q2, c.q_weight, c.q_bias, y1)
+		image = attend_image!(a2, q2, i)
+		s = trocr_drop!(project!(passed(1, :projected), c.out_weight, c.out_bias, a2), seed, p, site + 2)
+		s .+= y1
+		y2 = output(y1)
+		normed2, inverse2 = normalised!(y2, layer.cross_norm, s)
+		# the feed-forward layer, its GELU in place in reading, into an array of its own in training, its input kept
+		hidden = project!(save ? kept_array(workspace, (hidden_width, columns)) : buffer(:hidden), layer.fc1_weight, layer.fc1_bias, y2)
+		activated = trocr_gelu!(save ? copyto!(passed_array(workspace, 2, (hidden_width, columns)), hidden) : hidden)
+		s = trocr_drop!(project!(passed(1, :projected), layer.fc2_weight, layer.fc2_bias, activated), seed, p, site + 3)
+		s .+= y2
+		y3 = output(y2)
+		normed3, inverse3 = normalised!(y3, layer.final_norm, s)
+		save && (saved[i] = (x = x, q1 = q1, k1 = k1, v1 = v1, a1 = a1, normed1 = normed1, inverse1 = inverse1, y1 = y1, q2 = q2,
+			k2 = image[1], v2 = image[2], a2 = a2, normed2 = normed2, inverse2 = inverse2, y2 = y2, hidden = hidden, normed3 = normed3,
+			inverse3 = inverse3, site = site))
+		x = y3
+	end
+	# RoBERTa's head before the output layer: dense, GELU, normalisation; the dropout does not reach it
+	last_hidden = x
+	head_hidden = head_normed = head_inverse = nothing
 	if network.head !== nothing
-		# RoBERTa's head: dense, GELU, normalisation, before its output layer
 		weight, bias, norm = network.head
-		layer_norm!(x, norm, trocr_gelu!(project!(projected, weight, bias, x)))
+		head_hidden = project!(save ? kept_array(workspace, (width, columns)) : buffer(:projected), weight, bias, x)
+		activated = trocr_gelu!(save ? copyto!(passed_array(workspace, 2, (width, columns)), head_hidden) : head_hidden)
+		x = output(x)
+		head_normed, head_inverse = normalised!(x, norm, activated)
 	end
-	project!(logits, network.output_weight, network.output_bias, x)
+	logits = project!(save ? passed_array(workspace, 1, (size(network.output_weight, 1), columns)) : buffer(:logits),
+		network.output_weight, network.output_bias, x)
+	save || return logits
+	logits, (layers = saved, normed0 = normed0, inverse0 = inverse0, last_hidden = last_hidden, head_hidden = head_hidden,
+		head_normed = head_normed, head_inverse = head_inverse, x = x)
 end
 
 """
