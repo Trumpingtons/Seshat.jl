@@ -1656,7 +1656,6 @@ end
 	include("paddleocr.jl")
 	include("ppocrv5.jl")
 	include("paddleocrvl.jl")
-	include("doclayout.jl")
 	include("doclayout_training.jl")
 	include("finetuning_steps.jl")
 	include("nlbin.jl")
