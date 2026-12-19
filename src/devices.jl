@@ -161,10 +161,26 @@ on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}, task::Symbol) = ta
 The parts of `model` that can each be held and read on a device of their own, as `device = (encoder = :gpu, decoder =
 :cpu)` names them: a TrOCR model's `encoder` (the Vision Transformer) and `decoder` (the decoder of tokens, with its
 attention to the image); a PaddleOCR-VL model's `encoder` (the vision encoder and the projector) and `decoder` (the
-language model); none for a model held whole on one device.
+language model); none for a model held whole on one device. They are those of its network's
+[`network_components`](@ref).
 """
-components(model) = ()
-components(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}) = (:encoder, :decoder)
+components(model) = hasfield(typeof(model), :network) ? keys(network_components(model.network)) : ()
+
+"""
+	network_components(network) -> NamedTuple
+
+The fields of each component of `network`, by component, in a family's one declaration of them: a tuple of field names,
+or `:rest` for the component of the fields no other names (one at most); an empty named tuple for a network held whole
+on one device. [`split_network`](@ref) moves each component's fields to its device, and works out the struct's type
+parameters from them.
+"""
+network_components(network) = NamedTuple()
+
+network_components(::TrOCRNetwork) = (encoder = (:patch_weight, :patch_bias, :cls, :position, :blocks, :norm, :registers,
+	:table, :rope), decoder = :rest)
+
+network_components(::PaddleOCRVLNetwork) = (encoder = (:patch_weight, :patch_bias, :position, :vision_layers, :post_norm,
+	:pre_norm, :linear1_weight, :linear1_bias, :linear2_weight, :linear2_bias), decoder = :rest)
 
 """
 	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
@@ -207,46 +223,54 @@ function on_device(model, devices::NamedTuple; task::Symbol = :reading)
 	all(device -> device isa CPUDevice, devices) ? model : to_components(devices, model)
 end
 
-"""The fields of a [`TrOCRNetwork`](@ref) of its encoder, the Vision Transformer; the others are its decoder's."""
-const TROCR_ENCODER_FIELDS = (:patch_weight, :patch_bias, :cls, :position, :blocks, :norm, :registers, :table, :rope)
-
-"""The fields of a [`PaddleOCRVLNetwork`](@ref) of its encoder, the vision encoder and the projector; the others are its decoder's."""
-const PADDLEOCRVL_ENCODER_FIELDS = (:patch_weight, :patch_bias, :position, :vision_layers, :post_norm, :pre_norm,
-	:linear1_weight, :linear1_bias, :linear2_weight, :linear2_bias)
-
 """
 	to_components(devices, model)
 
 `model` with each of its components ([`components`](@ref)) on its device of `devices`, the arrays of each moved there,
-their time and bytes counted in [`transfers`](@ref).
+their time and bytes counted in [`transfers`](@ref): its network split ([`split_network`](@ref)), the rest of it as it is.
 """
-to_components(devices::NamedTuple{(:encoder, :decoder)}, model::TrOCRRecogniser) =
-	with_network(model, split_network(model.network, devices, TROCR_ENCODER_FIELDS, (4, 5)))
-
-to_components(devices::NamedTuple{(:encoder, :decoder)}, model::PaddleOCRVLRecogniser) =
-	with_network(model, split_network(model.network, devices, PADDLEOCRVL_ENCODER_FIELDS, (3, 5, 6, 7)))
-
-"""`model` with `network` in place of its own (its first field), the rest of it shared."""
-with_network(model, network) = Base.typename(typeof(model)).wrapper(network, ntuple(i -> getfield(model, i + 1), fieldcount(typeof(model)) - 1)...)
+function to_components(devices::NamedTuple, model)
+	network = split_network(model.network, devices)
+	Base.typename(typeof(model)).wrapper((name === :network ? network : getfield(model, name) for name in fieldnames(typeof(model)))...)
+end
 
 """
-	split_network(network, devices, encoder, parameters)
+	split_network(network, devices) -> network
 
-`network` with the fields named in `encoder` on the device `devices.encoder` and its other arrays on `devices.decoder`,
-its type parameters at the places `parameters` those of the encoder's arrays and the others those of the decoder's.
+`network` with the fields of each of its components ([`network_components`](@ref)) on that component's device of
+`devices`. Each type parameter of the struct is worked out from the fields whose declared types name it: of the arrays
+of the device of their component, or as it is when it is no array's type (an element type); an error when the fields
+of components on two kinds of device share it, or when a component names a field the struct has not, so that a change
+of the struct cannot put an array on the wrong device unseen.
 """
-function split_network(network, devices::NamedTuple{(:encoder, :decoder)}, encoder::Tuple, parameters::Tuple)
+function split_network(network, devices::NamedTuple)
+	parts = network_components(network)
 	S = typeof(network)
 	declared = Base.unwrap_unionall(Base.typename(S).wrapper)
+	names = fieldnames(S)
+	unknown = setdiff((f for fields in values(parts) if fields !== :rest for f in fields), names)
+	isempty(unknown) || error("The components of $(nameof(S)) name fields it has not: $(join(unknown, ", ")).")
+	count(==(:rest), values(parts)) <= 1 || error("The components of $(nameof(S)) give :rest to more than one.")
+	rest = findfirst(==(:rest), parts)
+	function owner(name)
+		found = findfirst(fields -> fields !== :rest && name in fields, parts)
+		found === nothing && (found = rest)
+		found === nothing && error("The field $(name) of $(nameof(S)) is in none of its components.")
+		found
+	end
 	moved(device, value) = device isa CPUDevice ? value : adapt_field(device, value)
 	seconds = @elapsed fields = ntuple(fieldcount(S)) do i
 		value = getfield(network, i)
 		Base.has_free_typevars(fieldtype(declared, i)) || return value
-		moved(fieldname(S, i) in encoder ? devices.encoder : devices.decoder, value)
+		moved(devices[owner(names[i])], value)
 	end
 	types = ntuple(length(S.parameters)) do i
-		device = i in parameters ? devices.encoder : devices.decoder
-		device isa CPUDevice ? S.parameters[i] : adapt_type(device, S.parameters[i])
+		P, variable = S.parameters[i], declared.parameters[i]
+		users = [names[k] for k in 1:fieldcount(S) if Base.has_typevar(fieldtype(declared, k), variable)]
+		kinds = unique(device isa CPUDevice ? P : adapt_type(device, P) for device in (devices[owner(name)] for name in users))
+		length(kinds) <= 1 || error("The parameter $(variable.name) of $(nameof(S)) is shared by components held on two kinds of device: " *
+			"give each component its own.")
+		isempty(kinds) ? P : only(kinds)
 	end
 	split = Base.typename(S).wrapper{types...}(fields...)
 	count_transfer(seconds, split)
