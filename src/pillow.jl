@@ -170,33 +170,36 @@ function transform_bands!(out::Array{UInt8, 3}, image::Array{UInt8, 3}, box::NTu
 		below = 0 <= yi + 1 < ysize
 		for band in 1:B
 			a, b = Float64(image[band, left, row]), Float64(image[band, right, row])
-			v1 = a + (b - a) * dx
+			# a + (b - a) * d with one rounding, as the C of Pillow's wheels for Apple silicon fuses it (an FMA)
+			v1 = fma(b - a, dx, a)
 			if below
 				a, b = Float64(image[band, left, yi + 2]), Float64(image[band, right, yi + 2])
-				v2 = a + (b - a) * dx
+				v2 = fma(b - a, dx, a)
 			else
 				v2 = v1
 			end
 			# truncated to a byte, as Pillow's cast does: which faint pixels at the mask's edge stay black decides the
 			# box Kraken crops a line to, and its models were trained on lines cut so
-			out[band, x + 1, y + 1] = trunc(UInt8, clamp(v1 + (v2 - v1) * dy, 0.0, 255.0))
+			out[band, x + 1, y + 1] = trunc(UInt8, clamp(fma(v2 - v1, dy, v1), 0.0, 255.0))
 		end
 	end
 	out
 end
 
 """
-Pillow's `transform` of `image` to an image of `width` by `height` by the affine map `a` (six numbers), bilinear.
+Pillow's `transform` of `image` to an image of `width` by `height` by the affine map `a` (six numbers), bilinear. The
+map is fused as Pillow's `affine_transform` is compiled for Apple silicon: `fma(a0, x, a1 * y) + a2`.
 """
 function affine(image::Array{UInt8, 3}, width::Int, height::Int, a::NTuple{6, Float64})
 	# every pixel of the output is written, as the box is the whole image
 	out = Array{UInt8}(undef, size(image, 1), width, height)
-	generic_transform!(out, image, (0, 0, width, height), (x, y) -> (a[1] * x + a[2] * y + a[3], a[4] * x + a[5] * y + a[6]))
+	generic_transform!(out, image, (0, 0, width, height), (x, y) -> (fma(a[1], x, a[2] * y) + a[3], fma(a[4], x, a[5] * y) + a[6]))
 end
 
 """
 Pillow's `transform` of `image` by a mesh, bilinear: each element of `mesh` is an output box (x0, y0, x1, y1) and the
-quadrilateral of the source it is read from (NW, SW, SE and NE corners, eight numbers), mapped bilinearly.
+quadrilateral of the source it is read from (NW, SW, SE and NE corners, eight numbers), mapped bilinearly. The map is
+fused as Pillow's `quad_transform` is compiled for Apple silicon, one FMA for each product added.
 """
 function mesh_transform(image::Array{UInt8, 3}, width::Int, height::Int, mesh)
 	out = zeros(UInt8, size(image, 1), width, height)
@@ -208,7 +211,7 @@ function mesh_transform(image::Array{UInt8, 3}, width::Int, height::Int, mesh)
 		a = (x0, (ne[1] - x0) * as, (sw[1] - x0) * at, (se[1] - sw[1] - ne[1] + x0) * as * at,
 			y0, (ne[2] - y0) * as, (sw[2] - y0) * at, (se[2] - sw[2] - ne[2] + y0) * as * at)
 		generic_transform!(out, image, Tuple(Int.(box)),
-			(x, y) -> (a[1] + a[2] * x + a[3] * y + a[4] * x * y, a[5] + a[6] * x + a[7] * y + a[8] * x * y))
+			(x, y) -> (fma(a[4] * x, y, fma(a[3], y, fma(a[2], x, a[1]))), fma(a[8] * x, y, fma(a[7], y, fma(a[6], x, a[5])))))
 	end
 	out
 end
