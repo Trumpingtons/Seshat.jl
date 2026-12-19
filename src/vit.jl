@@ -167,6 +167,18 @@ vit_hidden(b::ViTBlock) = b.swiglu && isempty(b.gate_weight) ? size(b.fc1_weight
 """The outputs of the first layer of the feed-forward layer of `b`: with SwiGLU, its gate's then the rest."""
 vit_first_width(b::ViTBlock) = b.swiglu ? 2vit_hidden(b) : vit_hidden(b)
 
+# A ViT block in encoder_block_forward!: its weights held (outputs, inputs), its queries, keys and values those of its
+# attention, with their biases (zeros in ViT); its feed-forward layer of GELU or SwiGLU; its LayerScale, empty for none
+function block_project!(y::AbstractMatrix, b::ViTBlock, part::Symbol, x::AbstractMatrix)
+	part === :fc2 && return project!(y, b.fc2_weight, b.fc2_bias, x)
+	project!(y, getproperty(b.attention, Symbol(part, :_weight)), getproperty(b.attention, Symbol(part, :_bias)), x)
+end
+block_rows(b::ViTBlock, part::Symbol) = size(getproperty(b.attention, Symbol(part, :_weight)), 1)
+block_first!(hidden::AbstractMatrix, b::ViTBlock, x::AbstractMatrix) = vit_first!(hidden, b, x)
+block_widths(b::ViTBlock) = (vit_first_width(b), vit_hidden(b))
+block_swiglu(b::ViTBlock) = b.swiglu
+block_scale(b::ViTBlock, part::Int) = part == 1 ? b.scale1 : b.scale2
+
 """The first layer of the feed-forward layer of `b` on `x`, written into `hidden` (`vit_first_width(b)`, columns)."""
 function vit_first!(hidden::AbstractMatrix, b::ViTBlock, x::AbstractMatrix)
 	if isempty(b.gate_weight)
@@ -415,49 +427,30 @@ function vit_forward(encoder, xs::AbstractVector{<:AbstractArray{<:Real, 3}}; bu
 	h = vit_embed!(passed(2, :h), embedded, encoder, lines)
 	scores = save ? [kept_array(workspace, (places, places)) for _ in 1:lines] : nothing
 	saved = save ? Vector{Any}(undef, length(encoder.blocks)) : nothing
+	spans = [span(l) for l in 1:lines]
+	prefix = 1 + size(encoder.registers, 2)
 	for (i, b) in enumerate(encoder.blocks)
-		a = b.attention
-		size_head = width ÷ a.heads
-		n1 = passed(3, :normed)
-		normed1 = save ? kept_array(workspace, (width, columns)) : nothing
-		inverse1 = save ? last(layer_norm_forward(b.norm1, h; out = n1, normed = normed1)) : (layer_norm!(n1, b.norm1, h); nothing)
-		q, k, v, heads = kept(:q), kept(:k), kept(:v), kept(:heads)
-		# the biases of the queries, keys and values, DINOv2's; ViT has none, its biases zeros
-		project!(q, a.q_weight, a.q_bias, n1)
-		project!(k, a.k_weight, a.k_bias, n1)
-		project!(v, a.v_weight, a.v_bias, n1)
-		# the queries and keys of the patches rotated, as the attention reads them and its backward pass keeps them
-		if rope !== nothing
-			vit_rotate!(q, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
-			vit_rotate!(k, a.heads, lines, places, 1 + size(encoder.registers, 2), rope...)
-		end
-		attend(l, s) = grouped_attention!(view(heads, :, span(l)), view(q, :, span(l)), view(k, :, span(l)), view(v, :, span(l)),
-			a.heads, a.heads, size_head; scores = s)
-		if save
-			Threads.@threads for l in 1:lines
-				attend(l, scores[l])
+		heads = b.attention.heads
+		# the arrays of the block: in reading, the buffers'; in training, those kept for the backward pass and those passed
+		# on, an output added to the running sum in the normalisations' array when it has no LayerScale
+		function array(name, rows)
+			name in (:n1, :n2) && return passed(3, :normed)
+			name === :hidden && return save ? kept_array(workspace, (rows, columns)) : view(buffer(:hidden), 1:rows, :)
+			name === :activated && return passed_array(workspace, 4, (rows, columns))
+			if name in (:attended, :fed)
+				save || return buffer(:projected)
+				scale = name === :attended ? b.scale1 : b.scale2
+				isempty(scale) || return kept_array(workspace, (width, columns))
+				return passed_array(workspace, 3, (width, columns))
 			end
-		else
-			foreach(l -> attend(l, buffers.scores), 1:lines)
+			name in (:normed1, :normed2) && return kept_array(workspace, (width, columns))
+			kept(name)
 		end
-		attended = !save ? buffer(:projected) : isempty(b.scale1) ? n1 : kept_array(workspace, (width, columns))
-		project!(attended, a.out_weight, a.out_bias, heads)
-		isempty(b.scale1) ? (h .+= attended) : (h .+= b.scale1 .* attended)
-		n2 = passed(3, :normed)
-		normed2 = save ? kept_array(workspace, (width, columns)) : nothing
-		inverse2 = save ? last(layer_norm_forward(b.norm2, h; out = n2, normed = normed2)) : (layer_norm!(n2, b.norm2, h); nothing)
-		hidden = vit_first!(save ? kept_array(workspace, (vit_first_width(b), columns)) : view(buffer(:hidden), 1:vit_first_width(b), :), b, n2)
-		# the activation in place in reading; in training into an array of its own, its input kept
-		if b.swiglu
-			activated = vit_swiglu!(save ? passed_array(workspace, 4, (vit_hidden(b), columns)) : view(hidden, 1:vit_hidden(b), :), hidden)
-		else
-			activated = trocr_gelu!(save ? copyto!(passed_array(workspace, 4, (vit_hidden(b), columns)), hidden) : hidden)
-		end
-		fed = !save ? buffer(:projected) : isempty(b.scale2) ? passed_array(workspace, 3, (width, columns)) : kept_array(workspace, (width, columns))
-		project!(fed, b.fc2_weight, b.fc2_bias, activated)
-		isempty(b.scale2) ? (h .+= fed) : (h .+= b.scale2 .* fed)
-		save && (saved[i] = (normed1 = normed1, inverse1 = inverse1, q = q, k = k, v = v, heads = heads, normed2 = normed2,
-			inverse2 = inverse2, hidden = hidden, attended = isempty(b.scale1) ? nothing : attended, fed = isempty(b.scale2) ? nothing : fed))
+		# the queries and keys of the patches rotated, as the attention reads them and its backward pass keeps them
+		turn! = rope === nothing ? nothing : x -> vit_rotate!(x, heads, lines, places, prefix, rope...)
+		block = encoder_block_forward!(h, b, array; heads, spans, scores = l -> save ? scores[l] : buffers.scores, rotate! = turn!,
+			activation = :gelu, keep = save, threads = save)
+		save && (saved[i] = block)
 	end
 	if !save
 		normed = layer_norm!(buffer(:normed), encoder.norm, h)

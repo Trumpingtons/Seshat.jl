@@ -149,33 +149,13 @@ end
 # --- The encoder ---------------------------------------------------------------------------------------------------------
 
 """
-The values of a layer of a vision encoder in a training forward pass that its backward pass reads, one column for
-each patch: the normalised values of its first layer normalisation (`normed1`, before its weight and bias) and their
-inverse deviations (`inverse1`); the queries `q` and keys `k`, turned by their rotary positions, and the values `v`;
-the heads' outputs before the output projection (`heads`); the second normalisation's (`normed2`, `inverse2`); and
-the input of the feed-forward layer's activation (`hidden`). The attention's probabilities and the activation are
-computed again in the backward pass. They are arrays of the kind of the encoder's input (`M`).
-"""
-struct VisionEncoderSaved{M <: AbstractMatrix}
-	normed1::M
-	inverse1::M
-	q::M
-	k::M
-	v::M
-	heads::M
-	normed2::M
-	inverse2::M
-	hidden::M
-end
-
-"""
 	vision_encoder_forward(layers, x; heads, kv_heads = heads, cosines = nothing, sines = nothing, activation = :gelu_tanh,
 		norm = nothing, keep = true) -> (out, saved)
 
 A vision encoder of the SigLIP family on the embedded patches `x` (width, patches) of one image, each attending to
 every other: its output `out` (width, patches), after the last layer normalisation `norm` when there is one, and, with
 `keep`, what the backward pass ([`vision_encoder_backward!`](@ref)) reads (`saved`): the values of each layer
-([`VisionEncoderSaved`](@ref)), the rotary `cosines` and `sines`, and the last normalisation's normalised values and
+([`encoder_block_forward!`](@ref)), the rotary `cosines` and `sines`, and the last normalisation's normalised values and
 inverse deviations; without `keep`, as in reading, `nothing`, its arrays used again from one layer to the next.
 
 `layers` are the encoder's layers (see the top of this file). The queries are in `heads` heads and the keys and values
@@ -198,29 +178,17 @@ function vision_encoder_forward(layers::AbstractVector, x::AbstractMatrix; heads
 	made = Dict{Symbol, typeof(h)}()
 	array(name, rows, columns = tokens) = keep ? similar(h, rows, columns) :
 		(m = get!(() -> similar(h, rows, columns), made, name); size(m) == (rows, columns) ? m : (made[name] = similar(h, rows, columns)))
-	saved = VisionEncoderSaved{typeof(h)}[]
+	saved = []
+	# the normalisations' outputs in one array, the two parts' outputs in another; with `keep`, the activation's output
+	# in an array of its own
+	given(name, rows) = name in (:n1, :n2) ? n : name in (:attended, :fed) ? projected : name === :activated ? similar(h, rows, tokens) :
+		array(name, rows)
 	for layer in layers
-		rows_q, rows_kv = size(layer.q_weight, 2), size(layer.k_weight, 2)
-		size_head = rows_q ÷ heads
-		_, normed1, inverse1 = layer_norm_forward(layer.norm1, h; out = n, normed = array(:normed1, width))
-		q = project_transposed!(array(:q, rows_q), layer.q_weight, layer_bias(layer, :q_bias), n)
-		k = project_transposed!(array(:k, rows_kv), layer.k_weight, layer_bias(layer, :k_bias), n)
-		v = project_transposed!(array(:v, rows_kv), layer.v_weight, layer_bias(layer, :v_bias), n)
-		if cosines !== nothing
-			rotate_half!(q, cosines, sines, size_head)
-			rotate_half!(k, cosines, sines, size_head)
-		end
-		attended = grouped_attention!(array(:heads, rows_q), q, k, v, heads, kv_heads, size_head; scores)
-		h .+= project_transposed!(projected, layer.out_weight, layer_bias(layer, :out_bias), attended)
-		_, normed2, inverse2 = layer_norm_forward(layer.norm2, h; out = n, normed = array(:normed2, width))
-		hidden = project_transposed!(array(:hidden, size(layer.fc1_weight, 2)), layer.fc1_weight, layer_bias(layer, :fc1_bias), n)
-		if keep
-			activated = activate!(copy(hidden), activation)
-			push!(saved, VisionEncoderSaved(normed1, inverse1, q, k, v, attended, normed2, inverse2, hidden))
-		else
-			activated = activate!(hidden, activation)
-		end
-		h .+= project_transposed!(projected, layer.fc2_weight, layer_bias(layer, :fc2_bias), activated)
+		size_head = block_rows(layer, :q) ÷ heads
+		turn! = cosines === nothing ? nothing : x -> rotate_half!(x, cosines, sines, size_head)
+		block = encoder_block_forward!(h, layer, given; heads, kv_heads, spans = (1:tokens,), scores = _ -> scores, rotate! = turn!,
+			activation, keep)
+		keep && push!(saved, block)
 	end
 	norm === nothing && return h, keep ? (layers = saved, cosines = cosines, sines = sines, normed = nothing, inverse = nothing) : nothing
 	out = similar(h, width, tokens)
