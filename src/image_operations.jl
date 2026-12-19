@@ -209,13 +209,23 @@ function group_norm(x::AbstractArray{T, 4}, groups::Int, weight::AbstractVector,
 	width, height, channels, batch = size(x)
 	per = channels ÷ groups
 	n = T(width * height * per)
-	values = reshape(x, width * height * per, groups, batch)
-	means = sum(values; dims = 1) ./ n
-	rstds = inv.(sqrt.(sum(abs2.(values .- means); dims = 1) ./ n .+ T(eps)))
+	values = reshape(x, width, height, per, groups, batch)
+	means = staged_sum(values) ./ n
+	rstds = inv.(sqrt.(staged_sum(abs2.(values .- means)) ./ n .+ T(eps)))
 	y = reshape((values .- means) .* rstds, width, height, channels, batch) .* reshape(weight, 1, 1, :, 1) .+
 		reshape(bias, 1, 1, :, 1)
 	y, reshape(means, groups, batch), reshape(rstds, groups, batch)
 end
+
+"""
+	staged_sum(v)
+
+The sums of `v` over its first three dimensions (a group's width, height and channels), one dimension at a time: each
+a sum of at most a few thousand values, whose rounding stays that of the CPU's pairwise sums. Summed in one reduction,
+the millions of values of a group of a page lose about three significant digits in single precision on Metal
+(a relative error of 2e-3 in the variance of BLLA's groups, against 3e-7 summed by dimension).
+"""
+staged_sum(v) = sum(sum(sum(v; dims = 1); dims = 2); dims = 3)
 
 """
 	group_norm_backward(dy, x, means, rstds, groups, weight) -> (dx, dweight, dbias)
@@ -233,7 +243,8 @@ function group_norm_backward(dy::AbstractArray{T, 4}, x::AbstractArray{T, 4}, me
 	x5, dy5 = reshape(x, width, height, per, groups, batch), reshape(dy, width, height, per, groups, batch)
 	m, r = reshape(means, 1, 1, 1, groups, batch), reshape(rstds, 1, 1, 1, groups, batch)
 	w = reshape(weight, 1, 1, per, groups, 1)
-	sx, sd = sum(dy5 .* x5; dims = (1, 2)), sum(dy5; dims = (1, 2))
+	# by one dimension at a time, as staged_sum sums
+	sx, sd = sum(sum(dy5 .* x5; dims = 1); dims = 2), sum(sum(dy5; dims = 1); dims = 2)
 	dweight = vec(sum((sx .- sd .* m) .* r; dims = 5))
 	dbias = vec(sum(sd; dims = 5))
 	ds, db = sum(sx .* w; dims = 3), sum(sd .* w; dims = 3)
