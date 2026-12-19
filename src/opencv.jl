@@ -1,4 +1,4 @@
-# Follows OpenCV 5.1 (modules/imgproc/src/imgwarp.cpp, drawing.cpp, morph.dispatch.cpp, thresh.cpp and
+# Follows OpenCV 5.1 (modules/imgproc/src/imgwarp.cpp, resize.cpp, drawing.cpp, morph.dispatch.cpp, thresh.cpp and
 # connectedcomponents.cpp, and modules/geometry/src/shapedescr.cpp), Apache License 2.0: see NOTICE.md.
 #
 # OpenCV's routines as PaddleX calls them to cut the regions PP-DocLayoutV4 finds out of their page and to split a
@@ -402,25 +402,46 @@ their centres matched, `(d + 0.5) n / m - 0.5`; the pixel before it (from 0) and
 end
 
 """
-The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` does by bilinear
-interpolation (`INTER_LINEAR`): each pixel from the four around its place, those beyond the image the nearest within.
+The coefficients of OpenCV's `resize` of an axis of `n` pixels to `m` by bilinear interpolation (`INTER_LINEAR`), for
+each output pixel: the two input pixels it reads (from 1) and their weights, in 2048ths, each rounded from single
+precision as OpenCV rounds it. At the ends of a row (`ends`), a pixel outside the image takes the weight of the
+nearest pixel alone; along a column, the weights are kept and the rows read are those of the image nearest, as OpenCV
+4.10 computes them.
+"""
+function opencv_coefficients(n::Int, m::Int, ends::Bool)
+	scale = n / m
+	first, second, w0, w1 = (Vector{Int}(undef, m) for _ in 1:4)
+	for d in 0:m - 1
+		f = Float32((d + 0.5) * scale - 0.5)
+		s = floor(Int, f)
+		f -= Float32(s)
+		if ends
+			s < 0 && ((f, s) = (0.0f0, 0))
+			s >= n - 1 && ((f, s) = (0.0f0, n - 1))
+		end
+		first[d + 1], second[d + 1] = clamp(s, 0, n - 1) + 1, clamp(s + 1, 0, n - 1) + 1
+		w0[d + 1], w1[d + 1] = round(Int, (1.0f0 - f) * 2048.0f0), round(Int, f * 2048.0f0)
+	end
+	first, second, w0, w1
+end
+
+"""
+The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` scales an image of
+bytes in colour by bilinear interpolation: the rows first, in integers, then the columns, each sum rounded as its
+vectorised code rounds it, `((r0 >> 4) w0 >> 16) + ((r1 >> 4) w1 >> 16) + 2 >> 2`.
 """
 function opencv_resize(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
 	bands, w, h = size(image)
-	xs = [resize_place(x, w, width) for x in 0:width - 1]
+	x0, x1, a0, a1 = opencv_coefficients(w, width, true)
+	y0, y1, b0, b1 = opencv_coefficients(h, height, false)
+	rows = Array{Int}(undef, bands, width, h)
+	@inbounds for y in 1:h, x in 1:width, b in 1:bands
+		rows[b, x, y] = Int(image[b, x0[x], y]) * a0[x] + Int(image[b, x1[x], y]) * a1[x]
+	end
 	out = Array{UInt8}(undef, bands, width, height)
-	@inbounds for y in 0:height - 1
-		y0, fy = resize_place(y, h, height)
-		r0, r1 = clamp(y0, 0, h - 1) + 1, clamp(y0 + 1, 0, h - 1) + 1
-		for x in 0:width - 1
-			x0, fx = xs[x + 1]
-			c0, c1 = clamp(x0, 0, w - 1) + 1, clamp(x0 + 1, 0, w - 1) + 1
-			for b in 1:bands
-				v = (1 - fy) * ((1 - fx) * image[b, c0, r0] + fx * image[b, c1, r0]) +
-					fy * ((1 - fx) * image[b, c0, r1] + fx * image[b, c1, r1])
-				out[b, x + 1, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
-			end
-		end
+	@inbounds for y in 1:height, x in 1:width, b in 1:bands
+		v = (((rows[b, x, y0[y]] >> 4) * b0[y]) >> 16) + (((rows[b, x, y1[y]] >> 4) * b1[y]) >> 16) + 2
+		out[b, x, y] = clamp(v >> 2, 0, 255)
 	end
 	out
 end

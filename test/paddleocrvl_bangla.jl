@@ -64,14 +64,12 @@ end
 	for token in case["generated"][1:end - 1]
 		push!(logits, copy(Seshat.paddleocrvl_decode!(cache, n, Seshat.paddleocrvl_embedding(n, [token]), fill(cache.next, 3, 1))))
 	end
-	# The image's values within 0.2 of the sum of transformers', at most 25 values one level apart, as Seshat scales by
-	# the bicubic filter's weights in Float64 and Pillow by weights of 22 bits; the five greatest outputs of each step,
-	# in transformers' order, within 0.005
+	# The five greatest outputs of each step, in transformers' order, within 0.001
 	close = all(zip(logits, case["steps"])) do (l, step)
-		partialsortperm(l, 1:5; rev = true) .- 1 == step["tokens"] && maximum(abs.(l[step["tokens"] .+ 1] .- step["logits"])) <= 5.0e-3
+		partialsortperm(l, 1:5; rev = true) .- 1 == step["tokens"] && maximum(abs.(l[step["tokens"] .+ 1] .- step["logits"])) <= 1.0e-3
 	end
 	# and read as recognise reads it
 	output = Seshat.network_output(BANGLA, Seshat.network_input(BANGLA, image))
-	@test ([size(image, 2), size(image, 3)], [rows, columns], abs(sum(Float64, x) - case["pixel_sum"]) < 0.2, prompt, close,
+	@test ([size(image, 2), size(image, 3)], [rows, columns], abs(sum(Float64, x) - case["pixel_sum"]) < 1.0e-6, prompt, close,
 		join(c.text for c in Seshat.decode(BANGLA, output))) == (case["size"], case["grid"][2:3], true, case["input_ids"], true, case["text"])
 end

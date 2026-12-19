@@ -283,7 +283,8 @@ const PILLOW_FILTERS = Dict(:lanczos => (lanczos, 3.0), :bicubic => (bicubic, 2.
 """
 The bounds (first input, number of inputs) and the weights of each of `outsize` outputs resampled from `insize`
 inputs by Pillow's filter `filter`, `:lanczos`, `:bicubic` or `:bilinear` (`precompute_coeffs`), each output's
-weights summing to 1.
+weights summing to 1, then rounded to 22 bits, halves away from zero, as Pillow's `normalize_coeffs_8bpc` rounds them:
+the sums of bytes by such weights are exact in Float64, as Pillow's in fixed point.
 """
 function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
 	weight, filtersupport = PILLOW_FILTERS[filter]
@@ -300,7 +301,7 @@ function coefficients(insize::Int, outsize::Int; filter::Symbol = :lanczos)
 		k = [weight((x + xmin - center + 0.5) / filterscale) for x in 0:xmax - 1]
 		total = sum(k; init = 0.0)
 		total != 0.0 && (k ./= total)
-		kk[1:xmax, xx + 1] .= k
+		kk[1:xmax, xx + 1] .= round.(k .* 2.0^22, RoundNearestTiesAway) ./ 2.0^22
 		bounds[xx + 1] = (xmin, xmax)
 	end
 	bounds, kk
