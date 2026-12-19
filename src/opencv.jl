@@ -483,31 +483,47 @@ const CUBIC_TABLE = let
 end
 
 """
-The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` does by bicubic
-interpolation (`INTER_CUBIC`): each pixel from the sixteen around its place (`cubic_weights`), those beyond the image
-the nearest within, rounded and kept within 0 to 255; the image itself when the size is its own.
+The coefficients of OpenCV's `resize` of an axis of `n` pixels to `m` by bicubic interpolation (`INTER_CUBIC`), for each
+output pixel: the first of the four input pixels it reads (from 0, before they are kept inside the image) and their
+weights (`cubic_weights`), in 2048ths, rounded.
+"""
+function opencv_cubic_coefficients(n::Int, m::Int)
+	start = Vector{Int}(undef, m)
+	weights = Matrix{Int}(undef, 4, m)
+	for d in 0:m - 1
+		s, f = resize_place(d, n, m)
+		start[d + 1] = s - 1
+		for (k, c) in enumerate(cubic_weights(f))
+			weights[k, d + 1] = clamp(round(Int, c * 2048), -32768, 32767)
+		end
+	end
+	start, weights
+end
+
+"""
+The image `image` (bands, width, height) of bytes scaled to `width` by `height` as OpenCV's `resize` scales an image of
+bytes by bicubic interpolation (`INTER_CUBIC`): along the rows, then along the columns, each pixel from the four around
+its place, those beyond the image the nearest within, weighed in 2048ths (`opencv_cubic_coefficients`) in integers,
+and rounded once at the end, as OpenCV's `VResizeCubic` rounds; the image itself when the size is its own.
 """
 function opencv_resize_cubic(image::AbstractArray{UInt8, 3}, width::Int, height::Int)
 	bands, w, h = size(image)
 	(w, h) == (width, height) && return Array{UInt8}(image)
-	columns = map(0:width - 1) do x
-		x0, fx = resize_place(x, w, width)
-		(ntuple(k -> clamp(x0 - 2 + k, 0, w - 1) + 1, 4), cubic_weights(fx))
-	end
-	rows = Array{Float64}(undef, bands, width, h)
+	xs, a = opencv_cubic_coefficients(w, width)
+	ys, b = opencv_cubic_coefficients(h, height)
+	rows = Array{Int}(undef, bands, width, h)
 	@inbounds for y in 1:h, x in 1:width
-		cs, wx = columns[x]
-		for b in 1:bands
-			rows[b, x, y] = sum(wx[k] * image[b, cs[k], y] for k in 1:4)
+		s = xs[x]
+		for c in 1:bands
+			rows[c, x, y] = sum(Int(image[c, clamp(s + k, 1, w), y]) * a[k, x] for k in 1:4)
 		end
 	end
 	out = Array{UInt8}(undef, bands, width, height)
-	@inbounds for y in 0:height - 1
-		y0, fy = resize_place(y, h, height)
-		rs, wy = ntuple(k -> clamp(y0 - 2 + k, 0, h - 1) + 1, 4), cubic_weights(fy)
-		for x in 1:width, b in 1:bands
-			v = sum(wy[k] * rows[b, x, rs[k]] for k in 1:4)
-			out[b, x, y + 1] = UInt8(clamp(round(Int, v), 0, 255))
+	@inbounds for y in 1:height
+		r = ntuple(k -> clamp(ys[y] + k, 1, h), 4)
+		for x in 1:width, c in 1:bands
+			v = sum(rows[c, x, r[k]] * b[k, y] for k in 1:4)
+			out[c, x, y] = clamp((v + (1 << 21)) >> 22, 0, 255)
 		end
 	end
 	out
