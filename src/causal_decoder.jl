@@ -129,6 +129,36 @@ function grouped_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractM
 end
 
 """
+	device_attention!(out, q, k, v, heads, size_head; visible = size(k, 2))
+
+The multi-head attention of the queries `q` (heads × size, queries) to the keys `k` and values `v` (heads × size, keys),
+shared by every query, or (heads × size, keys, queries), each query's own, written into `out` (heads × size, queries):
+on a device, every head of every query at once, in products of matrices (`NNlib.batched_mul`, the vendor's batched
+products on CUDA, AMD and Metal), the keys and values in their own arrays, a cache's among them, nothing copied; where
+[`grouped_attention!`](@ref) launches four kernels for each head. Each query is spread into a column for each head,
+zero outside the head's rows (`spread`), so that one product gives the scores of every head (keys, heads, queries),
+softmax over the keys, and one more the values of every head, of which each head's own rows are kept; the keys after
+the first `visible` hidden, as the places of a cache of fixed size not yet written.
+"""
+function device_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractArray, v::AbstractArray, heads::Int, size_head::Int;
+		visible::Int = size(k, 2))
+	width, queries = size(q)
+	places = size(k, 2)
+	# each row of its head's column alone, the rows and heads as ranges in the broadcast, which a kernel takes
+	rows, columns = reshape(1:width, :, 1, 1), reshape(1:heads, 1, :, 1)
+	spread = ifelse.(cld.(rows, size_head) .== columns, reshape(q, width, 1, queries), 0.0f0)
+	s = ndims(k) == 2 ? reshape(transpose(k) * reshape(spread, width, heads * queries), places, heads, queries) :
+		NNlib.batched_mul(NNlib.batched_transpose(k), spread)
+	scale = Float32(size_head^-0.5)
+	s = visible < places ? ifelse.(reshape(1:places, :, 1, 1) .> visible, -Inf32, s .* scale) : s .* scale
+	s = exp.(s .- maximum(s; dims = 1))
+	s = s ./ sum(s; dims = 1)
+	r = ndims(v) == 2 ? reshape(v * reshape(s, places, heads * queries), width, heads, queries) : NNlib.batched_mul(v, s)
+	out .= reshape(sum(ifelse.(cld.(rows, size_head) .== columns, r, 0.0f0); dims = 2), width, queries)
+	out
+end
+
+"""
 The values of a layer of a causal decoder in a training forward pass that its backward pass reads, one column for each
 token: its `input`; the inverse of the root mean square of each column of it (`inverse`) and its normalised form
 (`normed`); the queries `q` and keys `k`, turned by their rotary positions, and the values `v`; the heads' outputs

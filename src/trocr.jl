@@ -778,6 +778,12 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 			text = caches[i].text
 			text.keys[l][:, position + 1, :] = view(keys, :, columns(i))
 			text.values[l][:, position + 1, :] = view(values, :, columns(i))
+			# on a device, the line's beams and heads at once, each beam to its own keys
+			if !host_array(heads)
+				device_attention!(view(heads, :, columns(i)), view(q, :, columns(i)), text.keys[l], text.values[l], a.heads, size_head;
+					visible = position + 1)
+				continue
+			end
 			for (b, column) in enumerate(columns(i))
 				# the places of a cache of fixed size not yet written hidden: the query, the last written, sees those before it
 				grouped_attention!(view(heads, :, column:column), view(q, :, column:column), view(text.keys[l], :, 1:seen, b),
@@ -791,6 +797,8 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 		c = network.layers[l].cross_attention
 		for i in eachindex(caches)
 			memory_keys, memory_values = caches[i].memory[l]
+			host_array(heads) || (device_attention!(view(heads, :, columns(i)), view(q, :, columns(i)), memory_keys, memory_values, c.heads,
+				size_head); continue)
 			grouped_attention!(view(heads, :, columns(i)), view(q, :, columns(i)), memory_keys, memory_values, c.heads, c.heads, size_head;
 				scores = buffers.cross_scores)
 		end
