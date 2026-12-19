@@ -38,10 +38,13 @@ held (a copy when it is not one already); a device's array as it is.
 """
 layer_storage(x::AbstractArray) = host_array(x) ? convert(Array{Float32, ndims(x)}, x) : x
 
-# on a device: PyTorch's convolution by products and broadcasts, then its bias and activation
+# on a device: PyTorch's convolution ([`convolution`](@ref)), then its bias and activation, broadcast over the image
+# seen in three dimensions ([`image3`](@ref))
 function (layer::Convolution)(x::AbstractArray{<:Real, 4})
-	y = convolution(x, layer.weight; stride = layer.stride, pad = layer.pad) .+ reshape(layer.bias, 1, 1, :, 1)
-	activate(y, layer.activation)
+	y = convolution(x, layer.weight; stride = layer.stride, pad = layer.pad)
+	y3 = image3(y)
+	y3 .+= channels3(layer.bias)
+	reshape(activate(y3, layer.activation), size(y))
 end
 
 function (layer::Convolution)(x::Array{Float32, 4})

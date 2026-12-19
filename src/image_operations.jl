@@ -12,6 +12,18 @@ four_pads(pad::NTuple{4, Integer}) = pad
 """The places along an axis of the image of a kernel's place `i` for `n` outputs at stride `s`."""
 kernel_places(i::Int, s::Int, n::Int) = i:s:i + s * (n - 1)
 
+"""
+	image3(x)
+
+`x` (width, height, channels, batch) seen as (width × height, channels, batch), the same array, for broadcasts on a
+device: Metal.jl's broadcasts over four dimensions or more run about 6 times as slowly as over three, the same
+values computed ([`channels3`](@ref) for the vector of each channel).
+"""
+image3(x::AbstractArray{<:Any, 4}) = reshape(x, size(x, 1) * size(x, 2), size(x, 3), size(x, 4))
+
+"""`v`, a value for each channel, seen as (1, channels, 1), to be broadcast with an [`image3`](@ref)."""
+channels3(v::AbstractVector) = reshape(v, 1, :, 1)
+
 """`x` (width, height, channels, batch) padded with zeros by `pad` (left, right, top, bottom), as (width, height, batch, channels)."""
 function padded_batch_last(x::AbstractArray{T, 4}, pad::NTuple{4, Int}) where {T}
 	width, height, channels, batch = size(x)
@@ -27,12 +39,35 @@ end
 PyTorch's convolution of `x` (width, height, channels, batch) by `weight` (kernel width, kernel height, input channels
 of a group, output channels), without bias: NNlib's `conv` with `flipped = true`, `stride` (width, height) and `pad`
 NNlib's (one, two or four numbers, left, right, top, bottom). On the CPU's arrays NNlib computes it; on a device's,
-[`shifted_convolution`](@ref).
+NNlib too when the device's package gives it a convolution of its own ([`native_convolution`](@ref): Metal.jl's by
+MPSGraph, CUDA.jl's by cuDNN, AMDGPU.jl's by MIOpen), 10 to 60 times as fast as [`shifted_convolution`](@ref), which
+computes it on the others.
 """
 function convolution(x::AbstractArray{T, 4}, weight::AbstractArray{T, 4}; stride::NTuple{2, Int} = (1, 1), pad = 0,
 		groups::Int = 1) where {T}
-	host_array(x) && return NNlib.conv(x, weight; stride, pad, groups, flipped = true)
+	(host_array(x) || native_convolution(x, weight)) && return NNlib.conv(x, weight; stride, pad, groups, flipped = true)
 	shifted_convolution(x, weight; stride, pad, groups)
+end
+
+const NATIVE_CONVOLUTIONS = Dict{Tuple{DataType, DataType}, Bool}()
+const NATIVE_CONVOLUTIONS_LOCK = ReentrantLock()
+
+"""
+	native_convolution(x, weight) -> Bool
+
+Whether NNlib convolves arrays of the types of `x` and `weight` by a method of the device's own package (an extension
+of NNlib's `conv!` defined outside NNlib, as Metal.jl's, CUDA.jl's with cuDNN and AMDGPU.jl's), rather than by NNlib's
+generic code, which reads the arrays value by value; found once for each pair of types.
+"""
+function native_convolution(x::AbstractArray, weight::AbstractArray)
+	key = (typeof(x), typeof(weight))
+	lock(NATIVE_CONVOLUTIONS_LOCK) do
+		get!(NATIVE_CONVOLUTIONS, key) do
+			cdims = NNlib.DenseConvDims(size(x), size(weight); flipkernel = true)
+			method = which(NNlib.conv!, (typeof(x), typeof(x), typeof(weight), typeof(cdims)))
+			parentmodule(method) !== NNlib
+		end
+	end
 end
 
 """
@@ -139,11 +174,13 @@ the greatest of the strided views of each place of the window.
 function max_pool(x::AbstractArray{T, 4}, window::NTuple{2, Int}; stride::NTuple{2, Int} = window) where {T}
 	host_array(x) && return NNlib.maxpool(x, window; stride, pad = 0)
 	ow, oh = pooled_size(x, window, stride)
-	y = fill!(similar(x, ow, oh, size(x, 3), size(x, 4)), typemin(T))
+	# the channels and images as one dimension, for broadcasts of three ([`image3`](@ref))
+	x3 = reshape(x, size(x, 1), size(x, 2), :)
+	y = fill!(similar(x, ow, oh, size(x, 3) * size(x, 4)), typemin(T))
 	for j in 1:window[2], i in 1:window[1]
-		y .= max.(y, view(x, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :, :))
+		y .= max.(y, view(x3, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :))
 	end
-	y
+	reshape(y, ow, oh, size(x, 3), size(x, 4))
 end
 
 """
@@ -176,11 +213,13 @@ the sum of the strided views of each place of the window over their number.
 function mean_pool(x::AbstractArray{T, 4}, window::NTuple{2, Int}; stride::NTuple{2, Int} = window) where {T}
 	host_array(x) && return NNlib.meanpool(x, window; stride, pad = 0)
 	ow, oh = pooled_size(x, window, stride)
-	y = fill!(similar(x, ow, oh, size(x, 3), size(x, 4)), zero(T))
+	x3 = reshape(x, size(x, 1), size(x, 2), :)
+	y = fill!(similar(x, ow, oh, size(x, 3) * size(x, 4)), zero(T))
 	for j in 1:window[2], i in 1:window[1]
-		y .+= view(x, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :, :)
+		y .+= view(x3, kernel_places(i, stride[1], ow), kernel_places(j, stride[2], oh), :)
 	end
 	y .*= inv(T(prod(window)))
+	reshape(y, ow, oh, size(x, 3), size(x, 4))
 end
 
 """
@@ -193,7 +232,7 @@ function batch_norm(x::AbstractArray{T, 4}, mean::AbstractVector, variance::Abst
 		bias::AbstractVector, eps::Real) where {T}
 	scale = weight ./ sqrt.(variance .+ T(eps))
 	shift = bias .- mean .* scale
-	x .* reshape(scale, 1, 1, :, 1) .+ reshape(shift, 1, 1, :, 1)
+	reshape(image3(x) .* channels3(scale) .+ channels3(shift), size(x))
 end
 
 """
@@ -210,11 +249,15 @@ function group_norm(x::AbstractArray{T, 4}, groups::Int, weight::AbstractVector,
 	per = channels ÷ groups
 	n = T(width * height * per)
 	values = reshape(x, width, height, per, groups, batch)
-	means = staged_sum(values) ./ n
-	rstds = inv.(sqrt.(staged_sum(abs2.(values .- means)) ./ n .+ T(eps)))
-	y = reshape((values .- means) .* rstds, width, height, channels, batch) .* reshape(weight, 1, 1, :, 1) .+
-		reshape(bias, 1, 1, :, 1)
-	y, reshape(means, groups, batch), reshape(rstds, groups, batch)
+	means = reshape(staged_sum(values) ./ n, 1, groups, batch)
+	# the broadcasts over the image of three dimensions ([`image3`](@ref)): each group's values as one
+	deviations = abs2.(reshape(x, :, groups, batch) .- means)
+	rstds = inv.(sqrt.(reshape(staged_sum(reshape(deviations, width, height, per, groups, batch)), 1, groups, batch) ./ n .+ T(eps)))
+	# each channel's scale and shift, as normalise computes them on the CPU: y = scale x + shift
+	scale = reshape(weight, per, groups, 1) .* rstds
+	shift = reshape(bias, per, groups, 1) .- scale .* means
+	y = image3(x) .* reshape(scale, 1, channels, batch) .+ reshape(shift, 1, channels, batch)
+	reshape(y, size(x)), reshape(means, groups, batch), reshape(rstds, groups, batch)
 end
 
 """
