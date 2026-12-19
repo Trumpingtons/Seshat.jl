@@ -104,10 +104,12 @@ function affine!(y::Array{Float32}, layer::LearnableRep)
 	y
 end
 
-output_size(layer::LearnableRep, x::Array{Float32, 3}) = output_size(layer.conv, x)
+affine!(y::AbstractArray{Float32}, layer::LearnableRep) = (y .= layer.scale .* y .+ layer.shift)
 
-rep!(y::Array{Float32, 3}, layer::LearnableRep{Depthwise}, x::Array{Float32, 3}) = affine!(depthwise!(y, layer.conv, x), layer)
-rep!(y::Array{Float32, 3}, layer::LearnableRep{Pointwise}, x::Array{Float32, 3}) = affine!(pointwise!(y, layer.conv, x), layer)
+output_size(layer::LearnableRep, x::AbstractArray{Float32, 3}) = output_size(layer.conv, x)
+
+rep!(y::AbstractArray{Float32, 3}, layer::LearnableRep{<:Depthwise}, x::AbstractArray{Float32, 3}) = affine!(depthwise!(y, layer.conv, x), layer)
+rep!(y::AbstractArray{Float32, 3}, layer::LearnableRep{<:Pointwise}, x::AbstractArray{Float32, 3}) = affine!(pointwise!(y, layer.conv, x), layer)
 
 """
 The `LearnableRepLayer` `n` (its tensors' names) of `in` and `out` channels, of `kernel` and `stride` (height, width),
@@ -149,24 +151,33 @@ function learnable_rep(get_tensor, norm, conv, n::AbstractString, in::Int, out::
 	end
 end
 
-"""A layer of PP-LCNetV3, `DepthwiseSeparableConvLayer`: a depthwise `LearnableRep`, a squeeze-and-excitation or none, and a pointwise one."""
-struct LCNetV3Block
-	depthwise::LearnableRep{Depthwise}
-	se::Union{SqueezeExcitation, Nothing}
-	pointwise::LearnableRep{Pointwise}
+"""
+A layer of PP-LCNetV3, `DepthwiseSeparableConvLayer`: a depthwise `LearnableRep` (of type `D`), a
+squeeze-and-excitation (of type `S`) or none, and a pointwise one (of type `P`).
+"""
+struct LCNetV3Block{D <: LearnableRep{<:Depthwise}, S <: SqueezeExcitation, P <: LearnableRep{<:Pointwise}}
+	depthwise::D
+	se::Union{S, Nothing}
+	pointwise::P
+	LCNetV3Block{D, S, P}(depthwise, se, pointwise) where {D, S, P} = new{D, S, P}(depthwise, se, pointwise)
 end
 
-"""The backbone of PP-OCRv5's mobile recognition models, PP-LCNetV3: its stem (`stem`) and its layers (`blocks`)."""
-struct LCNetV3Backbone
-	stem::Dense
-	blocks::Vector{LCNetV3Block}
+function LCNetV3Block(depthwise::LearnableRep{<:Depthwise}, se::Union{SqueezeExcitation, Nothing}, pointwise::LearnableRep{<:Pointwise})
+	S = fast_layer_types(pointwise.conv.weight, pointwise.conv.bias).se
+	LCNetV3Block{typeof(depthwise), S, typeof(pointwise)}(depthwise, se, pointwise)
+end
+
+"""The backbone of PP-OCRv5's mobile recognition models, PP-LCNetV3: its stem (`stem`, of type `C`) and its layers (`blocks`, of type `B`)."""
+struct LCNetV3Backbone{C <: Dense, B <: LCNetV3Block}
+	stem::C
+	blocks::Vector{B}
 end
 
 """
 The map of the backbone `backbone` on the prepared line `input` (channels, width, height), in the buffers of
 `workspace`: PP-LCNetV3's stem and layers, or the last stage of an HGNetV2.
 """
-function backbone_map(backbone::LCNetV3Backbone, input::Array{Float32, 3}, workspace::PPOCRWorkspace)
+function backbone_map(backbone::LCNetV3Backbone, input::AbstractArray{Float32, 3}, workspace::Workspace)
 	y = dense!(buffer(workspace, :stem, output_size(backbone.stem, input)...), backbone.stem, input, workspace)
 	for block in backbone.blocks
 		token = rep!(buffer(workspace, :token, output_size(block.depthwise, y)...), block.depthwise, y)
@@ -176,22 +187,23 @@ function backbone_map(backbone::LCNetV3Backbone, input::Array{Float32, 3}, works
 	y
 end
 
-backbone_map(backbone::HGNetV2, input::Array{Float32, 3}, workspace::PPOCRWorkspace) = last(hgnet_v2_stages(backbone, input, workspace))
+backbone_map(backbone::HGNetV2, input::AbstractArray{Float32, 3}, workspace::Workspace) = last(hgnet_v2_stages(backbone, input, workspace))
 
 """
 The neck of PP-OCRv5's mobile recognition models, `EncoderWithSVTR`: the backbone's features reduced by a convolution
 along the line (`conv1`) and one of 1 by 1 (`conv2`), the Transformer blocks over the columns, a layer normalisation,
 a convolution of 1 by 1 back to the backbone's channels (`conv3`), then, the backbone's features beside them, a
-convolution along the line (`conv4`) and one of 1 by 1 (`conv5`), each with SiLU.
+convolution along the line (`conv4`) and one of 1 by 1 (`conv5`), each with SiLU. Its convolutions are of types `C`
+and `P`, its Transformer blocks of type `B` and its layer normalisation of type `L`.
 """
-struct SVTREncoder
-	conv1::Dense
-	conv2::Pointwise
-	blocks::Vector{SVTRBlock}
-	norm::LayerNorm32
-	conv3::Pointwise
-	conv4::Dense
-	conv5::Pointwise
+struct SVTREncoder{C <: Dense, P <: Pointwise, B <: SVTRBlock, L <: LayerNorm}
+	conv1::C
+	conv2::P
+	blocks::Vector{B}
+	norm::L
+	conv3::P
+	conv4::C
+	conv5::P
 end
 
 """
@@ -206,15 +218,16 @@ for each label, the blank first); its `codec` (the text of each label); the `hei
 in colour, as PaddleOCR prepares them; the `metadata` Seshat keeps of it; the tensors it was read from (`tensors`), as
 [`weight_tensors`](@ref) gives them; the workspaces its readings reuse (`workspaces`, one for each thread reading at a
 time, guarded by `workspaces_lock`), kept from page to page until [`free_buffers!`](@ref) releases them; and the
-checksum of the file it was read from (`sha256`).
+checksum of the file it was read from (`sha256`). Its backbone is of type `K`, its neck of type `N` and its head's
+arrays of types `M` and `V`, which a device holds when the model reads there.
 """
-struct PPOCRV5Recogniser <: AbstractRecogniser
+struct PPOCRV5Recogniser{K <: Union{LCNetV3Backbone, HGNetV2}, N <: SVTREncoder, M <: AbstractMatrix, V <: AbstractVector} <: AbstractRecogniser
 	name::String
 	config::PPOCRV5Config
-	backbone::Union{LCNetV3Backbone, HGNetV2}
-	neck::SVTREncoder
-	head_weight::Matrix{Float32}
-	head_bias::Vector{Float32}
+	backbone::K
+	neck::N
+	head_weight::M
+	head_bias::V
 	codec::Vector{String}
 	height::Int
 	metadata::Dict{String, Any}
@@ -222,6 +235,14 @@ struct PPOCRV5Recogniser <: AbstractRecogniser
 	workspaces::Vector{PPOCRWorkspace}
 	workspaces_lock::ReentrantLock
 	sha256::String
+	PPOCRV5Recogniser{K, N, M, V}(fields...) where {K, N, M, V} = new{K, N, M, V}(fields...)
+end
+
+function PPOCRV5Recogniser(name, config, backbone::Union{LCNetV3Backbone, HGNetV2}, neck::SVTREncoder, head_weight::AbstractMatrix,
+		head_bias::AbstractVector, codec, height, metadata, tensors, workspaces, workspaces_lock, sha256)
+	w, b = layer_storage(head_weight), layer_storage(head_bias)
+	PPOCRV5Recogniser{typeof(backbone), typeof(neck), typeof(w), typeof(b)}(name, config, backbone, neck, w, b, codec, height, metadata,
+		tensors, workspaces, workspaces_lock, sha256)
 end
 
 Base.show(io::IO, model::PPOCRV5Recogniser) = print(io, "PPOCRV5Recogniser(", model.name, ", ", length(model.codec), " labels, height ", model.height, ")")
@@ -288,38 +309,36 @@ end
 """
 The probability of each label of `model` (rows, the blank first) at each column of the output (columns), for the
 prepared line `x` (width, height, 3): the backbone, the average pooling of 3 rows and 2 columns, which halves the
-width, the neck, the head and a softmax over the labels, in the buffers of `workspace`.
+width, the neck, the head and a softmax over the labels, in the buffers of `workspace`, the neck's and the head's in
+those of `neck_workspace` (the same, unless they are on another device than the backbone).
 """
-function ppocrv5_probabilities(model::PPOCRV5Recogniser, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace = PPOCRWorkspace())
+function ppocrv5_probabilities(model::PPOCRV5Recogniser, x::AbstractArray{Float32, 3}, workspace::Workspace = PPOCRWorkspace(),
+		neck_workspace::Workspace = workspace)
 	input = permutedims!(buffer(workspace, :input, size(x, 3), size(x, 1), size(x, 2)), x, (3, 1, 2))
 	y = backbone_map(model.backbone, input, workspace)
 	# the average of 3 rows and 2 columns, without padding, as PaddleOCR's `avg_pool2d` in inference
 	channels, width, height = size(y)
 	height ÷ 3 == 1 || error("A line of PP-OCRv5 is $(height) rows high after its backbone, where its neck reads 3.")
-	features = fill!(buffer(workspace, :pooled, channels, width ÷ 2, 1), 0.0f0)
-	@inbounds for t in 1:width ÷ 2, h in 1:3, j in 1:2
-		@simd for c in 1:channels
-			features[c, t, 1] += y[c, 2(t - 1) + j, h]
-		end
-	end
-	features ./= 6.0f0
+	features = column_pair_means(y, 3, workspace)
+	# the neck and the head on a device of their own: the backbone's features moved there
+	neck_workspace === workspace || (features = as_kind_of(model.head_weight, features))
 	neck = model.neck
-	a = dense!(buffer(workspace, :neck1, output_size(neck.conv1, features)...), neck.conv1, features, workspace)
-	z = pointwise!(buffer(workspace, :neck2, output_size(neck.conv2, a)...), neck.conv2, a)
+	a = dense!(buffer(neck_workspace, :neck1, output_size(neck.conv1, features)...), neck.conv1, features, neck_workspace)
+	z = pointwise!(buffer(neck_workspace, :neck2, output_size(neck.conv2, a)...), neck.conv2, a)
 	seq = reshape(z, size(z, 1), size(z, 2))
 	for block in neck.blocks
-		svtr_block!(seq, block, workspace)
+		svtr_block!(seq, block, neck_workspace)
 	end
-	normed = layer_norm!(buffer(workspace, :norm, size(seq)...), neck.norm, seq)
-	back = pointwise!(buffer(workspace, :neck3, output_size(neck.conv3, reshape(normed, size(normed)..., 1))...), neck.conv3,
+	normed = layer_norm!(buffer(neck_workspace, :norm, size(seq)...), neck.norm, seq)
+	back = pointwise!(buffer(neck_workspace, :neck3, output_size(neck.conv3, reshape(normed, size(normed)..., 1))...), neck.conv3,
 		reshape(normed, size(normed)..., 1))
 	# the backbone's features, then the neck's, one above the other
-	joined = buffer(workspace, :joined, 2channels, width ÷ 2, 1)
+	joined = buffer(neck_workspace, :joined, 2channels, width ÷ 2, 1)
 	joined[1:channels, :, :] = features
 	joined[channels + 1:end, :, :] = back
-	b = dense!(buffer(workspace, :neck4, output_size(neck.conv4, joined)...), neck.conv4, joined, workspace)
-	out = pointwise!(buffer(workspace, :neck5, output_size(neck.conv5, b)...), neck.conv5, b)
-	logits = LinearAlgebra.mul!(buffer(workspace, :logits, size(model.head_weight, 1), size(out, 2)), model.head_weight,
+	b = dense!(buffer(neck_workspace, :neck4, output_size(neck.conv4, joined)...), neck.conv4, joined, neck_workspace)
+	out = pointwise!(buffer(neck_workspace, :neck5, output_size(neck.conv5, b)...), neck.conv5, b)
+	logits = LinearAlgebra.mul!(buffer(neck_workspace, :logits, size(model.head_weight, 1), size(out, 2)), model.head_weight,
 		reshape(out, size(out, 1), size(out, 2)))
 	logits .+= model.head_bias
 	NNlib.softmax!(similar(logits), logits; dims = 1)
@@ -340,6 +359,10 @@ take_workspace(model::PPOCRV5Recogniser) =
 give_back(model::PPOCRV5Recogniser, workspace::PPOCRWorkspace) = lock(() -> push!(model.workspaces, workspace), model.workspaces_lock)
 
 function network_output(model::PPOCRV5Recogniser, input::AbstractArray{Float32, 3})
+	if !reads_on_host(model)
+		backbone, neck = workspace_for(layer_array(model.backbone)), workspace_for(model.head_weight)
+		return GC.@preserve backbone neck on_host(ppocrv5_probabilities(model, as_kind_of(layer_array(model.backbone), input), backbone, neck))
+	end
 	workspace = take_workspace(model)
 	try
 		ppocrv5_probabilities(model, input, workspace)
@@ -347,6 +370,17 @@ function network_output(model::PPOCRV5Recogniser, input::AbstractArray{Float32, 
 		give_back(model, workspace)
 	end
 end
+
+"""Whether `model` reads wholly in the CPU's memory, its backbone and its neck and head."""
+reads_on_host(model::PPOCRV5Recogniser) = host_array(layer_array(model.backbone)) && host_array(model.head_weight)
+
+"""An array a backbone holds, of the kind of all of its arrays."""
+layer_array(backbone::LCNetV3Backbone) = backbone.stem.weight
+layer_array(backbone::HGNetV2) = backbone.stem4.weight
+
+# on the CPU on Julia's threads, on a device one line after another
+network_outputs(model::PPOCRV5Recogniser, inputs::AbstractVector) = reads_on_host(model) ?
+	invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) : Any[network_output(model, x) for x in inputs]
 
 free_buffers!(model::PPOCRV5Recogniser) = (lock(() -> empty!(model.workspaces), model.workspaces_lock); model)
 

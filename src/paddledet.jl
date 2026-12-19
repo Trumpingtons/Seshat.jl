@@ -61,8 +61,8 @@ struct DBNetwork
 end
 
 """`layer` on `x` (channels, width, height), its patches in the buffers of `workspace`."""
-run_dense(layer::Dense, x::Array{Float32, 3}, workspace::PPOCRWorkspace) =
-	dense!(Array{Float32}(undef, output_size(layer, x)), layer, x, workspace)
+run_dense(layer::Dense, x::AbstractArray{Float32, 3}, workspace::Workspace) =
+	dense!(similar(x, Float32, output_size(layer, x)), layer, x, workspace)
 
 function (layer::UpConvolution)(x::Array{Float32, 3})
 	channels, width, height = size(x)

@@ -13,15 +13,23 @@
 """
 A layer of a block of HGNetV2: a convolution of `kernel` by `kernel` with its batch normalisation and ReLU (`conv`), or,
 in a light block, a convolution of 1 by 1 with its batch normalisation (`pointwise`), then a depthwise convolution
-with its batch normalisation and ReLU (`depthwise`).
+with its batch normalisation and ReLU (`depthwise`), of types `C`, `P` and `D` of the same arrays, so that the light
+and the full layers of a network are of one type.
 """
-struct HGLayer
-	conv::Union{Dense, Nothing}
-	pointwise::Union{Pointwise, Nothing}
-	depthwise::Union{Depthwise, Nothing}
+struct HGLayer{C <: Dense, P <: Pointwise, D <: Depthwise}
+	conv::Union{C, Nothing}
+	pointwise::Union{P, Nothing}
+	depthwise::Union{D, Nothing}
+	HGLayer{C, P, D}(conv, pointwise, depthwise) where {C, P, D} = new{C, P, D}(conv, pointwise, depthwise)
 end
 
-(layer::HGLayer)(x::Array{Float32, 3}, workspace::PPOCRWorkspace) =
+function HGLayer(conv::Union{Dense, Nothing}, pointwise::Union{Pointwise, Nothing}, depthwise::Union{Depthwise, Nothing})
+	present = something(conv, pointwise)
+	types = fast_layer_types(present.weight, present.bias)
+	HGLayer{types.dense, types.pointwise, types.depthwise}(conv, pointwise, depthwise)
+end
+
+(layer::HGLayer)(x::AbstractArray{Float32, 3}, workspace::Workspace) =
 	layer.conv === nothing ? layer.depthwise(layer.pointwise(x)) : run_dense(layer.conv, x, workspace)
 
 """
@@ -29,15 +37,15 @@ A block of HGNetV2 (`HGNetV2BasicLayer`): its layers in turn, the input and each
 convolution of 1 by 1 to half the block's channels (`squeeze`) and one to all of them (`excite`), each with its batch
 normalisation and ReLU, added to the input after the first block of a stage (`residual`).
 """
-struct HGBlock
-	layers::Vector{HGLayer}
-	squeeze::Pointwise
-	excite::Pointwise
+struct HGBlock{L <: HGLayer, P <: Pointwise}
+	layers::Vector{L}
+	squeeze::P
+	excite::P
 	residual::Bool
 end
 
-function (block::HGBlock)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
-	outputs = Array{Float32, 3}[x]
+function (block::HGBlock)(x::AbstractArray{Float32, 3}, workspace::Workspace)
+	outputs = typeof(x)[x]
 	h = x
 	for layer in block.layers
 		h = layer(h, workspace)
@@ -47,13 +55,22 @@ function (block::HGBlock)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
 	block.residual ? (y .+= x) : y
 end
 
-"""A stage of HGNetV2: a depthwise convolution of its stride with its batch normalisation (`downsample`, or none), then its blocks."""
-struct HGStage
-	downsample::Union{Depthwise, Nothing}
-	blocks::Vector{HGBlock}
+"""
+A stage of HGNetV2: a depthwise convolution of its stride with its batch normalisation (`downsample`, of type `D`, or
+none), then its blocks (of type `B`).
+"""
+struct HGStage{D <: Depthwise, B <: HGBlock}
+	downsample::Union{D, Nothing}
+	blocks::Vector{B}
+	HGStage{D, B}(downsample, blocks) where {D, B} = new{D, B}(downsample, blocks)
 end
 
-function (stage::HGStage)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
+function HGStage(downsample::Union{Depthwise, Nothing}, blocks::Vector{<:HGBlock})
+	squeeze = first(blocks).squeeze
+	HGStage{fast_layer_types(squeeze.weight, squeeze.bias).depthwise, eltype(blocks)}(downsample, blocks)
+end
+
+function (stage::HGStage)(x::AbstractArray{Float32, 3}, workspace::Workspace)
 	stage.downsample === nothing || (x = stage.downsample(x))
 	for block in stage.blocks
 		x = block(x, workspace)
@@ -64,12 +81,13 @@ end
 """
 An HGNetV2: its stem, `stem` (the convolutions stem1, stem2a, stem2b and stem3) and `stem4`, and its `stages`; and its
 strides, the stem's (`stem_strides`, of its five convolutions) and each stage's (`stage_strides`, or (1, 1) for a stage
-that keeps its size), each (height, width), which describe its layers ([`hgnet_v2_layers`](@ref)).
+that keeps its size), each (height, width), which describe its layers ([`hgnet_v2_layers`](@ref)). Its stem's
+convolutions are of types `C` and `P` and its stages of type `S`.
 """
-struct HGNetV2
-	stem::NTuple{4, Dense}
-	stem4::Pointwise
-	stages::Vector{HGStage}
+struct HGNetV2{C <: Dense, P <: Pointwise, S <: HGStage}
+	stem::NTuple{4, C}
+	stem4::P
+	stages::Vector{S}
 	stem_strides::Vector{NTuple{2, Int}}
 	stage_strides::Vector{NTuple{2, Int}}
 end
@@ -135,16 +153,16 @@ The maps of each stage of `net` on `x` (channels, width, height): the stem, whos
 pooling and two convolutions of 2 by 2 padded at the right and the bottom, follow its first convolution; then the
 stages, each the input of the next.
 """
-function hgnet_v2_stages(net::HGNetV2, x::Array{Float32, 3}, workspace::PPOCRWorkspace)
+function hgnet_v2_stages(net::HGNetV2, x::AbstractArray{Float32, 3}, workspace::Workspace)
 	stem1, stem2a, stem2b, stem3 = net.stem
 	a = run_dense(stem1, x, workspace)
 	c = run_dense(stem2b, run_dense(stem2a, a, workspace), workspace)
 	# a max pooling of 2 by 2 and stride 1 of the map padded with zeros at the right and the bottom, as the map is never
 	# negative after ReLU, the edge repeated
-	joined = same_maxpool!(Array{Float32}(undef, size(a, 1) + size(c, 1), size(a, 2), size(a, 3)), a)
+	joined = same_maxpool!(similar(a, Float32, size(a, 1) + size(c, 1), size(a, 2), size(a, 3)), a)
 	joined[size(a, 1) + 1:end, :, :] = c
 	y = net.stem4(run_dense(stem3, joined, workspace))
-	features = Array{Float32, 3}[]
+	features = typeof(y)[]
 	for stage in net.stages
 		y = stage(y, workspace)
 		push!(features, y)

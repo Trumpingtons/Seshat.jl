@@ -104,6 +104,6 @@ function ppocrv5_onnx_model(folder::AbstractString)
 	features = size(last(blocks).pointwise.conv.weight, 1)
 	mlp = size(first(svtr).fc1_weight, 1)
 	config = PPOCRV5Config(size(stem.weight, 1), specs, Dict{String, Any}(), features, dims, depth, 8, mlp, conv4.kernel[2], outputs)
-	PPOCRV5Recogniser(ppocrv5_name(folder), config, LCNetV3Backbone(stem, blocks), neck, head_weight, head_bias, labels, 48,
+	PPOCRV5Recogniser(ppocrv5_name(folder), config, LCNetV3Backbone(stem, identity.(blocks)), neck, head_weight, head_bias, labels, 48,
 		Dict{String, Any}(), read, PPOCRWorkspace[], ReentrantLock(), bytes2hex(open(SHA.sha256, path)))
 end

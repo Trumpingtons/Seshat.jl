@@ -96,12 +96,21 @@ end
 
 (layer::RepDepthwise)(x::Array{Float32, 4}) = layer.norm(layer.conv(x) .+ x .* reshape(layer.pointwise, 1, 1, :, 1) .+ x)
 
-"""Kraken's `SELayer`: each channel scaled by a gate computed from the means of all the channels."""
-struct SqueezeExcitation
-	weight1::Matrix{Float32}
-	bias1::Vector{Float32}
-	weight2::Matrix{Float32}
-	bias2::Vector{Float32}
+"""
+Kraken's `SELayer`: each channel scaled by a gate computed from the means of all the channels. Its arrays are of types
+`M` and `V` (`Matrix{Float32}` and `Vector{Float32}` as it is read).
+"""
+struct SqueezeExcitation{M <: AbstractMatrix, V <: AbstractVector}
+	weight1::M
+	bias1::V
+	weight2::M
+	bias2::V
+	SqueezeExcitation{M, V}(weight1, bias1, weight2, bias2) where {M, V} = new{M, V}(weight1, bias1, weight2, bias2)
+end
+
+function SqueezeExcitation(weight1::AbstractMatrix, bias1::AbstractVector, weight2::AbstractMatrix, bias2::AbstractVector)
+	w1, b1, w2, b2 = layer_storage(weight1), layer_storage(bias1), layer_storage(weight2), layer_storage(bias2)
+	SqueezeExcitation{typeof(w1), typeof(b1)}(w1, b1, w2, b2)
 end
 
 function (layer::SqueezeExcitation)(x::Array{Float32, 4})
@@ -154,7 +163,7 @@ function (stem::BranchStem)(x::Array{Float32, 4})
 end
 
 """
-Buffers that the reading of PP-OCRv6 reuses from line to line, one for each part of the network (`buffer`), grown
+Buffers that the reading of PP-OCRv6 reuses from line to line on the CPU, one for each part of the network (`buffer`), grown
 when a line needs more, so that a page's lines do not allocate their large arrays afresh. One task uses a workspace
 at a time.
 """
@@ -165,6 +174,20 @@ end
 PPOCRWorkspace() = PPOCRWorkspace(Dict{Symbol, Vector{Float32}}())
 
 """
+The workspace of a reading on a device: each buffer asked for a new array of the kind of `like` (a device's
+allocator keeps the memory of the arrays it frees for the next).
+"""
+struct DeviceWorkspace{A <: AbstractArray}
+	like::A
+end
+
+"""A workspace of the reading of PP-OCR's networks, on the CPU ([`PPOCRWorkspace`](@ref)) or on a device ([`DeviceWorkspace`](@ref))."""
+const Workspace = Union{PPOCRWorkspace, DeviceWorkspace}
+
+"""A workspace for arrays of the kind of `like`: the CPU's, its buffers reused, or a device's."""
+workspace_for(like::AbstractArray) = host_array(like) ? PPOCRWorkspace() : DeviceWorkspace(like)
+
+"""
 An array of size `dims` over the buffer `name` of `workspace`, grown when it is too small. It holds the buffer's
 memory without keeping it alive, so it is used only while `workspace` is, and only until `name` is asked for again.
 """
@@ -173,6 +196,8 @@ function buffer(workspace::PPOCRWorkspace, name::Symbol, dims::Vararg{Int, N}) w
 	length(memory) < prod(dims) && resize!(memory, prod(dims))
 	unsafe_wrap(Array, pointer(memory), dims)
 end
+
+buffer(workspace::DeviceWorkspace, name::Symbol, dims::Vararg{Int, N}) where {N} = similar(workspace.like, Float32, dims)
 
 """
 Kraken's `LayerNorm` of the channels of each column of `x` (channels, columns): its `weight` and `bias`, of element type
@@ -207,20 +232,30 @@ end
 """
 Kraken's `SVTRBlock`, a Transformer block: multi-head self-attention over the columns of the line, then an MLP of
 SiLU, each after a layer normalisation and added to its input. `qkv` (three times the channels, channels) gives the
-queries, keys and values of all the heads, `heads` of them; `proj` mixes their outputs.
+queries, keys and values of all the heads, `heads` of them; `proj` mixes their outputs. Its arrays are of types `M` and
+`V` and its layer normalisations of type `L` (`Matrix{Float32}`, `Vector{Float32}` and `LayerNorm32` as it is read).
 """
-struct SVTRBlock
-	norm1::LayerNorm32
-	qkv_weight::Matrix{Float32}
-	qkv_bias::Vector{Float32}
-	proj_weight::Matrix{Float32}
-	proj_bias::Vector{Float32}
+struct SVTRBlock{L <: LayerNorm, M <: AbstractMatrix, V <: AbstractVector}
+	norm1::L
+	qkv_weight::M
+	qkv_bias::V
+	proj_weight::M
+	proj_bias::V
 	heads::Int
-	norm2::LayerNorm32
-	fc1_weight::Matrix{Float32}
-	fc1_bias::Vector{Float32}
-	fc2_weight::Matrix{Float32}
-	fc2_bias::Vector{Float32}
+	norm2::L
+	fc1_weight::M
+	fc1_bias::V
+	fc2_weight::M
+	fc2_bias::V
+	SVTRBlock{L, M, V}(fields...) where {L, M, V} = new{L, M, V}(fields...)
+end
+
+function SVTRBlock(norm1::LayerNorm, qkv_weight::AbstractMatrix, qkv_bias::AbstractVector, proj_weight::AbstractMatrix,
+		proj_bias::AbstractVector, heads::Integer, norm2::LayerNorm, fc1_weight::AbstractMatrix, fc1_bias::AbstractVector,
+		fc2_weight::AbstractMatrix, fc2_bias::AbstractVector)
+	m = layer_storage.((qkv_weight, proj_weight, fc1_weight, fc2_weight))
+	v = layer_storage.((qkv_bias, proj_bias, fc1_bias, fc2_bias))
+	SVTRBlock{typeof(norm1), typeof(m[1]), typeof(v[1])}(norm1, m[1], v[1], m[2], v[2], Int(heads), norm2, m[3], v[3], m[4], v[4])
 end
 
 """
@@ -258,10 +293,21 @@ function layer_norm!(y::AbstractMatrix, norm::LayerNorm, x::AbstractMatrix)
 end
 
 """
+The rows `rows` of `x`: a view of them in the CPU's memory; a copy of them on a device, whose products of matrices
+take whole arrays.
+"""
+row_block(x::Array, rows::UnitRange{Int}) = view(x, rows, :)
+row_block(x::AbstractMatrix, rows::UnitRange{Int}) = x[rows, :]
+
+"""The product of `a` and `b` written into the rows `rows` of `y`: in place in the CPU's memory, copied there on a device."""
+rows_product!(y::Array, rows::UnitRange{Int}, a, b) = LinearAlgebra.mul!(view(y, rows, :), a, b)
+rows_product!(y::AbstractMatrix, rows::UnitRange{Int}, a, b) = (y[rows, :] = a * b; y)
+
+"""
 `block` on `x` (channels, columns), in place, as `SVTRBlock` computes it, in the same order of operations, its arrays
 in the buffers of `workspace`.
 """
-function svtr_block!(x::AbstractMatrix{Float32}, block::SVTRBlock, workspace::PPOCRWorkspace)
+function svtr_block!(x::AbstractMatrix{Float32}, block::SVTRBlock, workspace::Workspace)
 	channels, columns = size(x)
 	normed = layer_norm!(buffer(workspace, :normed, channels, columns), block.norm1, x)
 	qkv = LinearAlgebra.mul!(buffer(workspace, :qkv, size(block.qkv_weight, 1), columns), block.qkv_weight, normed)
@@ -272,11 +318,11 @@ function svtr_block!(x::AbstractMatrix{Float32}, block::SVTRBlock, workspace::PP
 	scale = Float32(size_head^-0.5)
 	for h in 1:block.heads
 		rows = (h - 1) * size_head + 1:h * size_head
-		q = view(qkv, rows, :)
+		q = row_block(qkv, rows)
 		q .*= scale
-		LinearAlgebra.mul!(scores, transpose(view(qkv, channels .+ rows, :)), q)
+		LinearAlgebra.mul!(scores, transpose(row_block(qkv, channels .+ rows)), q)
 		NNlib.softmax!(scores; dims = 1)
-		LinearAlgebra.mul!(view(heads, rows, :), view(qkv, 2channels .+ rows, :), scores)
+		rows_product!(heads, rows, row_block(qkv, 2channels .+ rows), scores)
 	end
 	mixed = LinearAlgebra.mul!(buffer(workspace, :mixed, channels, columns), block.proj_weight, heads)
 	mixed .+= block.proj_bias
@@ -299,13 +345,15 @@ end
 """
 Kraken's `LightSVTRNeck`: the backbone's features reduced to the neck's channels by a convolution of 1 by 1, a
 depthwise convolution along the line added to them, the Transformer blocks over the columns, a layer normalisation, and
-a reduction of the backbone's features by another convolution of 1 by 1 added (`skip`). Gives (channels, columns).
+a reduction of the backbone's features by another convolution of 1 by 1 added (`skip`). Gives (channels, columns). Its
+Transformer blocks are of type `B` and its layer normalisation of type `L`, which a device holds when the network laid
+out for speed reads there; its convolutions, as Kraken's modules compute them, stay in the CPU's memory.
 """
-struct LightSVTR
+struct LightSVTR{B <: SVTRBlock, L <: LayerNorm}
 	reduce::ConvNorm
 	local_conv::ConvNorm
-	blocks::Vector{SVTRBlock}
-	norm::LayerNorm32
+	blocks::Vector{B}
+	norm::L
 	skip::ConvNorm
 end
 
@@ -369,17 +417,26 @@ function folded(norm::BatchNorm)
 end
 
 """The size of the output of a convolution of `kernel` and `stride` (height, width) and `pad` (left, right, top, bottom) on `x` (channels, width, height), with `outputs` channels."""
-function convolution_size(x::Array{Float32, 3}, outputs::Int, kernel::NTuple{2, Int}, stride::NTuple{2, Int}, pad::NTuple{4, Int})
+function convolution_size(x::AbstractArray{Float32, 3}, outputs::Int, kernel::NTuple{2, Int}, stride::NTuple{2, Int}, pad::NTuple{4, Int})
 	_, width, height = size(x)
 	(kh, kw), (sh, sw), (pl, pr, pt, pb) = kernel, stride, pad
 	(outputs, (width + pl + pr - kw) ÷ sw + 1, (height + pt + pb - kh) ÷ sh + 1)
 end
 
-"""A convolution of 1 by 1 with its batch normalisation folded in: `weight` (outputs, inputs), `bias`, `activation`."""
-struct Pointwise
-	weight::Matrix{Float32}
-	bias::Vector{Float32}
+"""
+A convolution of 1 by 1 with its batch normalisation folded in: `weight` (outputs, inputs), `bias`, `activation`, its
+arrays of types `M` and `V` (`Matrix{Float32}` and `Vector{Float32}` as it is read).
+"""
+struct Pointwise{M <: AbstractMatrix, V <: AbstractVector}
+	weight::M
+	bias::V
 	activation::Symbol
+	Pointwise{M, V}(weight, bias, activation) where {M, V} = new{M, V}(weight, bias, activation)
+end
+
+function Pointwise(weight::AbstractMatrix, bias::AbstractVector, activation::Symbol)
+	w, b = layer_storage(weight), layer_storage(bias)
+	Pointwise{typeof(w), typeof(b)}(w, b, activation)
 end
 
 function Pointwise(layer::ConvNorm)
@@ -387,26 +444,33 @@ function Pointwise(layer::ConvNorm)
 	Pointwise(permutedims(reshape(layer.weight, size(layer.weight, 3), size(layer.weight, 4))) .* scale, shift, layer.activation)
 end
 
-"""`layer` on `x` (channels, width, height) into `y`: one product of matrices."""
-function pointwise!(y::Array{Float32, 3}, layer::Pointwise, x::Array{Float32, 3})
+"""`layer` on `x` (channels, width, height) into `y`: one product of matrices, on any device."""
+function pointwise!(y::AbstractArray{Float32, 3}, layer::Pointwise, x::AbstractArray{Float32, 3})
 	LinearAlgebra.mul!(reshape(y, size(y, 1), :), layer.weight, reshape(x, size(x, 1), :))
 	bias_activate!(y, layer.bias, layer.activation)
 end
 
-output_size(layer::Pointwise, x::Array{Float32, 3}) = (size(layer.weight, 1), size(x, 2), size(x, 3))
+output_size(layer::Pointwise, x::AbstractArray{Float32, 3}) = (size(layer.weight, 1), size(x, 2), size(x, 3))
 
-(layer::Pointwise)(x::Array{Float32, 3}) = pointwise!(Array{Float32}(undef, output_size(layer, x)), layer, x)
+(layer::Pointwise)(x::AbstractArray{Float32, 3}) = pointwise!(similar(x, Float32, output_size(layer, x)), layer, x)
 
 """
 A depthwise convolution with its batch normalisation folded in: `weight` (channels, kernel width, kernel height),
-`bias`, `stride` (height, width), `pad` (left, right, top, bottom) and `activation`.
+`bias`, `stride` (height, width), `pad` (left, right, top, bottom) and `activation`, its arrays of types `A` and `V`
+(`Array{Float32, 3}` and `Vector{Float32}` as it is read).
 """
-struct Depthwise
-	weight::Array{Float32, 3}
-	bias::Vector{Float32}
+struct Depthwise{A <: AbstractArray{<:Real, 3}, V <: AbstractVector}
+	weight::A
+	bias::V
 	stride::NTuple{2, Int}
 	pad::NTuple{4, Int}
 	activation::Symbol
+	Depthwise{A, V}(weight, bias, stride, pad, activation) where {A, V} = new{A, V}(weight, bias, stride, pad, activation)
+end
+
+function Depthwise(weight::AbstractArray{<:Real, 3}, bias::AbstractVector, stride::NTuple{2, Int}, pad::NTuple{4, Int}, activation::Symbol)
+	w, b = layer_storage(weight), layer_storage(bias)
+	Depthwise{typeof(w), typeof(b)}(w, b, stride, pad, activation)
 end
 
 function Depthwise(layer::ConvNorm)
@@ -428,7 +492,7 @@ function Depthwise(layer::RepDepthwise)
 	Depthwise(weight, s2 .* t1 .+ t2, layer.conv.stride, layer.conv.pad, :none)
 end
 
-output_size(layer::Depthwise, x::Array{Float32, 3}) =
+output_size(layer::Depthwise, x::AbstractArray{Float32, 3}) =
 	convolution_size(x, size(x, 1), (size(layer.weight, 3), size(layer.weight, 2)), layer.stride, layer.pad)
 
 """`layer` on `x` (channels, width, height) into `y`."""
@@ -438,7 +502,37 @@ function depthwise!(y::Array{Float32, 3}, layer::Depthwise, x::Array{Float32, 3}
 	bias_activate!(y, layer.bias, layer.activation)
 end
 
-(layer::Depthwise)(x::Array{Float32, 3}) = depthwise!(Array{Float32}(undef, output_size(layer, x)), layer, x)
+"""
+`layer` on `x` (channels, width, height) into `y` on a device: for each place of the kernel, its weights times the
+values of the padded map it meets at every output ([`each_place`](@ref)), added to the output, by broadcasts.
+"""
+function depthwise!(y::AbstractArray{Float32, 3}, layer::Depthwise, x::AbstractArray{Float32, 3})
+	fill!(y, 0.0f0)
+	kernel = (size(layer.weight, 3), size(layer.weight, 2))
+	each_place(x, size(y, 2), size(y, 3), kernel, layer.stride, layer.pad) do j, i, values
+		y .+= view(layer.weight, :, j:j, i:i) .* values
+	end
+	bias_activate!(y, layer.bias, layer.activation)
+end
+
+(layer::Depthwise)(x::AbstractArray{Float32, 3}) = depthwise!(similar(x, Float32, output_size(layer, x)), layer, x)
+
+"""
+For each place of a kernel of `kernel` (height, width), the column `j` and row `i` of the place and the values of `x`
+(channels, width, height), padded with zeros by `pad` (left, right, top, bottom), that it meets at each of
+`out_width` by `out_height` outputs at `stride` (height, width), a strided view of the padded map, given to
+`f(j, i, values)`; on any device, as [`shifted_convolution`](@ref) takes them.
+"""
+function each_place(f, x::AbstractArray{Float32, 3}, out_width::Int, out_height::Int, kernel::NTuple{2, Int}, stride::NTuple{2, Int},
+		pad::NTuple{4, Int})
+	channels, width, height = size(x)
+	(kh, kw), (sh, sw), (pl, pr, pt, pb) = kernel, stride, pad
+	padded = fill!(similar(x, channels, width + pl + pr, height + pt + pb), 0.0f0)
+	view(padded, :, pl + 1:pl + width, pt + 1:pt + height) .= x
+	for i in 1:kh, j in 1:kw
+		f(j, i, view(padded, :, kernel_places(j, sw, out_width), kernel_places(i, sh, out_height)))
+	end
+end
 
 """
 The sums of the taps of the kernel `w` (channels, kernel width, kernel height) for channel `c` of `N` outputs side by
@@ -523,15 +617,23 @@ end
 """
 A full convolution with its batch normalisation folded in, run as products: `weight` (outputs, inputs of all the
 places of the kernel, place by place, the channels of a place together), `kernel` and `stride` (height, width), `pad`
-(left, right, top, bottom) and `activation`.
+(left, right, top, bottom) and `activation`, its arrays of types `M` and `V` (`Matrix{Float32}` and `Vector{Float32}`
+as it is read).
 """
-struct Dense
-	weight::Matrix{Float32}
-	bias::Vector{Float32}
+struct Dense{M <: AbstractMatrix, V <: AbstractVector}
+	weight::M
+	bias::V
 	kernel::NTuple{2, Int}
 	stride::NTuple{2, Int}
 	pad::NTuple{4, Int}
 	activation::Symbol
+	Dense{M, V}(weight, bias, kernel, stride, pad, activation) where {M, V} = new{M, V}(weight, bias, kernel, stride, pad, activation)
+end
+
+function Dense(weight::AbstractMatrix, bias::AbstractVector, kernel::NTuple{2, Int}, stride::NTuple{2, Int}, pad::NTuple{4, Int},
+		activation::Symbol)
+	w, b = layer_storage(weight), layer_storage(bias)
+	Dense{typeof(w), typeof(b)}(w, b, kernel, stride, pad, activation)
 end
 
 function Dense(layer::ConvNorm)
@@ -541,13 +643,13 @@ function Dense(layer::ConvNorm)
 	Dense(weight, shift, (kh, kw), layer.stride, layer.pad, layer.activation)
 end
 
-output_size(layer::Dense, x::Array{Float32, 3}) = convolution_size(x, size(layer.weight, 1), layer.kernel, layer.stride, layer.pad)
+output_size(layer::Dense, x::AbstractArray{Float32, 3}) = convolution_size(x, size(layer.weight, 1), layer.kernel, layer.stride, layer.pad)
 
 """
 `layer` on `x` (channels, width, height) into `y`: the patches of a block of output rows copied side by side into the
 buffer `:patch` of `workspace`, then one product.
 """
-function dense!(y::Array{Float32, 3}, layer::Dense, x::Array{Float32, 3}, workspace::PPOCRWorkspace)
+function dense!(y::Array{Float32, 3}, layer::Dense, x::Array{Float32, 3}, workspace::Workspace)
 	channels, width, height = size(x)
 	kh, kw = layer.kernel
 	sh, sw = layer.stride
@@ -575,7 +677,25 @@ function dense!(y::Array{Float32, 3}, layer::Dense, x::Array{Float32, 3}, worksp
 	bias_activate!(y, layer.bias, layer.activation)
 end
 
-(layer::Dense)(x::Array{Float32, 3}) = dense!(Array{Float32}(undef, output_size(layer, x)), layer, x, PPOCRWorkspace())
+"""
+`layer` on `x` (channels, width, height) into `y` on a device: for each place of the kernel, the values of the padded
+map it meets at every output ([`each_place`](@ref)) side by side, times the place's weights, one product added to the
+output.
+"""
+function dense!(y::AbstractArray{Float32, 3}, layer::Dense, x::AbstractArray{Float32, 3}, workspace::Workspace)
+	channels = size(x, 1)
+	_, kw = layer.kernel
+	out = reshape(fill!(y, 0.0f0), size(y, 1), :)
+	values = buffer(workspace, :patch, channels, size(y, 2), size(y, 3))
+	each_place(x, size(y, 2), size(y, 3), layer.kernel, layer.stride, layer.pad) do j, i, places
+		values .= places
+		offset = channels * ((j - 1) + kw * (i - 1))
+		LinearAlgebra.mul!(out, layer.weight[:, offset + 1:offset + channels], reshape(values, channels, :), true, true)
+	end
+	bias_activate!(y, layer.bias, layer.activation)
+end
+
+(layer::Dense)(x::AbstractArray{Float32, 3}) = dense!(similar(x, Float32, output_size(layer, x)), layer, x, workspace_for(x))
 
 """
 The max pooling of 2 by 2 and stride 1 of `x` (channels, width, height), padded at the right and the bottom with
@@ -592,29 +712,60 @@ function same_maxpool!(y::Array{Float32, 3}, x::Array{Float32, 3})
 	y
 end
 
-same_maxpool(x::Array{Float32, 3}) = same_maxpool!(similar(x), x)
+"""
+The max pooling of `same_maxpool!` on a device: the larger of each value and the one at its right (itself at the
+last column), then of each of those and the one below it (itself at the last row), by broadcasts; the same values,
+the largest of the same four.
+"""
+function same_maxpool!(y::AbstractArray{Float32, 3}, x::AbstractArray{Float32, 3})
+	channels, width, height = size(x)
+	across = copy(x)
+	width > 1 && (view(across, :, 1:width - 1, :) .= max.(view(x, :, 1:width - 1, :), view(x, :, 2:width, :)))
+	out = view(y, 1:channels, :, :)
+	out .= across
+	height > 1 && (view(out, :, :, 1:height - 1) .= max.(view(across, :, :, 1:height - 1), view(across, :, :, 2:height)))
+	y
+end
 
-"""`layer` on `x` (channels, width, height), in place."""
-function squeeze_excite!(x::Array{Float32, 3}, layer::SqueezeExcitation)
+same_maxpool(x::AbstractArray{Float32, 3}) = same_maxpool!(similar(x), x)
+
+"""`layer` on `x` (channels, width, height), in place, on any device."""
+function squeeze_excite!(x::AbstractArray{Float32, 3}, layer::SqueezeExcitation)
 	means = vec(sum(x; dims = (2, 3))) ./ Float32(size(x, 2) * size(x, 3))
 	gate = ppocr_activate(layer.weight2 * NNlib.relu.(layer.weight1 * means .+ layer.bias1) .+ layer.bias2, :hardsigmoid)
 	x .*= gate
 end
 
-squeeze_excite(layer::SqueezeExcitation, x::Array{Float32, 3}) = squeeze_excite!(copy(x), layer)
+squeeze_excite(layer::SqueezeExcitation, x::AbstractArray{Float32, 3}) = squeeze_excite!(copy(x), layer)
 
-"""A block of the backbone, laid out for speed (`LCNetBlock`)."""
-struct FastBlock
-	token::Depthwise
-	se::Union{SqueezeExcitation, Nothing}
-	expand::Pointwise
-	compress::Pointwise
-	residual::Bool
+"""
+The types of the layers laid out for speed whose arrays are of the kinds of `weight` and `bias`, so that a layer that
+may be absent (a squeeze-and-excitation, a downsampling) has a type of the same arrays as the others.
+"""
+function fast_layer_types(weight::AbstractMatrix, bias::AbstractVector)
+	M, V, A = typeof(weight), typeof(bias), typeof(similar(weight, 0, 0, 0))
+	(dense = Dense{M, V}, pointwise = Pointwise{M, V}, depthwise = Depthwise{A, V}, se = SqueezeExcitation{M, V})
 end
+
+"""
+A block of the backbone, laid out for speed (`LCNetBlock`): its token mixer (`token`, of type `D`), its
+squeeze-and-excitation (`se`, of type `S`, or `nothing`) and its channel mixer (`expand` and `compress`, of type `P`).
+"""
+struct FastBlock{D <: Depthwise, S <: SqueezeExcitation, P <: Pointwise}
+	token::D
+	se::Union{S, Nothing}
+	expand::P
+	compress::P
+	residual::Bool
+	FastBlock{D, S, P}(token, se, expand, compress, residual) where {D, S, P} = new{D, S, P}(token, se, expand, compress, residual)
+end
+
+FastBlock(token::Depthwise, se::Union{SqueezeExcitation, Nothing}, expand::Pointwise, compress::Pointwise, residual::Bool) =
+	FastBlock{typeof(token), fast_layer_types(expand.weight, expand.bias).se, typeof(expand)}(token, se, expand, compress, residual)
 
 FastBlock(block::LCNetBlock) = FastBlock(Depthwise(block.token), block.se, Pointwise(block.expand), Pointwise(block.compress), block.residual)
 
-function (block::FastBlock)(x::Array{Float32, 3})
+function (block::FastBlock)(x::AbstractArray{Float32, 3})
 	x = block.token(x)
 	block.se === nothing || squeeze_excite!(x, block.se)
 	y = block.compress(block.expand(x))
@@ -625,7 +776,7 @@ end
 `block` on `x` (channels, width, height), the buffer `name` of `workspace`, its output written over it: the token
 mixer into the buffer `:token`, the channel mixer's hidden channels into `:hidden`.
 """
-function block!(block::FastBlock, x::Array{Float32, 3}, name::Symbol, workspace::PPOCRWorkspace)
+function block!(block::FastBlock, x::AbstractArray{Float32, 3}, name::Symbol, workspace::Workspace)
 	token = depthwise!(buffer(workspace, :token, output_size(block.token, x)...), block.token, x)
 	block.se === nothing || squeeze_excite!(token, block.se)
 	hidden = pointwise!(buffer(workspace, :hidden, output_size(block.expand, token)...), block.expand, token)
@@ -633,14 +784,17 @@ function block!(block::FastBlock, x::Array{Float32, 3}, name::Symbol, workspace:
 	block.residual ? (y .+= token) : y
 end
 
-"""The network of a `PPOCRRecogniser`, laid out for speed."""
-struct FastNetwork
-	stem::NTuple{4, Dense}
-	stem4::Pointwise
-	blocks::Vector{FastBlock}
-	reduce::Pointwise
-	local_conv::Depthwise
-	skip::Pointwise
+"""
+The network of a `PPOCRRecogniser`, laid out for speed: its convolutions of types `C` (`Dense`), `P` (`Pointwise`) and
+`D` (`Depthwise`), and its blocks of type `B`.
+"""
+struct FastNetwork{C <: Dense, P <: Pointwise, B <: FastBlock, D <: Depthwise}
+	stem::NTuple{4, C}
+	stem4::P
+	blocks::Vector{B}
+	reduce::P
+	local_conv::D
+	skip::P
 end
 
 FastNetwork(stem::BranchStem, blocks::Vector{LCNetBlock}, neck::LightSVTR) =
@@ -660,26 +814,36 @@ a time, guarded by `workspaces_lock`), kept from page to page until [`free_buffe
 checksum of the file it was read from (`sha256`, empty when unknown), the counts of training batches of its batch
 normalisations (`counts`, by the names of their tensors), which it does not use but saves again; and how it reads a
 line (`reading`): `:kraken`, as Kraken prepares the lines of a model it saved, or `:paddleocr`, as PaddleOCR prepares
-them for a model PaddlePaddle published.
+them for a model PaddlePaddle published. Its neck is of type `N`, its head's arrays of types `M` and `V` and its
+network laid out for speed of type `F`, which a device holds when the model reads there; its backbone as Kraken's
+modules compute it stays in the CPU's memory.
 """
-struct PPOCRRecogniser <: AbstractRecogniser
+struct PPOCRRecogniser{N <: LightSVTR, M <: AbstractMatrix, V <: AbstractVector, F <: FastNetwork} <: AbstractRecogniser
 	variant::String
 	stem::BranchStem
 	blocks::Vector{LCNetBlock}
-	neck::LightSVTR
-	head_weight::Matrix{Float32}
-	head_bias::Vector{Float32}
+	neck::N
+	head_weight::M
+	head_bias::V
 	codec::Vector{String}
 	height::Int
 	metadata::Dict{String, Any}
 	prefix::String
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
-	fast::FastNetwork
+	fast::F
 	workspaces::Vector{PPOCRWorkspace}
 	workspaces_lock::ReentrantLock
 	sha256::String
 	counts::Dict{String, Int64}
 	reading::Symbol
+	PPOCRRecogniser{N, M, V, F}(fields...) where {N, M, V, F} = new{N, M, V, F}(fields...)
+end
+
+function PPOCRRecogniser(variant, stem, blocks, neck::LightSVTR, head_weight::AbstractMatrix, head_bias::AbstractVector, codec, height,
+		metadata, prefix, tensors, fast::FastNetwork, workspaces, workspaces_lock, sha256, counts, reading)
+	w, b = layer_storage(head_weight), layer_storage(head_bias)
+	PPOCRRecogniser{typeof(neck), typeof(w), typeof(b), typeof(fast)}(variant, stem, blocks, neck, w, b, codec, height, metadata, prefix,
+		tensors, fast, workspaces, workspaces_lock, sha256, counts, reading)
 end
 
 function Base.show(io::IO, model::PPOCRRecogniser)
@@ -801,19 +965,22 @@ column of the backbone's output is kept: Kraken 7.2 computes the length of the o
 the neck's local convolution, its attention and the text read, and scales the positions of the characters by the
 shorter length.
 """
-function ppocr_probabilities(model::PPOCRRecogniser, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace = PPOCRWorkspace())
-	seq = ppocr_sequence(model.fast, model.neck, x, workspace)
-	logits = LinearAlgebra.mul!(buffer(workspace, :logits, size(model.head_weight, 1), size(seq, 2)), model.head_weight, seq)
+function ppocr_probabilities(model::PPOCRRecogniser, x::AbstractArray{Float32, 3}, workspace::Workspace = PPOCRWorkspace(),
+		neck_workspace::Workspace = workspace)
+	seq = ppocr_sequence(model.fast, model.neck, x, workspace, neck_workspace)
+	logits = LinearAlgebra.mul!(buffer(neck_workspace, :logits, size(model.head_weight, 1), size(seq, 2)), model.head_weight, seq)
 	logits .+= model.head_bias
 	NNlib.softmax!(similar(logits), logits; dims = 1)
 end
 
 """
 The output of the neck (channels, columns) for the prepared line `x` (width, height, 3), by the network laid out for
-speed `net` and the Transformer blocks and layer normalisation of `neck`, in the buffer `:norm` of `workspace`, as
-[`ppocr_probabilities`](@ref) reads it before the head.
+speed `net` and the Transformer blocks and layer normalisation of `neck`, in the buffers of `workspace`, the Transformer
+blocks' and the normalisation's in those of `neck_workspace` (the same, unless `neck` is on another device than
+`net`), the output in its buffer `:norm`, as [`ppocr_probabilities`](@ref) reads it before the head.
 """
-function ppocr_sequence(net::FastNetwork, neck::LightSVTR, x::AbstractArray{Float32, 3}, workspace::PPOCRWorkspace)
+function ppocr_sequence(net::FastNetwork, neck::LightSVTR, x::AbstractArray{Float32, 3}, workspace::Workspace,
+		neck_workspace::Workspace = workspace)
 	stem1, stem2a, stem2b, stem3 = net.stem
 	input = permutedims!(buffer(workspace, :input, size(x, 3), size(x, 1), size(x, 2)), x, (3, 1, 2))
 	a = dense!(buffer(workspace, :stem1, output_size(stem1, input)...), stem1, input, workspace)
@@ -828,22 +995,42 @@ function ppocr_sequence(net::FastNetwork, neck::LightSVTR, x::AbstractArray{Floa
 		y = block!(block, y, :features, workspace)
 	end
 	# the average of the whole height and 2 columns: one column of features for every 8 pixels of the line
-	channels, width, height = size(y)
+	features = column_pair_means(y, size(y, 3), workspace)
+	z = pointwise!(buffer(workspace, :reduce, output_size(net.reduce, features)...), net.reduce, features)
+	z .+= depthwise!(buffer(workspace, :local, output_size(net.local_conv, z)...), net.local_conv, z)
+	seq = reshape(z, size(z, 1), size(z, 2))
+	skip = pointwise!(buffer(workspace, :skip, output_size(net.skip, features)...), net.skip, features)
+	# the Transformer blocks on a device of their own: the columns and the skip moved there
+	if neck_workspace !== workspace
+		seq, skip = as_kind_of(neck.norm.weight, seq), as_kind_of(neck.norm.weight, skip)
+	end
+	for block in neck.blocks
+		svtr_block!(seq, block, neck_workspace)
+	end
+	seq = layer_norm!(buffer(neck_workspace, :norm, size(seq)...), neck.norm, seq)
+	seq .+= reshape(skip, size(seq))
+end
+
+"""
+The average of the first `rows` rows and of each 2 columns of `y` (channels, width, height), a last odd column left
+out, in the buffer `:pooled` of `workspace` (channels, width ÷ 2, 1): on the CPU, each sum in the order of the rows
+and the columns; on a device, by a sum over the dimensions of the pairs.
+"""
+function column_pair_means(y::Array{Float32, 3}, rows::Int, workspace::Workspace)
+	channels, width, _ = size(y)
 	features = fill!(buffer(workspace, :pooled, channels, width ÷ 2, 1), 0.0f0)
-	@inbounds for t in 1:width ÷ 2, h in 1:height, j in 1:2
+	@inbounds for t in 1:width ÷ 2, h in 1:rows, j in 1:2
 		@simd for c in 1:channels
 			features[c, t, 1] += y[c, 2(t - 1) + j, h]
 		end
 	end
-	features ./= Float32(2height)
-	z = pointwise!(buffer(workspace, :reduce, output_size(net.reduce, features)...), net.reduce, features)
-	z .+= depthwise!(buffer(workspace, :local, output_size(net.local_conv, z)...), net.local_conv, z)
-	seq = reshape(z, size(z, 1), size(z, 2))
-	for block in neck.blocks
-		svtr_block!(seq, block, workspace)
-	end
-	seq = layer_norm!(buffer(workspace, :norm, size(seq)...), neck.norm, seq)
-	seq .+= reshape(pointwise!(buffer(workspace, :skip, output_size(net.skip, features)...), net.skip, features), size(seq))
+	features ./= Float32(2rows)
+end
+
+function column_pair_means(y::AbstractArray{Float32, 3}, rows::Int, workspace::Workspace)
+	channels, width, _ = size(y)
+	pairs = reshape(y[:, 1:2(width ÷ 2), 1:rows], channels, 2, width ÷ 2, rows)
+	reshape(sum(pairs; dims = (2, 4)), channels, width ÷ 2, 1) ./ Float32(2rows)
 end
 
 # PPOCRRecogniser's methods of the interface of a recognition model (see AbstractRecogniser)
@@ -885,7 +1072,17 @@ take_workspace(model::PPOCRRecogniser) =
 """`workspace` back into `model`'s pool."""
 give_back(model::PPOCRRecogniser, workspace::PPOCRWorkspace) = lock(() -> push!(model.workspaces, workspace), model.workspaces_lock)
 
+"""Whether `model` reads wholly in the CPU's memory, its backbone and its neck and head."""
+reads_on_host(model::PPOCRRecogniser) = host_array(layer_array(model.fast)) && host_array(model.head_weight)
+
+"""An array the network laid out for speed holds, of the kind of all of its arrays."""
+layer_array(net::FastNetwork) = net.stem4.weight
+
 function network_output(model::PPOCRRecogniser, input::AbstractArray{Float32, 3})
+	if !reads_on_host(model)
+		backbone, neck = workspace_for(layer_array(model.fast)), workspace_for(model.head_weight)
+		return GC.@preserve backbone neck on_host(ppocr_probabilities(model, as_kind_of(layer_array(model.fast), input), backbone, neck))
+	end
 	workspace = take_workspace(model)
 	try
 		ppocr_probabilities(model, input, workspace)
@@ -900,6 +1097,8 @@ pool that it reuses from line to line, the widest lines first, so that its buffe
 the first.
 """
 function network_outputs(model::PPOCRRecogniser, inputs::AbstractVector)
+	# on a device one line after another, each its own arrays
+	reads_on_host(model) || return Matrix{Float32}[network_output(model, x) for x in inputs]
 	outputs = Vector{Matrix{Float32}}(undef, length(inputs))
 	order = sortperm(inputs; by = x -> size(x, 1), rev = true)
 	next = Threads.Atomic{Int}(1)

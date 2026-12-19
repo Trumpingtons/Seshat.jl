@@ -101,7 +101,8 @@ type, the types of its arrays) are moved; the others, such as the tables that pr
 """
 const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCRDecoderLayer, TrOCRNetwork, TrOCRRecogniser,
 	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser, Convolution, GroupNorm, LSTMDirection,
-	BidirectionalLSTM, Linear}
+	BidirectionalLSTM, Linear, Pointwise, Depthwise, Dense, SqueezeExcitation, SVTRBlock, LightSVTR, FastBlock, FastNetwork,
+	PPOCRRecogniser, LearnableRep, LCNetV3Block, LCNetV3Backbone, SVTREncoder, PPOCRV5Recogniser, HGLayer, HGBlock, HGStage, HGNetV2}
 
 """
 The models whose network is a vector of layers read in turn (`layers`, of `network.jl`): Kraken's recognition models,
@@ -149,6 +150,8 @@ function adapt_type(to, P)
 		dims = ntuple(Returns(0), ndims(P))
 		return typeof(Adapt.adapt(to, applicable(P, undef, dims...) ? P(undef, dims...) : Array{eltype(P)}(undef, dims...)))
 	end
+	# a struct's type of free parameters (the element type of a vector of layers of several types) as any of the struct
+	P isa UnionAll && P <: DeviceStructs && return Base.typename(Base.unwrap_unionall(P)).wrapper
 	P isa Type && P <: DeviceStructs && return Base.typename(P).wrapper{map(Q -> adapt_type(to, Q), Tuple(P.parameters))...}
 	P
 end
@@ -165,11 +168,12 @@ runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || o
 """
 	on_gpus(model, task::Symbol) -> Bool
 
-Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR and PaddleOCR-VL models,
-Kraken's recognition models, PyLaia's, the CRNNs and BLLA read there.
+Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR, PaddleOCR-VL, PP-OCRv6 and
+PP-OCRv5 recognition models, Kraken's recognition models, PyLaia's, the CRNNs and BLLA read there.
 """
 on_gpus(model, task::Symbol) = false
-on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels}, task::Symbol) = task === :reading
+on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels, PPOCRRecogniser, PPOCRV5Recogniser}, task::Symbol) =
+	task === :reading
 
 """
 	components(model) -> Tuple{Vararg{Symbol}}
@@ -178,10 +182,13 @@ The parts of `model` that can each be held and read on a device of their own, as
 :cpu)` names them: a TrOCR model's `encoder` (the Vision Transformer) and `decoder` (the decoder of tokens, with its
 attention to the image); a PaddleOCR-VL model's `encoder` (the vision encoder and the projector) and `decoder` (the
 language model); Kraken's recognition models', PyLaia's and the CRNNs' `convolutions` (the layers before the first
-LSTM layer) and `recurrent` (that layer and those after it); none for a model held whole on one device, as BLLA. They
-are those of its network's [`network_components`](@ref), or of its layers.
+LSTM layer) and `recurrent` (that layer and those after it); a PP-OCRv6 or PP-OCRv5 recognition model's `backbone`
+(its convolutions, PP-OCRv6's neck's among them) and `neck` (the neck's Transformer blocks and the rest of the neck,
+with the head); none for a model held whole on one device, as BLLA. They are those of the
+[`network_components`](@ref) of its network, or of the model itself when it has no network of its own, or of its
+layers.
 """
-components(model) = hasfield(typeof(model), :network) ? keys(network_components(model.network)) : ()
+components(model) = keys(network_components(split_part(model)))
 components(model::Union{LineRecogniser, PyLaiaRecogniser}) = (:convolutions, :recurrent)
 
 """
@@ -194,11 +201,18 @@ parameters from them.
 """
 network_components(network) = NamedTuple()
 
+"""The struct of `model` that is split by component: its `network`, or the model itself when it has none."""
+split_part(model) = hasfield(typeof(model), :network) ? model.network : model
+
 network_components(::TrOCRNetwork) = (encoder = (:patch_weight, :patch_bias, :cls, :position, :blocks, :norm, :registers,
 	:table, :rope), decoder = :rest)
 
 network_components(::PaddleOCRVLNetwork) = (encoder = (:patch_weight, :patch_bias, :position, :vision_layers, :post_norm,
 	:pre_norm, :linear1_weight, :linear1_bias, :linear2_weight, :linear2_bias), decoder = :rest)
+
+network_components(::PPOCRRecogniser) = (backbone = (:fast,), neck = :rest)
+
+network_components(::PPOCRV5Recogniser) = (backbone = (:backbone,), neck = :rest)
 
 """
 	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
@@ -248,6 +262,7 @@ end
 their time and bytes counted in [`transfers`](@ref): its network split ([`split_network`](@ref)), the rest of it as it is.
 """
 function to_components(devices::NamedTuple, model)
+	hasfield(typeof(model), :network) || return split_network(model, devices)
 	network = split_network(model.network, devices)
 	Base.typename(typeof(model)).wrapper((name === :network ? network : getfield(model, name) for name in fieldnames(typeof(model)))...)
 end
