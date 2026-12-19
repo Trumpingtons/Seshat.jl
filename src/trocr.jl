@@ -716,6 +716,108 @@ function renew!(cache::TrOCRCache, network::TrOCRNetwork, encoded::AbstractMatri
 end
 
 """
+	TrOCRGroupCache(network, lines, beams, places, image_places)
+
+The caches of a group of `lines` lines read together on a device, in one array for all of them, so that each step
+attends with every line, beam and head at once ([`device_attention!`](@ref)): of each layer `l`, `keys[l]` and
+`values[l]` (width, `places` at first, more as the texts grow, beams × lines), those of the tokens written, of the first
+`length` places, the beams of
+each line together, line after line; and `memory_keys[l]` and `memory_values[l]` (width, `image_places`, lines), those
+of the images. `order` is the beam each column takes its cache from after the step, and `spare`, of the size of
+`keys[l]`, the array the beams are gathered into ([`reorder!`](@ref)). Made of zeros of the kind of the network's
+weights.
+"""
+mutable struct TrOCRGroupCache{A <: AbstractArray{<:Any, 3}}
+	keys::Vector{A}
+	values::Vector{A}
+	memory_keys::Vector{A}
+	memory_values::Vector{A}
+	spare::A
+	order::Vector{Int}
+	length::Int
+end
+
+function TrOCRGroupCache(network::TrOCRNetwork, lines::Int, beams::Int, places::Int, image_places::Int)
+	like, layers = network.embedding, length(network.layers)
+	width = size(like, 1)
+	room() = zeros_like(like, width, places, beams * lines)
+	image() = zeros_like(like, width, image_places, lines)
+	TrOCRGroupCache([room() for _ in 1:layers], [room() for _ in 1:layers], [image() for _ in 1:layers], [image() for _ in 1:layers],
+		room(), collect(1:beams * lines), 0)
+end
+
+"""`group` made the caches of the lines encoded as `encodings`, one for each of its lines: the keys and values of their images written."""
+function renew!(group::TrOCRGroupCache, network::TrOCRNetwork, encodings::AbstractVector{<:AbstractMatrix})
+	group.length = 0
+	group.order .= eachindex(group.order)
+	for (k, encoded) in enumerate(encodings)
+		encoded = bridged(network, as_kind_of(network.embedding, encoded))
+		for (l, layer) in enumerate(network.layers)
+			project!(view(group.memory_keys[l], :, :, k), layer.cross_attention.k_weight, layer.cross_attention.k_bias, encoded)
+			project!(view(group.memory_values[l], :, :, k), layer.cross_attention.v_weight, layer.cross_attention.v_bias, encoded)
+		end
+	end
+	group
+end
+
+"""
+The caches of each column of `group` taken from the column `group.order` names, the places written of each array of keys
+or values copied into `spare`, which then takes the place of the array copied, which becomes the spare; nothing when
+each column continues itself. `order` is then each column again.
+"""
+function reorder!(group::TrOCRGroupCache)
+	group.order == eachindex(group.order) && return group
+	# the places written alone, each column's a block of its own, copied as one: those after them are written before a
+	# step reads them; on a device as fast as a kernel of the copies, 30 times as fast as a gather by an array of indices
+	rows, room = size(first(group.keys), 1), size(first(group.keys), 2)
+	block = rows * group.length
+	for arrays in (group.keys, group.values), l in eachindex(arrays)
+		for (c, f) in enumerate(group.order)
+			copyto!(group.spare, (c - 1) * rows * room + 1, arrays[l], (f - 1) * rows * room + 1, block)
+		end
+		arrays[l], group.spare = group.spare, arrays[l]
+	end
+	group.order .= eachindex(group.order)
+	group
+end
+
+"""
+Room in `group` for `places` places of every column, twice as many when it has too few, the places written copied: as
+on the CPU ([`make_room!`](@ref) of a cache), the attention of each step then reads the places of the text so far, not
+those of the longest text, and a reorder copies as few.
+"""
+function make_room!(group::TrOCRGroupCache, places::Int)
+	rows, room, columns = size(first(group.keys))
+	room >= places && return group
+	longer = max(places, 2room)
+	written = 1:group.length
+	for arrays in (group.keys, group.values), l in eachindex(arrays)
+		grown = zeros_like(arrays[l], rows, longer, columns)
+		view(grown, :, written, :) .= view(arrays[l], :, written, :)
+		arrays[l] = grown
+	end
+	group.spare = zeros_like(group.spare, rows, longer, columns)
+	group
+end
+
+# The lines of caches, and the beam search's bookkeeping, alike for a vector of caches, one for each line, and a group's
+line_count(caches::AbstractVector) = length(caches)
+line_count(group::TrOCRGroupCache) = size(first(group.memory_keys), 3)
+# the caches of the lines `stepped`; a group steps all its lines
+stepped_caches(caches::AbstractVector, stepped) = view(caches, stepped)
+stepped_caches(group::TrOCRGroupCache, stepped) = group
+# line `i`'s beams to take their caches from its beams `from`: at once for a cache of its own; for a group's, once all its
+# lines are searched (`apply_reorder!`)
+reorder_line!(caches::AbstractVector, i::Int, from::AbstractVector{Int}, places::Int) = reorder!(caches[i].text, from, places)
+function reorder_line!(group::TrOCRGroupCache, i::Int, from::AbstractVector{Int}, ::Int)
+	beams = length(from)
+	view(group.order, (i - 1) * beams + 1:i * beams) .= (i - 1) * beams .+ from
+	group
+end
+apply_reorder!(::AbstractVector) = nothing
+apply_reorder!(group::TrOCRGroupCache) = reorder!(group)
+
+"""
 The encoding `encoded` as the decoder's attention to the image takes it: through the layer from the encoder's width to
 the decoder's (`enc_to_dec_proj`) when the network has one, else as it is.
 """
@@ -803,6 +905,25 @@ function trocr_step!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork
 				scores = buffers.cross_scores)
 		end
 	end
+	trocr_decoder_forward(network, tokens, places, attend_tokens!, attend_image!; buffers)
+end
+
+# A step of the lines of a group on a device: the keys and values of every column written at once, and every line's beams
+# and heads attending at once, to their own tokens and to their own image
+function trocr_step!(group::TrOCRGroupCache, network::TrOCRNetwork, tokens::AbstractVector{Int}, position::Int, beams::Int;
+		buffers::TrOCRBuffers)
+	places = [t == network.padding_token ? network.padding_token + 1 : position + positions_offset(network) for t in tokens]
+	make_room!(group, position + 1)
+	group.length = position + 1
+	size_head = size(buffers.x, 1) ÷ first(network.layers).self_attention.heads
+	function attend_tokens!(heads, q, keys, values, l)
+		view(group.keys[l], :, position + 1, :) .= keys
+		view(group.values[l], :, position + 1, :) .= values
+		device_attention!(heads, q, group.keys[l], group.values[l], network.layers[l].self_attention.heads, size_head;
+			visible = position + 1)
+	end
+	attend_image!(heads, q, l) =
+		device_attention!(heads, q, group.memory_keys[l], group.memory_values[l], network.layers[l].cross_attention.heads, size_head)
 	trocr_decoder_forward(network, tokens, places, attend_tokens!, attend_image!; buffers)
 end
 
@@ -1074,11 +1195,11 @@ searched. On the CPU each step is of the lines still searching; on a device, of 
 over given padding tokens, so that the steps' arrays keep one shape, and only the outputs of the lines still
 searching come back.
 """
-function trocr_generate_lines!(caches::AbstractVector{<:TrOCRCache}, network::TrOCRNetwork, generation::NamedTuple, buffers::TrOCRBuffers;
-		lines::Int = length(caches))
+function trocr_generate_lines!(caches::Union{AbstractVector{<:TrOCRCache}, TrOCRGroupCache}, network::TrOCRNetwork, generation::NamedTuple,
+		buffers::TrOCRBuffers; lines::Int = line_count(caches))
 	B = generation.beams
 	fixed = !host_array(network.embedding)
-	searches = [TrOCRSearch(network, generation) for _ in caches]
+	searches = [TrOCRSearch(network, generation) for _ in 1:line_count(caches)]
 	foreach(s -> s.done = true, view(searches, lines + 1:length(searches)))
 	while true
 		searching = findall(s -> !s.done, searches)
@@ -1087,12 +1208,13 @@ function trocr_generate_lines!(caches::AbstractVector{<:TrOCRCache}, network::Tr
 		# the lines start together, so that the token of each is at the same place
 		current = searches[first(searching)].current
 		tokens = reduce(vcat, [searches[i].done ? fill(network.pad, B) : searches[i].running[current, :] for i in stepped])
-		logits = trocr_step!(view(caches, stepped), network, tokens, current - 1, B; buffers)
+		logits = trocr_step!(stepped_caches(caches, stepped), network, tokens, current - 1, B; buffers)
 		logits = host_logits(logits, fixed ? reduce(vcat, [(i - 1) * B + 1:i * B for i in searching]) : axes(logits, 2))
 		for (k, i) in enumerate(searching)
 			from = advance!(searches[i], view(logits, :, (k - 1) * B + 1:k * B), network, generation)
-			reorder!(caches[i].text, from, current)
+			reorder_line!(caches, i, from, current)
 		end
+		apply_reorder!(caches)
 	end
 	[best_text(s, network, generation) for s in view(searches, 1:lines)]
 end
@@ -1286,19 +1408,27 @@ function trocr_read_lines(network::TrOCRNetwork, generation::NamedTuple, inputs:
 	encoder = TrOCREncoderBuffers(network, lines)
 	decoder = TrOCRBuffers(network, lines * generation.beams, generation.beams, size(encoder.scores, 1), generation.max_length)
 	caches = trocr_cache_type(network)[]
+	# a decoder on a device: one cache for the lines of each group, made once
+	group = nothing
 	blank = zeros(Float32, network.width, network.height, 3)
-	for group in Iterators.partition(eachindex(inputs), together)
-		images = [trocr_input(network, inputs[i]) for i in group]
+	for lines_of in Iterators.partition(eachindex(inputs), together)
+		images = [trocr_input(network, inputs[i]) for i in lines_of]
 		fixed && (images = padded_group(images, together, blank))
 		encodings = trocr_encode(network, images; buffers = encoder)
 		# a decoder on the CPU decodes the lines of the group alone, without the padding
-		decoded = decoding ? length(encodings) : length(group)
-		for (k, encoded) in enumerate(view(encodings, 1:decoded))
-			k > length(caches) ? push!(caches, TrOCRCache(network, encoded, cache_room(network.embedding, 32, generation.max_length), generation.beams)) :
-				renew!(caches[k], network, encoded)
+		if decoding
+			group = something(group, TrOCRGroupCache(network, length(encodings), generation.beams, min(32, generation.max_length),
+				size(first(encodings), 2)))
+			renew!(group, network, encodings)
+			read = trocr_generate_lines!(group, network, generation, decoder; lines = length(lines_of))
+		else
+			for (k, encoded) in enumerate(view(encodings, 1:length(lines_of)))
+				k > length(caches) ? push!(caches, TrOCRCache(network, encoded, cache_room(network.embedding, 32, generation.max_length),
+					generation.beams)) : renew!(caches[k], network, encoded)
+			end
+			read = trocr_generate_lines!(view(caches, 1:length(lines_of)), network, generation, decoder; lines = length(lines_of))
 		end
-		read = trocr_generate_lines!(view(caches, 1:decoded), network, generation, decoder; lines = length(group))
-		for (i, (tokens, logp)) in zip(group, read)
+		for (i, (tokens, logp)) in zip(lines_of, read)
 			output = zeros(Float32, length(network.output_bias), length(tokens))
 			for (k, (t, l)) in enumerate(zip(tokens, logp))
 				output[t + 1, k] = max(exp(l), nextfloat(0.0f0))

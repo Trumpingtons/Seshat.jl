@@ -131,29 +131,32 @@ end
 """
 	device_attention!(out, q, k, v, heads, size_head; visible = size(k, 2))
 
-The multi-head attention of the queries `q` (heads × size, queries) to the keys `k` and values `v` (heads × size, keys),
-shared by every query, or (heads × size, keys, queries), each query's own, written into `out` (heads × size, queries):
-on a device, every head of every query at once, in products of matrices (`NNlib.batched_mul`, the vendor's batched
-products on CUDA, AMD and Metal), the keys and values in their own arrays, a cache's among them, nothing copied; where
-[`grouped_attention!`](@ref) launches four kernels for each head. Each query is spread into a column for each head,
-zero outside the head's rows (`spread`), so that one product gives the scores of every head (keys, heads, queries),
-softmax over the keys, and one more the values of every head, of which each head's own rows are kept; the keys after
-the first `visible` hidden, as the places of a cache of fixed size not yet written.
+The multi-head attention of the queries `q` (heads × size, queries) to the keys `k` and values `v`, written into `out`
+(heads × size, queries): `k` and `v` (heads × size, keys) shared by every query, or (heads × size, keys, groups), the
+queries in as many groups of equal size, in order, each group to its own keys (one query each: a beam to its own
+cache; the beams of a line each: a line's beams to its image). On a device, every head of every query at once, in
+products of matrices (`NNlib.batched_mul`, the vendor's batched products on CUDA, AMD and Metal), the keys and values
+in their own arrays, a cache's among them, nothing copied; where [`grouped_attention!`](@ref) launches four kernels for
+each head. Each query is spread into a column for each head, zero outside the head's rows (`spread`), so that one
+product gives the scores of every head (keys, heads, queries), softmax over the keys, and one more the values of every
+head, of which each head's own rows are kept; the keys after the first `visible` hidden, as the places of a cache of
+fixed size not yet written.
 """
 function device_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractArray, v::AbstractArray, heads::Int, size_head::Int;
 		visible::Int = size(k, 2))
 	width, queries = size(q)
-	places = size(k, 2)
+	places, groups = size(k, 2), size(k, 3)
+	each = queries ÷ groups
 	# each row of its head's column alone, the rows and heads as ranges in the broadcast, which a kernel takes
 	rows, columns = reshape(1:width, :, 1, 1), reshape(1:heads, 1, :, 1)
 	spread = ifelse.(cld.(rows, size_head) .== columns, reshape(q, width, 1, queries), 0.0f0)
-	s = ndims(k) == 2 ? reshape(transpose(k) * reshape(spread, width, heads * queries), places, heads, queries) :
-		NNlib.batched_mul(NNlib.batched_transpose(k), spread)
+	k3, v3 = reshape(k, width, places, groups), reshape(v, width, places, groups)
+	s = reshape(NNlib.batched_mul(NNlib.batched_transpose(k3), reshape(spread, width, heads * each, groups)), places, heads, queries)
 	scale = Float32(size_head^-0.5)
 	s = visible < places ? ifelse.(reshape(1:places, :, 1, 1) .> visible, -Inf32, s .* scale) : s .* scale
 	s = exp.(s .- maximum(s; dims = 1))
 	s = s ./ sum(s; dims = 1)
-	r = ndims(v) == 2 ? reshape(v * reshape(s, places, heads * queries), width, heads, queries) : NNlib.batched_mul(v, s)
+	r = reshape(NNlib.batched_mul(v3, reshape(s, places, heads * each, groups)), width, heads, queries)
 	out .= reshape(sum(ifelse.(cld.(rows, size_head) .== columns, r, 0.0f0); dims = 2), width, queries)
 	out
 end
