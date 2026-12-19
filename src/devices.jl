@@ -103,7 +103,7 @@ const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCR
 	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser, Convolution, GroupNorm, LSTMDirection,
 	BidirectionalLSTM, Linear, Pointwise, Depthwise, Dense, SqueezeExcitation, SVTRBlock, LightSVTR, FastBlock, FastNetwork,
 	PPOCRRecogniser, LearnableRep, LCNetV3Block, LCNetV3Backbone, SVTREncoder, PPOCRV5Recogniser, HGLayer, HGBlock, HGStage, HGNetV2,
-	PARSeqBlock, PARSeqNetwork, PARSeqRecogniser}
+	PARSeqBlock, PARSeqNetwork, PARSeqRecogniser, DBIntraclass, UpConvolution, DBNetwork, PaddleDetSegmenter}
 
 """
 The models whose network is a vector of layers read in turn (`layers`, of `network.jl`): Kraken's recognition models,
@@ -133,8 +133,9 @@ function Adapt.adapt_structure(to, x::DeviceStructs)
 	Base.typename(S).wrapper{map(P -> adapt_type(to, P), Tuple(S.parameters))...}(fields...)
 end
 
-# a vector of layers moved layer by layer, a vector of numbers as one array
-adapt_field(to, value::AbstractVector{<:DeviceStructs}) = map(layer -> Adapt.adapt(to, layer), value)
+# a vector of numbers moved as one array; one of layers, of vectors or of tuples of them element by element
+adapt_field(to, value::AbstractVector{<:Number}) = Adapt.adapt(to, value)
+adapt_field(to, value::AbstractVector) = map(element -> adapt_field(to, element), value)
 adapt_field(to, value) = Adapt.adapt(to, value)
 
 """
@@ -170,11 +171,12 @@ runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || o
 	on_gpus(model, task::Symbol) -> Bool
 
 Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR, PaddleOCR-VL, PP-OCRv6,
-PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs and BLLA read there.
+PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs, BLLA and PP-OCRv6's
+detection read there.
 """
 on_gpus(model, task::Symbol) = false
-on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser},
-		task::Symbol) =
+on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser,
+		PaddleDetSegmenter}, task::Symbol) =
 	task === :reading
 
 """

@@ -139,7 +139,7 @@ function Base.show(io::IO, ::MIME"text/plain", h::Hardware)
 	part("GPU", h.gpu === nothing ? "none found" : h.gpu.cores === missing ? h.gpu.name : "$(h.gpu.name), $(h.gpu.cores) cores",
 		"A GPU's cores each compute a small part of a product of matrices, all at once.")
 	devices_found = join(("$(d.name)$(d.memory === missing ? "" : " ($(memory_size(d.memory)))")" for d in h.devices), "; ")
-	part("Devices", devices_found, "Seshat reads with the TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models and BLLA on a GPU, and reads and trains the other models on the CPU in this version.")
+	part("Devices", devices_found, "Seshat reads with the TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models, BLLA and PP-OCRv6's detection on a GPU, and reads and trains the other models on the CPU in this version.")
 	nothing
 end
 
@@ -324,8 +324,8 @@ function hardware_advice(h::Hardware = hardware(); model = nothing, lora::Intege
 	gpus = [d for d in h.devices if d.device !== :cpu]
 	gpu_found = h.gpu === nothing ? "" : h.gpu.cores === missing ? "The $(h.gpu.name) GPU stays idle: " :
 		"The GPU, $(h.gpu.name) with $(h.gpu.cores) cores, stays idle: "
-	push!(advice, Advice("GPU", isempty(gpus) ? gpu_found * "Seshat runs on the CPU; no GPU package is loaded. The TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models and BLLA read on the GPU once one is (using Metal, using CUDA)." :
-			"$(join((d.name for d in gpus), ", ")) is found: the TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models and BLLA read on it (device = :gpu); Seshat reads and trains the other models on the CPU in this version.",
+	push!(advice, Advice("GPU", isempty(gpus) ? gpu_found * "Seshat runs on the CPU; no GPU package is loaded. The TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models, BLLA and PP-OCRv6's detection read on the GPU once one is (using Metal, using CUDA)." :
+			"$(join((d.name for d in gpus), ", ")) is found: the TrOCR, PaddleOCR-VL, PP-OCRv6, PP-OCRv5, PARSeq, Kraken, PyLaia and CRNN models, BLLA and PP-OCRv6's detection read on it (device = :gpu); Seshat reads and trains the other models on the CPU in this version.",
 		"A GPU computes many products at once, but a model runs there only once its family's layers are written for the " *
 		"GPU's arrays, and the time to move lines and weights there pays off only for large models and batches." *
 		(h.shared_memory ? " On this computer the GPU shares the memory with the processor: what a model takes there, the processor no longer has." : "")))

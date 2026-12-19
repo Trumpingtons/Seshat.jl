@@ -20,23 +20,30 @@
 An intra-class block of the neck of PP-OCRv6's detection: a convolution of 1 by 1 to fewer channels (`reduce`), then
 three rounds (`convs`, of long, middle and short kernels) of three convolutions added together, one square, one along
 the columns and one along the rows, and a convolution of 1 by 1 back to the block's channels with its batch
-normalisation and ReLU (`final`), added to the block's input.
+normalisation and ReLU (`final`), added to the block's input. Its convolutions are of types `P` and `C`.
 """
-struct DBIntraclass
-	reduce::Pointwise
-	convs::Vector{NTuple{3, Dense}}
-	final::Pointwise
+struct DBIntraclass{P <: Pointwise, C <: Dense}
+	reduce::P
+	convs::Vector{NTuple{3, C}}
+	final::P
 end
 
 """
 A transposed convolution of 2 by 2 and stride 2, which doubles the width and the height, with its batch normalisation
 folded in: the product of each place of its kernel (`weights`, (outputs, inputs), at (1, 1), (2, 1), (1, 2) and (2, 2)
-as (column, row)), its `bias` and its `activation` (`:relu`, or `:sigmoid` for the last layer of the head).
+as (column, row)), its `bias` and its `activation` (`:relu`, or `:sigmoid` for the last layer of the head). Its arrays
+are of types `M` and `V` (`Matrix{Float32}` and `Vector{Float32}` as it is read).
 """
-struct UpConvolution
-	weights::NTuple{4, Matrix{Float32}}
-	bias::Vector{Float32}
+struct UpConvolution{M <: AbstractMatrix, V <: AbstractVector}
+	weights::NTuple{4, M}
+	bias::V
 	activation::Symbol
+	UpConvolution{M, V}(weights, bias, activation) where {M, V} = new{M, V}(weights, bias, activation)
+end
+
+function UpConvolution(weights::NTuple{4, AbstractMatrix}, bias::AbstractVector, activation::Symbol)
+	w, b = map(layer_storage, weights), layer_storage(bias)
+	UpConvolution{eltype(w), typeof(b)}(w, b, activation)
 end
 
 """
@@ -44,30 +51,34 @@ PaddlePaddle's PP-OCRv6 detection network, laid out for speed: the stem of PP-LC
 stages of blocks (`stages`); the neck's convolutions of 1 by 1 to its channels (`adjust`), of 9 by 9 that project each
 scale (`project`), of stride 2 that pass each scale up to the next (`pan`), of 9 by 9 after (`lateral`) and its
 intra-class blocks (`intraclass`); and the head, a convolution of 3 by 3 (`down`) and two transposed convolutions
-(`up`, `final`).
+(`up`, `final`). Its layers are of types `C` (`Dense`), `P` (`Pointwise`), `B` (`FastBlock`), `I` (`DBIntraclass`)
+and `U` (`UpConvolution`), of the arrays of one device.
 """
-struct DBNetwork
-	stem::NTuple{4, Dense}
-	stem4::Pointwise
-	stages::Vector{Vector{FastBlock}}
-	adjust::Vector{Pointwise}
-	project::Vector{Dense}
-	pan::Vector{Dense}
-	lateral::Vector{Dense}
-	intraclass::Vector{DBIntraclass}
-	down::Dense
-	up::UpConvolution
-	final::UpConvolution
+struct DBNetwork{C <: Dense, P <: Pointwise, B <: FastBlock, I <: DBIntraclass, U <: UpConvolution}
+	stem::NTuple{4, C}
+	stem4::P
+	stages::Vector{Vector{B}}
+	adjust::Vector{P}
+	project::Vector{C}
+	pan::Vector{C}
+	lateral::Vector{C}
+	intraclass::Vector{I}
+	down::C
+	up::U
+	final::U
 end
+
+"""An array the network holds, of the kind of all of its arrays."""
+layer_array(net::DBNetwork) = net.stem4.weight
 
 """`layer` on `x` (channels, width, height), its patches in the buffers of `workspace`."""
 run_dense(layer::Dense, x::AbstractArray{Float32, 3}, workspace::Workspace) =
 	dense!(similar(x, Float32, output_size(layer, x)), layer, x, workspace)
 
-function (layer::UpConvolution)(x::Array{Float32, 3})
+function (layer::UpConvolution)(x::AbstractArray{Float32, 3})
 	channels, width, height = size(x)
 	outputs = size(layer.weights[1], 1)
-	y = Array{Float32}(undef, outputs, 2width, 2height)
+	y = similar(x, Float32, outputs, 2width, 2height)
 	inputs = reshape(x, channels, :)
 	for (k, (kx, ky)) in enumerate(((1, 1), (2, 1), (1, 2), (2, 2)))
 		place = reshape(layer.weights[k] * inputs, outputs, width, height)
@@ -92,7 +103,19 @@ function upsample(x::Array{Float32, 3}, s::Int)
 	y
 end
 
-function (block::DBIntraclass)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
+"""
+`upsample` on a device: each pixel repeated `s` times along the width and the height by one broadcast into the
+dimensions of the repeats, (channels, `s`, width, `s`, height).
+"""
+function upsample(x::AbstractArray{Float32, 3}, s::Int)
+	s == 1 && return x
+	channels, width, height = size(x)
+	y = similar(x, Float32, channels, s, width, s, height)
+	y .= reshape(x, channels, 1, width, 1, height)
+	reshape(y, channels, s * width, s * height)
+end
+
+function (block::DBIntraclass)(x::AbstractArray{Float32, 3}, workspace::Workspace)
 	h = block.reduce(x)
 	for (symmetric, vertical, horizontal) in block.convs
 		h = run_dense(symmetric, h, workspace) .+ run_dense(vertical, h, workspace) .+ run_dense(horizontal, h, workspace)
@@ -102,17 +125,19 @@ end
 
 """
 The probability of text at each pixel of the prepared page `x` (3, width, height), as PP-OCRv6's detection network
-`net` gives it (width, height): the backbone's four stages, the neck and the head.
+`net` gives it (width, height): the backbone's four stages, the neck and the head; on the device of `net`'s arrays,
+the page moved there.
 """
-function db_probabilities(net::DBNetwork, x::Array{Float32, 3})
-	workspace = PPOCRWorkspace()
+function db_probabilities(net::DBNetwork, x::AbstractArray{Float32, 3})
+	x = as_kind_of(layer_array(net), x)
+	workspace = workspace_for(x)
 	stem1, stem2a, stem2b, stem3 = net.stem
 	a = run_dense(stem1, x, workspace)
 	c = run_dense(stem2b, run_dense(stem2a, a, workspace), workspace)
-	joined = same_maxpool!(Array{Float32}(undef, size(a, 1) + size(c, 1), size(a, 2), size(a, 3)), a)
+	joined = same_maxpool!(similar(a, Float32, size(a, 1) + size(c, 1), size(a, 2), size(a, 3)), a)
 	joined[size(a, 1) + 1:end, :, :] = c
 	y = net.stem4(run_dense(stem3, joined, workspace))
-	features = Array{Float32, 3}[]
+	features = typeof(y)[]
 	for stage in net.stages
 		for block in stage
 			y = block(y)
@@ -135,7 +160,7 @@ function db_probabilities(net::DBNetwork, x::Array{Float32, 3})
 	refined = [net.intraclass[i](run_dense(net.lateral[i], i == 1 ? projected[1] : up[i], workspace), workspace) for i in 1:n]
 	# the four scales at a quarter of the page, the coarsest first
 	fused = cat((upsample(refined[i], 2^(i - 1)) for i in n:-1:1)...; dims = 1)
-	probability = net.final(net.up(run_dense(net.down, fused, workspace)))
+	probability = GC.@preserve workspace net.final(net.up(run_dense(net.down, fused, workspace)))
 	reshape(probability, size(probability, 2), size(probability, 3))
 end
 
@@ -457,17 +482,22 @@ end
 
 PaddlePaddle's PP-OCRv6 detection model, which finds the lines of a page, as [`load_paddledet`](@ref) loads it: its
 network (`network`), the settings of PaddleOCR's OCR pipeline it finds the lines with (`thresh`, `box_thresh` and
-`unclip_ratio`), the tensors it was read from (`tensors`), the file (`path`) and its checksum (`sha256`).
+`unclip_ratio`), the tensors it was read from (`tensors`), the file (`path`) and its checksum (`sha256`). Its network,
+of type `N`, may be held on a device, whole.
 """
-struct PaddleDetSegmenter <: AbstractSegmenter
-	network::DBNetwork
+struct PaddleDetSegmenter{N <: DBNetwork} <: AbstractSegmenter
+	network::N
 	thresh::Float32
 	box_thresh::Float32
 	unclip_ratio::Float32
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
 	path::String
 	sha256::String
+	PaddleDetSegmenter{N}(fields...) where {N} = new{N}(fields...)
 end
+
+PaddleDetSegmenter(network::DBNetwork, thresh, box_thresh, unclip_ratio, tensors, path, sha256) =
+	PaddleDetSegmenter{typeof(network)}(network, thresh, box_thresh, unclip_ratio, tensors, path, sha256)
 
 Base.show(io::IO, model::PaddleDetSegmenter) = print(io, "PaddleDetSegmenter(", basename(dirname(model.path)), ")")
 
@@ -550,7 +580,7 @@ end
 
 segmentation_input(model::PaddleDetSegmenter, image::Array{UInt8, 3}) = (input = db_input(image),)
 
-network_output(model::PaddleDetSegmenter, prepared::NamedTuple; kwargs...) = db_probabilities(model.network, prepared.input)
+network_output(model::PaddleDetSegmenter, prepared::NamedTuple; kwargs...) = on_host(db_probabilities(model.network, prepared.input))
 
 """
 The lines of the page `image` from the probabilities `output` of `model` (`network_output`), as PaddleOCR's OCR
