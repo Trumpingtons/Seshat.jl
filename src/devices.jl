@@ -124,7 +124,10 @@ with_reading_layers(model, layers::Vector{Any}) =
 # moved whole by Adapt, not field by field by Functors
 MLDataDevices.isleaf(::DeviceStructs) = true
 
-function Adapt.adapt_structure(to, x::DeviceStructs)
+# Compiled once for every struct, not for each of their concrete types, whose parameters nest the types of their layers
+# (PP-DocLayoutV4's, deepest): moving a model is a few calls by dispatch at run time, which inference of each type would
+# take minutes over.
+function Adapt.adapt_structure(to, @nospecialize(x::DeviceStructs))
 	S = typeof(x)
 	declared = Base.unwrap_unionall(Base.typename(S).wrapper)
 	fields = ntuple(fieldcount(S)) do i
@@ -136,9 +139,16 @@ end
 
 # a vector of numbers moved as one array; one of layers, of vectors or of tuples of them element by element
 adapt_field(to, value::AbstractVector{<:Number}) = Adapt.adapt(to, value)
-adapt_field(to, value::AbstractVector) = map(element -> adapt_field(to, element), value)
-adapt_field(to, value::AbstractDict) = Dict(key => adapt_field(to, element) for (key, element) in value)
-adapt_field(to, value) = Adapt.adapt(to, value)
+function adapt_field(to, @nospecialize(value::AbstractVector))
+	moved = Vector{Any}(undef, length(value))
+	for (i, element) in enumerate(value)
+		moved[i] = adapt_field(to, element)
+	end
+	# the element type of the elements moved, as map gives it
+	identity.(moved)
+end
+adapt_field(to, @nospecialize(value::AbstractDict)) = Dict(key => adapt_field(to, element) for (key, element) in value)
+adapt_field(to, @nospecialize(value)) = Adapt.adapt(to, value)
 
 """
 	adapt_type(to, P)

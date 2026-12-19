@@ -75,17 +75,16 @@ struct ColumnFeatures
 	pooling::Symbol
 end
 
-function (layer::ColumnFeatures)(x::Array{Float32, 4})
+function (layer::ColumnFeatures)(x::AbstractArray{Float32, 4})
 	width, height, channels, batch = size(x)
 	if layer.pooling === :none
 		height == layer.rows || throw(ArgumentError("The network takes lines $(layer.rows) rows high after its convolutions, not $(height)."))
 	else
-		pooled = Array{Float32, 4}(undef, width, layer.rows, channels, batch)
+		pooled = similar(x, Float32, (width, layer.rows, channels, batch))
 		for r in 1:layer.rows
 			rows = pooled_rows(r, height, layer.rows)
 			slab = view(x, :, rows, :, :)
-			pooled[:, r, :, :] = layer.pooling === :avg ? dropdims(sum(slab; dims = 2); dims = 2) ./ length(rows) :
-				dropdims(maximum(slab; dims = 2); dims = 2)
+			view(pooled, :, r:r, :, :) .= layer.pooling === :avg ? sum(slab; dims = 2) ./ length(rows) : maximum(slab; dims = 2)
 		end
 		x = pooled
 	end
