@@ -652,12 +652,12 @@ end
 		@test (first(Seshat.devices()).device, !isempty(opencl.name), opencl.memory isa Int && opencl.memory > 0, results,
 			moved.embedding isa JLArray{Seshat.BFloat16}, Seshat.Adapt.adapt(CLArray, paddle).network.embedding isa CLArray{Seshat.BFloat16},
 			moved.inv_freq isa Vector{Float32}, Seshat.seshat_device(:auto) isa Seshat.CPUDevice, errors(() -> load_model(folder; device = :rocm)),
-			errors(() -> Seshat.seshat_device(:tpu)), errors(() -> Seshat.check_device(paddle, Seshat.MetalDevice(), :reading)),
+			errors(() -> Seshat.seshat_device(:tpu)), errors(() -> Seshat.check_device(paddle, (encoder = :cpu,), :reading)),
 			errors(() -> fine_tune(paddle, String[]; device = Seshat.MetalDevice()))) ==
 			(:cpu, true, true, [nameof(A) => ((true, true, true, true), (true, true, true, true)) for A in arrays], true, true, true, true,
 				"ArgumentError: device = :rocm runs on AMDGPU.jl: load it first, with using AMDGPU.",
 				"ArgumentError: device is :auto, :cpu, :gpu, :cuda, :rocm, :oneapi, :metal, :opencl, :reactant, not :tpu.",
-				"ArgumentError: PaddleOCRVLRecogniser reads only on the CPU in this version of Seshat; use device = :cpu.",
+				"ArgumentError: The components of PaddleOCRVLRecogniser are encoder and decoder: give a device for each, as device = (encoder = :gpu, decoder = :gpu).",
 				"ArgumentError: PaddleOCRVLRecogniser is trained only on the CPU in this version of Seshat; use device = :cpu.")
 	end
 

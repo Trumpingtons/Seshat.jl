@@ -68,25 +68,28 @@ the `layers`, `heads` heads of queries and `kv_heads` of keys and values, each o
 in the three `sections` of time, row and column) and of the encoder (`vision_inv_freq`); the tokens of the image and
 of the text's end; and the tensors read from its file (`tensors`).
 
-Its weight matrices and embeddings are of type `W` ([`PaddleWeight`](@ref) as it is read); its other arrays of element
-type `T`, in matrices of type `M`, vectors of type `V` and the positions' array of type `A` (`Float32`, `Matrix{Float32}`,
-`Vector{Float32}` and `Array{Float32, 3}` as it is read); its rotary frequencies, from which the angles are computed,
-in `Float32`.
+Its decoder's weight matrices and embeddings are of type `W` ([`PaddleWeight`](@ref) as it is read), its other arrays
+of element type `T`, in vectors of type `V`; the encoder's and the projector's weight matrices of type `EW`, their
+vectors of type `EV`, the patches' weight of type `M` and the positions' array of type `A` (`Float32`,
+`Matrix{Float32}`, `Vector{Float32}` and `Array{Float32, 3}` as it is read; the encoder's of another device's arrays
+when the two are held on two devices, [`components`](@ref)); its rotary frequencies, from which the angles are
+computed, in `Float32`.
 """
-struct PaddleOCRVLNetwork{T, W <: AbstractMatrix, M <: AbstractMatrix{T}, V <: AbstractVector{T}, A <: AbstractArray{T, 3}}
+struct PaddleOCRVLNetwork{T, W <: AbstractMatrix, M <: AbstractMatrix{T}, V <: AbstractVector{T}, A <: AbstractArray{T, 3},
+		EW <: AbstractMatrix, EV <: AbstractVector{T}}
 	patch::Int
 	patch_weight::M
-	patch_bias::V
+	patch_bias::EV
 	position::A
-	vision_layers::Vector{PaddleVisionLayer{T, W, V}}
+	vision_layers::Vector{PaddleVisionLayer{T, EW, EV}}
 	vision_heads::Int
-	post_norm::LayerNorm{T, V}
+	post_norm::LayerNorm{T, EV}
 	merge::Int
-	pre_norm::LayerNorm{T, V}
-	linear1_weight::W
-	linear1_bias::V
-	linear2_weight::W
-	linear2_bias::V
+	pre_norm::LayerNorm{T, EV}
+	linear1_weight::EW
+	linear1_bias::EV
+	linear2_weight::EW
+	linear2_bias::EV
 	embedding::W
 	layers::Vector{PaddleDecoderLayer{W, V}}
 	heads::Int
@@ -202,7 +205,7 @@ function paddleocrvl_network(folder::AbstractString)
 	inv_freq = [1.0f0 / theta^(Float32(i) / head_size) for i in 0:2:head_size - 1]
 	vision_rotary = width ÷ heads ÷ 2
 	vision_inv_freq = [1.0f0 / 10000.0f0^(Float32(i) / vision_rotary) for i in 0:2:vision_rotary - 1]
-	PaddleOCRVLNetwork{Float32, PaddleWeight, Matrix{Float32}, Vector{Float32}, Array{Float32, 3}}(patch, patch_weight, patch_bias, position, vision_layers, heads, post_norm, merge, pre_norm,
+	PaddleOCRVLNetwork{Float32, PaddleWeight, Matrix{Float32}, Vector{Float32}, Array{Float32, 3}, PaddleWeight, Vector{Float32}}(patch, patch_weight, patch_bias, position, vision_layers, heads, post_norm, merge, pre_norm,
 		linear1_weight, linear1_bias, linear2_weight, linear2_bias, embedding, layers, decoder_heads, kv_heads, head_size,
 		Float32(config["rms_norm_eps"]), norm, output_weight, inv_freq, sections, vision_inv_freq,
 		Int(config["image_token_id"]), Int(config["vision_start_token_id"]), Int(config["vision_end_token_id"]),
@@ -259,8 +262,15 @@ function paddleocrvl_input(image::AbstractArray{<:Real, 3}; min_pixels::Int = 11
 	x
 end
 
-"""The embeddings of the tokens `tokens` (ids from 0), one column each, as Float32."""
-paddleocrvl_embedding(network, tokens::AbstractVector{Int}) = paddleocrvl_widen(network.embedding[:, tokens .+ 1])
+"""
+The embeddings of the tokens `tokens` (ids from 0), one column each, as Float32; on a device, those of bfloat16 taken
+as their bits and widened from them ([`widened`](@ref)), as every device's compiler takes.
+"""
+function paddleocrvl_embedding(network, tokens::AbstractVector{Int})
+	w = network.embedding
+	host_array(w) && return paddleocrvl_widen(w[:, tokens .+ 1])
+	eltype(w) === BFloat16 ? widened.(bfloat16_bits(w)[:, tokens .+ 1]) : accumulate_copy(w[:, tokens .+ 1])
+end
 
 paddleocrvl_widen(w::AbstractMatrix{T}) where {T} = accumulate_type(T) === T ? w : accumulate_copy(w)
 
@@ -275,7 +285,8 @@ embedded by the vision encoder of `network` (`embedded`, one column for each pat
 function paddleocrvl_embed_patches(network::PaddleOCRVLNetwork, x::AbstractArray{<:Any, 3})
 	p = network.patch
 	columns, rows = size(x, 1) ÷ p, size(x, 2) ÷ p
-	patches = image_patches(x, p)
+	# on a device, the image moved there and cut by one reshape and one permutation
+	patches = host_array(network.patch_weight) ? image_patches(x, p) : device_patches(network.patch_weight, x, p, columns, rows)
 	embedded = project_transposed!(similar(patches, length(network.patch_bias), rows * columns), network.patch_weight,
 		network.patch_bias, patches)
 	embedded .+= bilinear_grid(network.position, rows, columns)
@@ -302,7 +313,7 @@ last normalisation; or, with fewer `layers`, the output of that layer, before it
 """
 function paddleocrvl_encode(network::PaddleOCRVLNetwork, x::AbstractArray{<:Any, 3}; layers::Int = length(network.vision_layers))
 	embedded, _, rows, columns = paddleocrvl_embed_patches(network, x)
-	cosines, sines = paddleocrvl_vision_angles(network, rows, columns)
+	cosines, sines = map(a -> as_kind_of(network.patch_weight, a), paddleocrvl_vision_angles(network, rows, columns))
 	first(vision_encoder_forward(view(network.vision_layers, 1:layers), embedded; heads = network.vision_heads, cosines, sines,
 		activation = :gelu_tanh, norm = layers == length(network.vision_layers) ? network.post_norm : nothing, keep = false))
 end
@@ -341,15 +352,15 @@ paddleocrvl_angles(network::PaddleOCRVLNetwork, positions::AbstractMatrix{Int}) 
 """
 The decoder of `network` on the embedded tokens `x` (width, tokens), of `positions` (3, tokens), after those of
 `cache`, which it extends: the logits of the last token, by the forward pass of training without saving
-([`causal_decoder_forward`](@ref)).
+([`causal_decoder_forward`](@ref)), in the CPU's memory, where the next token is chosen ([`host_logits`](@ref)).
 """
 function paddleocrvl_decode!(cache::PaddleOCRVLCache, network::PaddleOCRVLNetwork, x::AbstractMatrix, positions::AbstractMatrix{Int})
-	cosines, sines = paddleocrvl_angles(network, positions)
+	cosines, sines = map(a -> as_kind_of(network.norm, a), paddleocrvl_angles(network, positions))
 	logits, _ = causal_decoder_forward(network.layers, x, cosines, sines, [size(x, 2)]; heads = network.heads,
 		kv_heads = network.kv_heads, head_size = network.head_size, eps = network.rms_eps, norm = network.norm,
 		output_weight = network.output_weight, cache = cache.text, save = false)
 	cache.next = maximum(positions) + 1
-	vec(logits)
+	vec(host_logits(logits))
 end
 
 """
@@ -651,7 +662,8 @@ function paddleocrvl_read(model::PaddleOCRVLRecogniser, image::AbstractArray{<:R
 	network = model.network
 	x = paddleocrvl_input(image)
 	rows, columns = size(x, 2) ÷ network.patch, size(x, 1) ÷ network.patch
-	projected = paddleocrvl_project(network, paddleocrvl_encode(network, x), rows, columns)
+	# the image's tokens moved to the decoder's arrays when the encoder is held on another device
+	projected = as_kind_of(network.norm, paddleocrvl_project(network, paddleocrvl_encode(network, x), rows, columns))
 	m = network.merge
 	prompt = paddleocrvl_prompt(model, size(projected, 2); task)
 	tokens, probabilities, _ = paddleocrvl_generate(network, prompt, projected, rows ÷ m, columns ÷ m; max_tokens)
@@ -664,6 +676,15 @@ network_input(model::PaddleOCRVLRecogniser, image::Array{UInt8, 3}) = Float32.(i
 
 """The line `line` of `image` as PaddleOCR-VL reads it: the pixels of the box around its outline, as TrOCR's."""
 line_cut(model::PaddleOCRVLRecogniser, image::Array{UInt8, 3}, line::TextLine) = outline_box_cut(image, line)
+
+"""
+`network_output` of `model` on each of `inputs`: on Julia's threads on the CPU; one after another when its encoder or
+its decoder is on a device, which reads each line's image in parallel already.
+"""
+function network_outputs(model::PaddleOCRVLRecogniser, inputs::AbstractVector)
+	host_array(model.network.norm) && host_array(model.network.patch_weight) && return invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs)
+	Any[network_output(model, input) for input in inputs]
+end
 
 """
 The tokens `model` writes for the line image `input` (bands, width, height), as a matrix (tokens, places): for each

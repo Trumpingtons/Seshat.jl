@@ -140,24 +140,31 @@ end
 """
 	runs_on(model, device, task::Symbol) -> Bool
 
-Whether `model` runs `task` (`:reading` or `:training`) on `device`. Every model runs on the CPU; a model family runs on
-another device once its forward and backward passes are written for one. The TrOCR models read on a GPU (CUDA.jl,
-AMDGPU.jl, oneAPI.jl, Metal.jl, OpenCL.jl), not yet with Reactant.jl, whose programs are compiled.
+Whether `model` runs `task` (`:reading` or `:training`) on `device`: every model on the CPU; on a GPU (CUDA.jl,
+AMDGPU.jl, oneAPI.jl, Metal.jl, OpenCL.jl) a model of a family whose passes are written for one ([`on_gpus`](@ref)); not
+yet with Reactant.jl, whose programs are compiled.
 """
-runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice
+runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || on_gpus(model, task) && !(device isa ReactantDevice)
 
-runs_on(model::TrOCRRecogniser, device::AbstractDevice, task::Symbol) =
-	device isa CPUDevice || task === :reading && !(device isa ReactantDevice)
+"""
+	on_gpus(model, task::Symbol) -> Bool
+
+Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR and PaddleOCR-VL models
+read there.
+"""
+on_gpus(model, task::Symbol) = false
+on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}, task::Symbol) = task === :reading
 
 """
 	components(model) -> Tuple{Vararg{Symbol}}
 
 The parts of `model` that can each be held and read on a device of their own, as `device = (encoder = :gpu, decoder =
 :cpu)` names them: a TrOCR model's `encoder` (the Vision Transformer) and `decoder` (the decoder of tokens, with its
-attention to the image); none for a model held whole on one device.
+attention to the image); a PaddleOCR-VL model's `encoder` (the vision encoder and the projector) and `decoder` (the
+language model); none for a model held whole on one device.
 """
 components(model) = ()
-components(model::TrOCRRecogniser) = (:encoder, :decoder)
+components(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}) = (:encoder, :decoder)
 
 """
 	check_device(model, device, task::Symbol) -> MLDataDevices.AbstractDevice
@@ -167,8 +174,10 @@ there; an error otherwise.
 """
 function check_device(model, device, task::Symbol)
 	device = seshat_device(device)
-	runs_on(model, device, task) ||
-		throw(ArgumentError("$(nameof(typeof(model))) $(task === :training ? "is trained" : "reads") only on the CPU in this version of Seshat; use device = :cpu."))
+	verb = task === :training ? "is trained" : "reads"
+	runs_on(model, device, task) || throw(ArgumentError(on_gpus(model, task) ?
+		"$(nameof(typeof(model))) $verb on the CPU and on GPUs, not with Reactant.jl, in this version of Seshat; use device = :cpu or device = :gpu." :
+		"$(nameof(typeof(model))) $verb only on the CPU in this version of Seshat; use device = :cpu."))
 	device
 end
 
@@ -201,23 +210,47 @@ end
 """The fields of a [`TrOCRNetwork`](@ref) of its encoder, the Vision Transformer; the others are its decoder's."""
 const TROCR_ENCODER_FIELDS = (:patch_weight, :patch_bias, :cls, :position, :blocks, :norm, :registers, :table, :rope)
 
+"""The fields of a [`PaddleOCRVLNetwork`](@ref) of its encoder, the vision encoder and the projector; the others are its decoder's."""
+const PADDLEOCRVL_ENCODER_FIELDS = (:patch_weight, :patch_bias, :position, :vision_layers, :post_norm, :pre_norm,
+	:linear1_weight, :linear1_bias, :linear2_weight, :linear2_bias)
+
 """
 	to_components(devices, model)
 
 `model` with each of its components ([`components`](@ref)) on its device of `devices`, the arrays of each moved there,
 their time and bytes counted in [`transfers`](@ref).
 """
-function to_components(devices::NamedTuple{(:encoder, :decoder)}, model::TrOCRRecogniser)
-	network = model.network
-	declared = Base.unwrap_unionall(TrOCRNetwork)
-	seconds = @elapsed fields = ntuple(fieldcount(declared)) do i
+to_components(devices::NamedTuple{(:encoder, :decoder)}, model::TrOCRRecogniser) =
+	with_network(model, split_network(model.network, devices, TROCR_ENCODER_FIELDS, (4, 5)))
+
+to_components(devices::NamedTuple{(:encoder, :decoder)}, model::PaddleOCRVLRecogniser) =
+	with_network(model, split_network(model.network, devices, PADDLEOCRVL_ENCODER_FIELDS, (3, 5, 6, 7)))
+
+"""`model` with `network` in place of its own (its first field), the rest of it shared."""
+with_network(model, network) = Base.typename(typeof(model)).wrapper(network, ntuple(i -> getfield(model, i + 1), fieldcount(typeof(model)) - 1)...)
+
+"""
+	split_network(network, devices, encoder, parameters)
+
+`network` with the fields named in `encoder` on the device `devices.encoder` and its other arrays on `devices.decoder`,
+its type parameters at the places `parameters` those of the encoder's arrays and the others those of the decoder's.
+"""
+function split_network(network, devices::NamedTuple{(:encoder, :decoder)}, encoder::Tuple, parameters::Tuple)
+	S = typeof(network)
+	declared = Base.unwrap_unionall(Base.typename(S).wrapper)
+	moved(device, value) = device isa CPUDevice ? value : adapt_field(device, value)
+	seconds = @elapsed fields = ntuple(fieldcount(S)) do i
 		value = getfield(network, i)
-		device = fieldname(declared, i) in TROCR_ENCODER_FIELDS ? devices.encoder : devices.decoder
-		Base.has_free_typevars(fieldtype(declared, i)) && !(device isa CPUDevice) ? adapt_field(device, value) : value
+		Base.has_free_typevars(fieldtype(declared, i)) || return value
+		moved(fieldname(S, i) in encoder ? devices.encoder : devices.decoder, value)
 	end
-	moved = TrOCRNetwork(fields...)
-	count_transfer(seconds, moved)
-	TrOCRRecogniser(moved, ntuple(i -> getfield(model, i + 1), fieldcount(TrOCRRecogniser) - 1)...)
+	types = ntuple(length(S.parameters)) do i
+		device = i in parameters ? devices.encoder : devices.decoder
+		device isa CPUDevice ? S.parameters[i] : adapt_type(device, S.parameters[i])
+	end
+	split = Base.typename(S).wrapper{types...}(fields...)
+	count_transfer(seconds, split)
+	split
 end
 
 """
