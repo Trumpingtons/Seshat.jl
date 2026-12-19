@@ -104,7 +104,7 @@ const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCR
 	BidirectionalLSTM, Linear, Pointwise, Depthwise, Dense, SqueezeExcitation, SVTRBlock, LightSVTR, FastBlock, FastNetwork,
 	PPOCRRecogniser, LearnableRep, LCNetV3Block, LCNetV3Backbone, SVTREncoder, PPOCRV5Recogniser, HGLayer, HGBlock, HGStage, HGNetV2,
 	PARSeqBlock, PARSeqNetwork, PARSeqRecogniser, DBIntraclass, UpConvolution, DBNetwork, PaddleDetSegmenter, RTMDetConv,
-	RTMDetNetwork, RTMDetSegmenter}
+	RTMDetNetwork, RTMDetSegmenter, AffineLayer, AttentionLayer, EncoderLayer, CSPRep, DocLayoutNetwork, DocLayoutSegmenter}
 
 """
 The models whose network is a vector of layers read in turn (`layers`, of `network.jl`): Kraken's recognition models,
@@ -173,12 +173,12 @@ runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || o
 	on_gpus(model, task::Symbol) -> Bool
 
 Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR, PaddleOCR-VL, PP-OCRv6,
-PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs, BLLA, PP-OCRv6's detection
-and RTMDet read there.
+PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs, BLLA, PP-OCRv6's detection,
+RTMDet and PP-DocLayoutV4 (its backbone and hybrid encoder) read there.
 """
 on_gpus(model, task::Symbol) = false
 on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser,
-		PaddleDetSegmenter, RTMDetSegmenter}, task::Symbol) =
+		PaddleDetSegmenter, RTMDetSegmenter, DocLayoutSegmenter}, task::Symbol) =
 	task === :reading
 
 """
@@ -190,7 +190,8 @@ attention to the image); a PaddleOCR-VL model's `encoder` (the vision encoder an
 language model); a PARSeq model's `encoder` (the Vision Transformer of each of its networks) and `decoder`; Kraken's recognition models', PyLaia's and the CRNNs' `convolutions` (the layers before the first
 LSTM layer) and `recurrent` (that layer and those after it); a PP-OCRv6 or PP-OCRv5 recognition model's `backbone`
 (its convolutions, PP-OCRv6's neck's among them) and `neck` (the neck's Transformer blocks and the rest of the neck,
-with the head); none for a model held whole on one device, as BLLA. They are those of the
+with the head); PP-DocLayoutV4's `backbone` (its HGNetV2) and `encoder` (the hybrid encoder), its decoder reading on
+the CPU; none for a model held whole on one device, as BLLA. They are those of the
 [`network_components`](@ref) of its network (of each, for a model of several networks), or of the model itself when it
 has no network of its own, or of its layers.
 """
@@ -222,6 +223,8 @@ network_components(::PaddleOCRVLNetwork) = (encoder = (:patch_weight, :patch_bia
 network_components(::PARSeqNetwork) = (encoder = (:patch_weight, :patch_bias, :position, :blocks, :norm), decoder = :rest)
 
 network_components(::PPOCRRecogniser) = (backbone = (:fast,), neck = :rest)
+
+network_components(::DocLayoutNetwork) = (backbone = (:backbone,), encoder = (:encoder_input, :aifi, :lateral, :fpn, :downsample, :pan))
 
 network_components(::PPOCRV5Recogniser) = (backbone = (:backbone,), neck = :rest)
 

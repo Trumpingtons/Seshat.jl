@@ -71,7 +71,11 @@ struct RTMDetNetwork{C <: RTMDetConv}
 	iou::Float32
 	score::Float32
 	keep::Int
+	RTMDetNetwork{C}(fields...) where {C} = new{C}(fields...)
 end
+
+RTMDetNetwork(side, convs::AbstractDict{String, <:RTMDetConv}, residual, strides, classes, order, pre_top, iou, score, keep) =
+	RTMDetNetwork{valtype(convs)}(side, convs, residual, strides, classes, order, pre_top, iou, score, keep)
 
 """
 The module of MMDetection that the node named `name` belongs to, from the name MMDeploy's export gives it
@@ -395,6 +399,7 @@ struct RTMDetSegmenter{N <: RTMDetNetwork} <: AbstractSegmenter
 	grow::Float32
 	path::String
 	sha256::String
+	RTMDetSegmenter{N}(fields...) where {N} = new{N}(fields...)
 end
 
 function Base.show(io::IO, model::RTMDetSegmenter)
@@ -402,6 +407,9 @@ function Base.show(io::IO, model::RTMDetSegmenter)
 	print(io, "RTMDetSegmenter(", basename(model.path), ", ", n.side, "×", n.side, ", ", n.classes,
 		n.classes == 1 ? " class)" : " classes)")
 end
+
+RTMDetSegmenter(network::RTMDetNetwork, threshold, grow, path, sha256) =
+	RTMDetSegmenter{typeof(network)}(network, threshold, grow, path, sha256)
 
 """
 	load_rtmdet(path; threshold = 0.3, grow = 0.02) -> RTMDetSegmenter

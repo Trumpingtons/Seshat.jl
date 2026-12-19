@@ -548,8 +548,8 @@ keywords of `load_doclayout`), the tensors it was read from (`tensors`), the fil
 (`training_tensors`: the heads of kinds and order of the decoder layers before the last, and the kinds of the
 denoising queries).
 """
-struct DocLayoutSegmenter <: AbstractSegmenter
-	network::DocLayoutNetwork
+struct DocLayoutSegmenter{N <: DocLayoutNetwork} <: AbstractSegmenter
+	network::N
 	labels::Vector{String}
 	settings::NamedTuple
 	tensors::Vector{NamedTuple{(:name, :shape, :dtype, :count), Tuple{String, Vector{Int}, String, Int}}}
@@ -557,7 +557,11 @@ struct DocLayoutSegmenter <: AbstractSegmenter
 	sha256::String
 	metadata::Dict{String, String}
 	training_tensors::Dict{String, Tensor}
+	DocLayoutSegmenter{N}(fields...) where {N} = new{N}(fields...)
 end
+
+DocLayoutSegmenter(network::DocLayoutNetwork, labels, settings, tensors, path, sha256, metadata, training_tensors) =
+	DocLayoutSegmenter{typeof(network)}(network, labels, settings, tensors, path, sha256, metadata, training_tensors)
 
 Base.show(io::IO, model::DocLayoutSegmenter) =
 	print(io, "DocLayoutSegmenter(", basename(dirname(model.path)), ", ", length(model.labels), " kinds of region)")

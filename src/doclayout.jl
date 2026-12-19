@@ -35,20 +35,23 @@ end
 # normalisation folded into the convolution before it; the positions of a map, as the encoder and decoder read them,
 # columns of a matrix (channels, positions), row by row, as PyTorch flattens them.
 
-"""A linear layer: `weight` (outputs, inputs) and `bias`."""
-struct Affine
-	weight::Matrix{Float32}
-	bias::Vector{Float32}
+"""A linear layer: `weight` (outputs, inputs) and `bias`, of types `M` and `V`."""
+struct AffineLayer{M <: AbstractMatrix, V <: AbstractVector}
+	weight::M
+	bias::V
 end
 
+"""A linear layer in the CPU's memory, as the decoder of PP-DocLayoutV4 and its training hold theirs."""
+const Affine = AffineLayer{Matrix{Float32}, Vector{Float32}}
+
 # the bias added in place, to the product's own array
-function (layer::Affine)(x::AbstractVecOrMat{Float32})
+function (layer::AffineLayer)(x::AbstractVecOrMat{Float32})
 	y = layer.weight * x
 	y .+= layer.bias
 end
 
 """`layer` on `x` into `y`, of its size: one product of matrices, the bias added in place."""
-function affine!(y::AbstractMatrix{Float32}, layer::Affine, x::AbstractMatrix{Float32})
+function affine!(y::AbstractMatrix{Float32}, layer::AffineLayer, x::AbstractMatrix{Float32})
 	LinearAlgebra.mul!(y, layer.weight, x)
 	y .+= layer.bias
 end
@@ -65,15 +68,16 @@ end
 """
 RT-DETR's `CSPRepLayer`: two convolutions of 1 by 1 with their batch normalisations and SiLU, the first followed by
 three RepVGG blocks (`bottlenecks`, each a convolution of 3 by 3 and one of 1 by 1, with their batch normalisations,
-added and through SiLU, here one convolution of 3 by 3, the other added at its centre), the two added.
+added and through SiLU, here one convolution of 3 by 3, the other added at its centre), the two added. Its
+convolutions are of types `P` and `C`.
 """
-struct CSPRep
-	conv1::Pointwise
-	conv2::Pointwise
-	bottlenecks::Vector{Dense}
+struct CSPRep{P <: Pointwise, C <: Dense}
+	conv1::P
+	conv2::P
+	bottlenecks::Vector{C}
 end
 
-function (layer::CSPRep)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
+function (layer::CSPRep)(x::AbstractArray{Float32, 3}, workspace::Workspace)
 	h = layer.conv1(x)
 	for b in layer.bottlenecks
 		h = run_dense(b, h, workspace)
@@ -81,44 +85,58 @@ function (layer::CSPRep)(x::Array{Float32, 3}, workspace::PPOCRWorkspace)
 	h .+ layer.conv2(x)
 end
 
-"""The weights of a multi-head attention: the queries (`q`), keys (`k`), values (`v`) and output (`o`)."""
-struct Attention
-	q::Affine
-	k::Affine
-	v::Affine
-	o::Affine
+"""The weights of a multi-head attention: the queries (`q`), keys (`k`), values (`v`) and output (`o`), of type `F`."""
+struct AttentionLayer{F <: AffineLayer}
+	q::F
+	k::F
+	v::F
+	o::F
 end
+
+"""A multi-head attention in the CPU's memory, as the decoder of PP-DocLayoutV4 and its training hold theirs."""
+const Attention = AttentionLayer{Affine}
 
 """
 Multi-head attention of `heads` heads over the columns of `x` (channels, positions), the position embedding `position`
 (or `nothing`) added to the queries and keys but not the values, each head's scores scaled by the inverse square root
-of its channels and turned into weights by a softmax over the keys.
+of its channels and turned into weights by a softmax over the keys: the heads on Julia's threads in the CPU's memory,
+one after another on a device.
 """
-function (attention::Attention)(x::AbstractMatrix{Float32}, position, heads::Int)
+function (attention::AttentionLayer)(x::AbstractMatrix{Float32}, position, heads::Int)
 	qk = position === nothing ? x : x .+ position
 	q, k, v = attention.q(qk), attention.k(qk), attention.v(x)
 	d = size(q, 1) ÷ heads
 	scale = Float32(d^-0.5)
 	out = similar(q)
-	Threads.@threads for h in 1:heads
+	function head!(h)
 		rows = (h - 1) * d + 1:h * d
 		scores = (transpose(k[rows, :]) * q[rows, :]) .* scale
 		NNlib.softmax!(scores; dims = 1)
 		out[rows, :] = v[rows, :] * scores
 	end
+	if host_array(q)
+		Threads.@threads for h in 1:heads
+			head!(h)
+		end
+	else
+		foreach(head!, 1:heads)
+	end
 	attention.o(out)
 end
 
-"""An encoder layer of the hybrid encoder (AIFI): self-attention, then a feed-forward of GELU, each added and normalised."""
-struct EncoderLayer
-	attention::Attention
-	norm1::LayerNorm32
-	fc1::Affine
-	fc2::Affine
-	norm2::LayerNorm32
+"""
+An encoder layer of the hybrid encoder (AIFI): self-attention, then a feed-forward of GELU, each added and normalised.
+Its attention is of type `A`, its normalisations of type `L` and its feed-forward's layers of type `F`.
+"""
+struct EncoderLayer{A <: AttentionLayer, L <: LayerNorm, F <: AffineLayer}
+	attention::A
+	norm1::L
+	fc1::F
+	fc2::F
+	norm2::L
 end
 
-function (layer::EncoderLayer)(x::Matrix{Float32}, position::Matrix{Float32}, heads::Int)
+function (layer::EncoderLayer)(x::AbstractMatrix{Float32}, position::AbstractMatrix{Float32}, heads::Int)
 	x = layer.norm1(x .+ layer.attention(x, position, heads))
 	h = bias_activate!(layer.fc1.weight * x, layer.fc1.bias, :gelu)
 	layer.norm2(x .+ layer.fc2(h))
@@ -153,16 +171,21 @@ the decoder's layers, the head of each that moves the quadrilaterals (`box_heads
 page's geometry (`deform`, its convolutions' weights, biases and dilations, and `bin_centers`); the heads of attention
 of the encoder and of the decoder, the points each head of the decoder samples on each scale, the queries, the steps
 and damping of S2R and the scale the head of geometry reads (from 1, the finest).
+
+The backbone (of type `K`) and the hybrid encoder (its convolutions of types `P` and `C`, its encoder layers of type
+`E` and its CSP layers of type `R`) may each be held on a device; the decoder and the head of geometry are in the
+CPU's memory, where they read: the decoder's deformable attention samples the maps point by point for each of its
+queries, small work that a device would do no faster.
 """
-struct DocLayoutNetwork
-	backbone::HGNetV2
-	encoder_input::Vector{Pointwise}
-	aifi::Vector{EncoderLayer}
-	lateral::Vector{Pointwise}
-	fpn::Vector{CSPRep}
-	downsample::Vector{Dense}
-	pan::Vector{CSPRep}
-	decoder_input::Vector{Pointwise}
+struct DocLayoutNetwork{K <: HGNetV2, P <: Pointwise, E <: EncoderLayer, R <: CSPRep, C <: Dense}
+	backbone::K
+	encoder_input::Vector{P}
+	aifi::Vector{E}
+	lateral::Vector{P}
+	fpn::Vector{R}
+	downsample::Vector{C}
+	pan::Vector{R}
+	decoder_input::Vector{Pointwise{Matrix{Float32}, Vector{Float32}}}
 	enc_output::Affine
 	enc_norm::LayerNorm32
 	enc_score::Affine
@@ -193,7 +216,7 @@ end
 The three maps of HGNetV2's last three stages on the prepared page `x` (3, width, height): the stem quarters the page,
 then the four stages, each but the first halving the size.
 """
-backbone_features(net::DocLayoutNetwork, x::Array{Float32, 3}, workspace::PPOCRWorkspace) =
+backbone_features(net::DocLayoutNetwork, x::AbstractArray{Float32, 3}, workspace::Workspace) =
 	hgnet_v2_stages(net.backbone, x, workspace)[2:end]
 
 """
@@ -223,12 +246,12 @@ the encoder layer, its positions attending to each other; then from the coarsest
 convolution of 1 by 1, doubled in size by repeating its pixels and joined to the next (`CSPRep`), and back up, each
 through a convolution of stride 2 and joined to the next. The three maps, the finest first.
 """
-function hybrid_encoder(net::DocLayoutNetwork, features::Vector{Array{Float32, 3}}, workspace::PPOCRWorkspace)
+function hybrid_encoder(net::DocLayoutNetwork, features::AbstractVector{<:AbstractArray{Float32, 3}}, workspace::Workspace)
 	maps = [net.encoder_input[i](features[i]) for i in eachindex(features)]
 	coarsest = maps[end]
 	channels, width, height = size(coarsest)
 	x = reshape(copy(coarsest), channels, width * height)
-	position = sine_position_embedding(width, height, channels)
+	position = as_kind_of(x, sine_position_embedding(width, height, channels))
 	for layer in net.aifi
 		x = layer(x, position, net.encoder_heads)
 	end
@@ -236,7 +259,7 @@ function hybrid_encoder(net::DocLayoutNetwork, features::Vector{Array{Float32, 3
 	n = length(maps)
 	# the top-down path: each map's lateral convolution replaces it on the path, before it is doubled and joined
 	top = maps[n]
-	laterals = Vector{Array{Float32, 3}}(undef, n)
+	laterals = Vector{eltype(maps)}(undef, n)
 	for i in 1:n - 1
 		top = net.lateral[i](top)
 		laterals[n - i + 1] = top
@@ -355,11 +378,16 @@ end
 What the decoder of PP-DocLayoutV4 reads of the prepared page `x` (3, side, side): the three maps of the hybrid
 encoder (`encoded`, the finest first); their projections to the decoder's channels, side by side (`memory`, channels ×
 positions, each map row by row); the size of each map (`shapes`, (width, height)) and where each starts among the
-positions (`starts`, from 0).
+positions (`starts`, from 0). The backbone and the hybrid encoder read on the devices of their arrays, the page and
+the backbone's maps moved there, the encoder's maps brought back to the CPU, where the decoder reads.
 """
 function decoder_memory(net::DocLayoutNetwork, x::Array{Float32, 3})
-	workspace = PPOCRWorkspace()
-	encoded = hybrid_encoder(net, backbone_features(net, x, workspace), workspace)
+	backbone, encoder = layer_array(net.backbone), first(net.encoder_input).weight
+	workspace, encoder_workspace = workspace_for(backbone), workspace_for(encoder)
+	encoded = GC.@preserve workspace encoder_workspace begin
+		features = [as_kind_of(encoder, f) for f in backbone_features(net, as_kind_of(backbone, x), workspace)]
+		on_host.(hybrid_encoder(net, features, encoder_workspace))
+	end
 	sources = [net.decoder_input[i](encoded[i]) for i in eachindex(encoded)]
 	shapes = [(size(s, 2), size(s, 3)) for s in sources]
 	starts = cumsum([0; [w * h for (w, h) in shapes[1:end - 1]]])

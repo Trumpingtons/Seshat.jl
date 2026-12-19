@@ -155,9 +155,11 @@ struct PARSeqRecogniser{N <: PARSeqNetwork} <: AbstractRecogniser
 	characters::Vector{String}
 	metadata::Dict{String, Any}
 	reading::Symbol
+	PARSeqRecogniser{N}(fields...) where {N} = new{N}(fields...)
 end
 
-PARSeqRecogniser(networks, characters, metadata) = PARSeqRecogniser(networks, characters, metadata, :ndlocr_lite)
+PARSeqRecogniser(networks::AbstractVector{<:PARSeqNetwork}, characters, metadata, reading::Symbol = :ndlocr_lite) =
+	PARSeqRecogniser{eltype(networks)}(networks, characters, metadata, reading)
 
 function Base.show(io::IO, model::PARSeqRecogniser)
 	lengths = join([n.length for n in model.networks], ", ")
