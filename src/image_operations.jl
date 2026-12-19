@@ -63,7 +63,8 @@ function native_convolution(x::AbstractArray, weight::AbstractArray)
 	key = (typeof(x), typeof(weight))
 	lock(NATIVE_CONVOLUTIONS_LOCK) do
 		get!(NATIVE_CONVOLUTIONS, key) do
-			cdims = NNlib.DenseConvDims(size(x), size(weight); flipkernel = true)
+			# the method is chosen by the arrays' types alone: a convolution of one place by one stands for any
+			cdims = NNlib.DenseConvDims((1, 1, 1, 1), (1, 1, 1, 1); flipkernel = true)
 			method = which(NNlib.conv!, (typeof(x), typeof(x), typeof(weight), typeof(cdims)))
 			parentmodule(method) !== NNlib
 		end

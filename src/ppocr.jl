@@ -514,6 +514,12 @@ end
 values of the padded map it meets at every output ([`each_place`](@ref)), added to the output, by broadcasts.
 """
 function depthwise!(y::AbstractArray{Float32, 3}, layer::Depthwise, x::AbstractArray{Float32, 3})
+	channels, kw, kh = size(layer.weight)
+	if native_map_convolution(x, layer.weight)
+		# a group for each channel, its kernel (width, height, 1, channel) as NNlib takes it
+		y .= map_convolution(x, reshape(permutedims(layer.weight, (2, 3, 1)), kw, kh, 1, channels), layer.stride, layer.pad, channels)
+		return bias_activate!(y, layer.bias, layer.activation)
+	end
 	fill!(y, 0.0f0)
 	kernel = (size(layer.weight, 3), size(layer.weight, 2))
 	each_place(x, size(y, 2), size(y, 3), kernel, layer.stride, layer.pad) do j, i, values
@@ -523,6 +529,35 @@ function depthwise!(y::AbstractArray{Float32, 3}, layer::Depthwise, x::AbstractA
 end
 
 (layer::Depthwise)(x::AbstractArray{Float32, 3}) = depthwise!(similar(x, Float32, output_size(layer, x)), layer, x)
+
+"""
+The places (width × height) from which a map is convolved by the device's own convolution: its fixed cost for each
+call pays on the maps of a page, not on those of a line. On Metal, PP-OCRv6's detection of a page 1.5 times as fast by
+it, its recognition of six lines 1.2 times as slow, PP-OCRv5's 1.5 times; their maps of hundreds of thousands of places
+and of a few thousand.
+"""
+const NATIVE_MAP_PLACES = 128 * 128
+
+"""
+Whether the map `x` (channels, width, height), with weights of the kind of `weight`, is convolved by the device's own
+convolution ([`native_convolution`](@ref): Metal.jl's, CUDA.jl's with cuDNN, AMDGPU.jl's): a map of
+`NATIVE_MAP_PLACES` places or more.
+"""
+native_map_convolution(x::AbstractArray{Float32, 3}, weight::AbstractArray) = size(x, 2) * size(x, 3) >= NATIVE_MAP_PLACES &&
+	native_convolution(reshape(x, size(x)..., 1), reshape(weight, size(weight, 1), size(weight, 2), :, 1))
+
+"""
+The convolution of the map `x` (channels, width, height) by `weight` (kernel width, kernel height, input channels of a
+group, outputs), with `stride` (height, width), `pad` (left, right, top, bottom) and `groups`, by NNlib on the device:
+the map rearranged as NNlib's (width, height, channels, 1) and the output back as (outputs, width, height), a copy
+each, where [`each_place`](@ref) takes a product or a broadcast for each place of the kernel.
+"""
+function map_convolution(x::AbstractArray{Float32, 3}, weight::AbstractArray{Float32, 4}, stride::NTuple{2, Int}, pad::NTuple{4, Int},
+		groups::Int)
+	x4 = reshape(permutedims(x, (2, 3, 1)), size(x, 2), size(x, 3), size(x, 1), 1)
+	y4 = NNlib.conv(x4, weight; stride = (stride[2], stride[1]), pad, groups, flipped = true)
+	permutedims(reshape(y4, size(y4, 1), size(y4, 2), size(y4, 3)), (3, 1, 2))
+end
 
 """
 For each place of a kernel of `kernel` (height, width), the column `j` and row `i` of the place and the values of `x`
@@ -691,7 +726,13 @@ output.
 """
 function dense!(y::AbstractArray{Float32, 3}, layer::Dense, x::AbstractArray{Float32, 3}, workspace::Workspace)
 	channels = size(x, 1)
-	_, kw = layer.kernel
+	kh, kw = layer.kernel
+	if native_map_convolution(x, layer.weight)
+		# the weights (outputs, channel, then width, then height) as NNlib's kernel (width, height, channels, outputs)
+		weight = permutedims(reshape(layer.weight, size(layer.weight, 1), channels, kw, kh), (3, 4, 2, 1))
+		y .= map_convolution(x, weight, layer.stride, layer.pad, 1)
+		return bias_activate!(y, layer.bias, layer.activation)
+	end
 	out = reshape(fill!(y, 0.0f0), size(y, 1), :)
 	values = buffer(workspace, :patch, channels, size(y, 2), size(y, 3))
 	each_place(x, size(y, 2), size(y, 3), layer.kernel, layer.stride, layer.pad) do j, i, places

@@ -473,28 +473,29 @@ BidirectionalLSTM(forward::LSTMDirection, backward::LSTMDirection) = Bidirection
 
 # on a device: the sequences of every row (every column) of every image together ([`lstm_sequences`](@ref))
 function (layer::BidirectionalLSTM)(x::AbstractArray{<:Real, 4})
-	layer.vertical && return lstm_sequences(layer, x)
-	permutedims(lstm_sequences(layer, permutedims(x, (2, 1, 3, 4))), (2, 1, 3, 4))
+	lstm_sequences(layer, x; across = !layer.vertical)
 end
 
 """
-	lstm_sequences(layer, x, lengths = nothing) -> y
+	lstm_sequences(layer, x, lengths = nothing; across = false) -> y
 
-`layer` over the sequences of `x` (sequences, steps, channels, images) on any array, a device's among them, as
+`layer` over the sequences of `x` (sequences, steps, channels, images; with `across`, steps, sequences, channels,
+images, the rows of an image read along its width, without a transposition of their own) on any array, a device's among them, as
 [`lstm_columns`](@ref) computes it on the CPU's: the inputs' products with both directions' input weights, for every
 step and sequence, one product; then a step at a time, all the sequences of all the images together, one product of
 their hidden states with the recurrent weights and the gates as broadcasts. With `lengths` (one image), each
 sequence of its own length: its state held after its end in the forward direction and kept at zero before it in the
 backward one, which so starts from the sequence's own last step, and its outputs after its end zero. The output is of
-the size of `x`, the forward hidden states followed by the backward ones as its channels.
+the size of `x`, in its order, the forward hidden states followed by the backward ones as its channels.
 """
-function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, lengths::Union{Nothing, Vector{Int}} = nothing) where {T}
-	sequences, steps, channels, batch = size(x)
+function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, lengths::Union{Nothing, Vector{Int}} = nothing;
+		across::Bool = false) where {T}
+	sequences, steps, channels, batch = across ? (size(x, 2), size(x, 1), size(x, 3), size(x, 4)) : size(x)
 	lengths === nothing || batch == 1 || throw(ArgumentError("Sequences of their own lengths are of one image, not $(batch)."))
 	n = size(layer.forward.recurrent, 2)
 	N = sequences * batch
-	# each step's inputs as columns: (channels, sequences of each image, steps)
-	columns = reshape(permutedims(x, (3, 1, 4, 2)), channels, N * steps)
+	# each step's inputs as columns: (channels, sequences of each image, steps), in one rearrangement of `x` either way
+	columns = reshape(permutedims(x, across ? (3, 2, 4, 1) : (3, 1, 4, 2)), channels, N * steps)
 	input = vcat(layer.forward.input, layer.backward.input)
 	gates = reshape(input * columns .+ vcat(layer.forward.bias, layer.backward.bias), 8n, N, steps)
 	running = lengths === nothing ? nothing :
@@ -520,7 +521,7 @@ function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, length
 			end
 		end
 	end
-	permutedims(reshape(y, 2n, sequences, batch, steps), (2, 4, 1, 3))
+	permutedims(reshape(y, 2n, sequences, batch, steps), across ? (4, 2, 1, 3) : (2, 4, 1, 3))
 end
 
 function (layer::BidirectionalLSTM)(x::Array{Float32, 4})
@@ -673,7 +674,7 @@ lstm_lines(layer::BidirectionalLSTM, x::Array{Float32, 4}, lengths::Vector{Int})
 
 # on a device ([`lstm_sequences`](@ref))
 lstm_lines(layer::BidirectionalLSTM, x::AbstractArray{<:Real, 4}, lengths::Vector{Int}) =
-	permutedims(lstm_sequences(layer, permutedims(x, (2, 1, 3, 4)), lengths), (2, 1, 3, 4))
+	lstm_sequences(layer, x, lengths; across = true)
 
 """
 	Dropout
