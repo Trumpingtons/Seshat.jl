@@ -33,6 +33,32 @@
 		(3, "1.1.0", [2, 3], Float32[0, 1, 2, 3, 4, 5], [4, 3], Float32[0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11], Int[], Int64[7])
 end
 
+@testset "A PyTorch object with its state, and tensors of 16-bit floats and bfloat16" begin
+	# a module saved whole, as Ultralytics saves its models: a class called with no arguments, then its state (BUILD)
+	path = joinpath(mktempdir(), "module.pt")
+	net = Seshat.PickleObject(Seshat.PickleGlobal("models", "Net"), (),
+		Dict{Any, Any}("_parameters" => Dict{Any, Any}("weight" => Seshat.Tensor([2], Float32[1.5, -3]))))
+	Seshat.save_pytorch_object(path, Dict{Any, Any}("model" => net))
+	kept, dropped = Seshat.read_pytorch_object(path; state = true)["model"], Seshat.read_pytorch_object(path)["model"]
+	weight = kept.state["_parameters"]["weight"]
+	# the same tensor in a storage of 16-bit floats, then of bfloat16: 0x3c00 is 1, 0xc100 is -2.5 and 0x3555 is
+	# (1 + 341/1024)/4 = 1365/4096 in 16 bits; 0x3f80 is 1, 0xc020 is -2.5 and 0x3eab is (1 + 43/128)/4 = 171/512 in bfloat16
+	storages = Pair{String, Vector{UInt8}}[]
+	floats = Seshat.pickle_bytes(Seshat.Tensor([3], zeros(Float32, 3)), storages)
+	read_kind(kind, raw, halves) = Seshat.read_pickle(replace_storage(floats, kind), Seshat.persistent_storage,
+		Seshat.tensor_call(_ -> reinterpret(UInt8, htol.(raw)), "a test"; halves), "a test")
+	function replace_storage(bytes, kind)
+		at = findfirst(codeunits("FloatStorage\n"), bytes)
+		vcat(bytes[1:first(at) - 1], codeunits(kind * "\n"), bytes[last(at) + 1:end])
+	end
+	half = read_kind("HalfStorage", UInt16[0x3c00, 0xc100, 0x3555], true)
+	bfloat = read_kind("BFloat16Storage", UInt16[0x3f80, 0xc020, 0x3eab], true)
+	unread = read_kind("HalfStorage", UInt16[0x3c00, 0xc100, 0x3555], false)
+	@test (kept.callable.name, weight.shape, weight.values, dropped.state, half.shape, half.values, bfloat.values,
+		unread isa Seshat.PickleObject) ==
+		("Net", [2], Float32[1.5, -3], nothing, [3], Float32[1, -2.5, 1365 / 4096], Float32[1, -2.5, 171 / 512], true)
+end
+
 # Himanis: the folder SESHAT_TEST_PYLAIA names, or with `true` its artifact
 const HIMANIS = haskey(ENV, "SESHAT_TEST_PYLAIA") ? (ENV["SESHAT_TEST_PYLAIA"] == "true" ? model_path(:himanis) : ENV["SESHAT_TEST_PYLAIA"]) : ""
 
