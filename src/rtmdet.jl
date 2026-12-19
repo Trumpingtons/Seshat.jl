@@ -16,15 +16,25 @@
 """
 A convolution of an RTMDet network, as an ONNX `Conv` node holds it: `weight` (kernel width, kernel height, input
 channels of a group, output channels), its `bias`, and the `stride`, `pad` (the same on every side) and `groups` of
-the node, as many groups as channels for a depthwise convolution.
+the node, as many groups as channels for a depthwise convolution. Its arrays are of types `W` and `V`
+(`Array{Float32, 4}` and `Vector{Float32}` as it is read).
 """
-struct RTMDetConv
-	weight::Array{Float32, 4}
-	bias::Vector{Float32}
+struct RTMDetConv{W <: AbstractArray{<:Real, 4}, V <: AbstractVector}
+	weight::W
+	bias::V
 	stride::Int
 	pad::Int
 	groups::Int
+	RTMDetConv{W, V}(weight, bias, stride, pad, groups) where {W, V} = new{W, V}(weight, bias, stride, pad, groups)
 end
+
+function RTMDetConv(weight::AbstractArray{<:Real, 4}, bias::AbstractVector, stride::Integer, pad::Integer, groups::Integer)
+	w, b = layer_storage(weight), layer_storage(bias)
+	RTMDetConv{typeof(w), typeof(b)}(w, b, stride, pad, groups)
+end
+
+"""The type of an RTMDet convolution in the CPU's memory, as a network is read."""
+const RTMDetConv32 = RTMDetConv{Array{Float32, 4}, Vector{Float32}}
 
 function (c::RTMDetConv)(x::Array{Float32, 4})
 	y = if c.groups == 1
@@ -38,17 +48,21 @@ function (c::RTMDetConv)(x::Array{Float32, 4})
 	y
 end
 
+# on a device, by image_operations.jl's convolution
+(c::RTMDetConv)(x::AbstractArray{Float32, 4}) =
+	convolution(x, c.weight; stride = (c.stride, c.stride), pad = c.pad, groups = c.groups) .+ reshape(c.bias, 1, 1, :, 1)
+
 """
 An RTMDet network, read from an ONNX file exported by MMDeploy: the side of the square image it takes (`side`), its
 convolutions (`convs`) by the modules of MMDetection that hold them (`"backbone.stage1.1.blocks.0.conv1"`), the CSP
 layers whose blocks add their input to their output (`residual`), the `strides` of the head's three scales, its number
 of `classes`, the names of its convolutions in the order of the graph (`order`), and the settings of the graph's selection of boxes: the boxes kept by score before the suppression
 (`pre_top`), the overlap (intersection over union) above which a box is dropped (`iou`), the score a box must exceed
-(`score`), and the most boxes kept of each class (`keep`).
+(`score`), and the most boxes kept of each class (`keep`). Its convolutions are of type `C`, of the arrays of one device.
 """
-struct RTMDetNetwork
+struct RTMDetNetwork{C <: RTMDetConv}
 	side::Int
-	convs::Dict{String, RTMDetConv}
+	convs::Dict{String, C}
 	residual::Set{String}
 	strides::Vector{Int}
 	classes::Int
@@ -94,7 +108,7 @@ function rtmdet_network(path::AbstractString)
 	length(dims) == 4 && dims[3] == dims[4] > 0 || error("$(path) does not take a square image of a fixed size.")
 	constants = Dict(n.outputs[1] => n.value for n in graph.nodes if n.op == "Constant" && n.value !== nothing)
 	value(name) = haskey(constants, name) ? constants[name] : get(graph.file_tensors, name, nothing)
-	convs = Dict{String, RTMDetConv}()
+	convs = Dict{String, RTMDetConv32}()
 	order = String[]
 	for n in graph.nodes
 		n.op == "Conv" || continue
@@ -125,10 +139,13 @@ function rtmdet_network(path::AbstractString)
 end
 
 """SiLU, `x σ(x)`, as the graph computes it, a `Sigmoid` and a `Mul`."""
-silu(x::Array{Float32, 4}) = x .* NNlib.sigmoid.(x)
+silu(x::AbstractArray{Float32, 4}) = x .* NNlib.sigmoid.(x)
 
 """The convolution `name` of `network` on `x`, then SiLU: MMDetection's `ConvModule` with its batch normalisation folded in."""
-conv_silu(network::RTMDetNetwork, name::AbstractString, x::Array{Float32, 4}) = silu(network.convs[name](x))
+conv_silu(network::RTMDetNetwork, name::AbstractString, x::AbstractArray{Float32, 4}) = silu(network.convs[name](x))
+
+"""An array the network holds, of the kind of all of its arrays."""
+layer_array(network::RTMDetNetwork) = first(values(network.convs)).weight
 
 """
 The largest of each window of `k` by `k` pixels around each pixel of `x`, by stride 1, the window cut at the edges
@@ -156,13 +173,43 @@ function max_window(x::Array{Float32, 4}, k::Int)
 end
 
 """
+`max_window` on a device: each value the larger of itself and the values 1 to `k ÷ 2` places from it along the rows,
+then along the columns, by broadcasts; the same values, the largest of the same window.
+"""
+function max_window(x::AbstractArray{Float32, 4}, k::Int)
+	rows = copy(x)
+	W, H = size(x, 1), size(x, 2)
+	for d in 1:min(k ÷ 2, W - 1)
+		view(rows, 1:W - d, :, :, :) .= max.(view(rows, 1:W - d, :, :, :), view(x, 1 + d:W, :, :, :))
+		view(rows, 1 + d:W, :, :, :) .= max.(view(rows, 1 + d:W, :, :, :), view(x, 1:W - d, :, :, :))
+	end
+	out = copy(rows)
+	for d in 1:min(k ÷ 2, H - 1)
+		view(out, :, 1:H - d, :, :) .= max.(view(out, :, 1:H - d, :, :), view(rows, :, 1 + d:H, :, :))
+		view(out, :, 1 + d:H, :, :) .= max.(view(out, :, 1 + d:H, :, :), view(rows, :, 1:H - d, :, :))
+	end
+	out
+end
+
+"""`x` (width, height, channels, images) twice as wide and high, each pixel repeated, as nearest interpolation does."""
+nearest_twice(x::Array{Float32, 4}) = repeat(x; inner = (2, 2, 1, 1))
+
+# on a device, one broadcast into the dimensions of the repeats
+function nearest_twice(x::AbstractArray{Float32, 4})
+	W, H, C, N = size(x)
+	y = similar(x, Float32, 2, W, 2, H, C, N)
+	y .= reshape(x, 1, W, 1, H, C, N)
+	reshape(y, 2W, 2H, C, N)
+end
+
+"""
 MMDetection's `CSPLayer` named `name` of `network` on `x`: two convolutions of 1 by 1 split it into a main and a short
 path, the main through its `CSPNeXtBlock`s (a convolution of 3 by 3, then a depthwise convolution of 5 by 5 and one of
 1 by 1, each with SiLU, added to the block's input when the layer is `residual`), the two paths joined, scaled by the
 channel attention when the layer has it (the mean of each channel through a convolution of 1 by 1 and a hard sigmoid),
 then a last convolution.
 """
-function csp_layer(network::RTMDetNetwork, name::AbstractString, x::Array{Float32, 4})
+function csp_layer(network::RTMDetNetwork, name::AbstractString, x::AbstractArray{Float32, 4})
 	main = conv_silu(network, "$(name).main_conv", x)
 	short = conv_silu(network, "$(name).short_conv", x)
 	residual = name in network.residual
@@ -190,13 +237,13 @@ convolutions, then stages, each a convolution of stride 2, a spatial pyramid poo
 output beside its largest values in windows of 5, 9 and 13, and a convolution), and a CSP layer; the outputs of the
 last three stages.
 """
-function rtmdet_backbone(network::RTMDetNetwork, x::Array{Float32, 4})
+function rtmdet_backbone(network::RTMDetNetwork, x::AbstractArray{Float32, 4})
 	k = 0
 	while haskey(network.convs, "backbone.stem.$(k)")
 		x = conv_silu(network, "backbone.stem.$(k)", x)
 		k += 1
 	end
-	features = Array{Float32, 4}[]
+	features = typeof(x)[]
 	s = 1
 	while haskey(network.convs, "backbone.stage$(s).0")
 		x = conv_silu(network, "backbone.stage$(s).0", x)
@@ -219,13 +266,13 @@ down, each reduced by a convolution of 1 by 1, doubled in size (nearest) and joi
 then back up, each brought down by a convolution of stride 2 and joined to the reduced one of its scale through
 another; and a convolution of 3 by 3 on each scale.
 """
-function rtmdet_neck(network::RTMDetNetwork, features::Vector{Array{Float32, 4}})
+function rtmdet_neck(network::RTMDetNetwork, features::AbstractVector{<:AbstractArray{Float32, 4}})
 	n = length(features)
 	inner = [features[end]]
 	for i in n - 1:-1:1
 		high = conv_silu(network, "neck.reduce_layers.$(n - 1 - i)", inner[1])
 		inner[1] = high
-		up = repeat(high; inner = (2, 2, 1, 1))
+		up = nearest_twice(high)
 		pushfirst!(inner, csp_layer(network, "neck.top_down_blocks.$(n - 1 - i)", cat(up, features[i]; dims = 3)))
 	end
 	outs = [inner[1]]
@@ -240,17 +287,18 @@ end
 The boxes and scores of `network` on the image `x` (width, height, 3, 1), as the graph decodes them before its
 selection: at each point of each scale (x, then y, at its stride, the finest scale first), the box (left, top, right,
 bottom, in pixels of the image) reaching from the point by the head's distances times the stride, and the score of
-each class, a sigmoid; a matrix (4, points) and one (classes, points).
+each class, a sigmoid; a matrix (4, points) and one (classes, points). On the device of `network`'s arrays, the image
+moved there, the head's outputs brought back to the CPU, where the boxes are decoded.
 """
-function rtmdet_boxes(network::RTMDetNetwork, x::Array{Float32, 4})
-	features = rtmdet_neck(network, rtmdet_backbone(network, x))
+function rtmdet_boxes(network::RTMDetNetwork, x::AbstractArray{Float32, 4})
+	features = rtmdet_neck(network, rtmdet_backbone(network, as_kind_of(layer_array(network), x)))
 	boxes, scores = Matrix{Float32}[], Matrix{Float32}[]
 	for (l, f) in enumerate(features)
 		name(kind, i) = "bbox_head.$(kind)_convs.$(l - 1).$(i)"
 		cls = conv_silu(network, name("cls", 1), conv_silu(network, name("cls", 0), f))
 		reg = conv_silu(network, name("reg", 1), conv_silu(network, name("reg", 0), f))
-		cls = network.convs["bbox_head.rtm_cls.$(l - 1)"](cls)
-		reg = network.convs["bbox_head.rtm_reg.$(l - 1)"](reg) .* Float32(network.strides[l])
+		cls = on_host(network.convs["bbox_head.rtm_cls.$(l - 1)"](cls))
+		reg = on_host(network.convs["bbox_head.rtm_reg.$(l - 1)"](reg) .* Float32(network.strides[l]))
 		W, H = size(cls, 1), size(cls, 2)
 		stride = Float32(network.strides[l])
 		b = Matrix{Float32}(undef, 4, W * H)
@@ -292,7 +340,7 @@ The boxes `network` keeps on the image `x` (width, height, 3, 1), as its graph s
 `score` and overlaps none kept before it by more than `iou`, `keep` at most (ONNX's `NonMaxSuppression`, as ONNX Runtime
 computes it), and all of them by score; the boxes (4, kept, in pixels of `x`), their scores and their classes, from 0.
 """
-function rtmdet_detect(network::RTMDetNetwork, x::Array{Float32, 4})
+function rtmdet_detect(network::RTMDetNetwork, x::AbstractArray{Float32, 4})
 	boxes, scores = rtmdet_boxes(network, x)
 	best = vec(maximum(scores; dims = 1))
 	top = sortperm(best; rev = true, alg = Base.Sort.DEFAULT_STABLE)[1:min(network.pre_top, length(best))]
@@ -338,10 +386,11 @@ end
 
 A layout analysis model that finds the lines of a page with an RTMDet network, as NDLkotenOCR-Lite does: the boxes the
 network keeps that score above `threshold`, scaled to the page and made taller by `grow` of their height above and
-below. `path` is the file it was read from and `sha256` its checksum.
+below. `path` is the file it was read from and `sha256` its checksum. Its network, of type `N`, may be held on a
+device, whole.
 """
-struct RTMDetSegmenter <: AbstractSegmenter
-	network::RTMDetNetwork
+struct RTMDetSegmenter{N <: RTMDetNetwork} <: AbstractSegmenter
+	network::N
 	threshold::Float32
 	grow::Float32
 	path::String

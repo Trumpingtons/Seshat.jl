@@ -103,7 +103,8 @@ const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCR
 	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser, Convolution, GroupNorm, LSTMDirection,
 	BidirectionalLSTM, Linear, Pointwise, Depthwise, Dense, SqueezeExcitation, SVTRBlock, LightSVTR, FastBlock, FastNetwork,
 	PPOCRRecogniser, LearnableRep, LCNetV3Block, LCNetV3Backbone, SVTREncoder, PPOCRV5Recogniser, HGLayer, HGBlock, HGStage, HGNetV2,
-	PARSeqBlock, PARSeqNetwork, PARSeqRecogniser, DBIntraclass, UpConvolution, DBNetwork, PaddleDetSegmenter}
+	PARSeqBlock, PARSeqNetwork, PARSeqRecogniser, DBIntraclass, UpConvolution, DBNetwork, PaddleDetSegmenter, RTMDetConv,
+	RTMDetNetwork, RTMDetSegmenter}
 
 """
 The models whose network is a vector of layers read in turn (`layers`, of `network.jl`): Kraken's recognition models,
@@ -136,6 +137,7 @@ end
 # a vector of numbers moved as one array; one of layers, of vectors or of tuples of them element by element
 adapt_field(to, value::AbstractVector{<:Number}) = Adapt.adapt(to, value)
 adapt_field(to, value::AbstractVector) = map(element -> adapt_field(to, element), value)
+adapt_field(to, value::AbstractDict) = Dict(key => adapt_field(to, element) for (key, element) in value)
 adapt_field(to, value) = Adapt.adapt(to, value)
 
 """
@@ -171,12 +173,12 @@ runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || o
 	on_gpus(model, task::Symbol) -> Bool
 
 Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR, PaddleOCR-VL, PP-OCRv6,
-PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs, BLLA and PP-OCRv6's
-detection read there.
+PP-OCRv5 and PARSeq recognition models, Kraken's recognition models, PyLaia's, the CRNNs, BLLA, PP-OCRv6's detection
+and RTMDet read there.
 """
 on_gpus(model, task::Symbol) = false
 on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels, PPOCRRecogniser, PPOCRV5Recogniser, PARSeqRecogniser,
-		PaddleDetSegmenter}, task::Symbol) =
+		PaddleDetSegmenter, RTMDetSegmenter}, task::Symbol) =
 	task === :reading
 
 """
