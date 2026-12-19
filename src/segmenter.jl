@@ -134,14 +134,15 @@ end
 	network_output(model, input) -> Array{Float32, 3}
 
 The output of the network of `model` on `input` (the `input` of what `segmentation_input` makes, or all of it): one map of logits (width, height)
-for each class, at the network's own resolution.
+for each class, at the network's own resolution, in the CPU's memory. On a device, each layer reads its input moved to
+the kind of its own arrays ([`to_layer`](@ref)).
 """
 function network_output(model::BaselineSegmenter, input::Array{Float32, 4})
 	x = input
 	for layer in model.layers
-		x = layer(x)
+		x = layer(to_layer(layer, x))
 	end
-	x[:, :, :, 1]
+	on_host(x)[:, :, :, 1]
 end
 
 network_output(model::BaselineSegmenter, prepared::NamedTuple) = network_output(model, prepared.input)

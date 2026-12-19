@@ -275,7 +275,8 @@ prepared line image (height, width) with values from 0 to 1, ink high, as Kraken
 function probabilities(model::LineRecogniser, line::AbstractMatrix{<:Real})
 	x = run_layers(model.layers, reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1))
 	logits = permutedims(x[:, 1, :, 1])
-	NNlib.softmax(logits; dims = 1)
+	# in the CPU's memory, where the line is decoded
+	on_host(NNlib.softmax(logits; dims = 1))
 end
 
 """
@@ -362,7 +363,10 @@ along the line, dropouts and the output layer, the lines run together, a step at
 """
 function network_outputs(model::LineRecogniser, inputs::AbstractVector)
 	outputs = lines_together(model.layers, inputs)
-	outputs === nothing ? invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) : outputs
+	outputs === nothing || return outputs
+	# on a device, the lines one after another, each read in parallel there
+	all(layer_on_host, model.layers) ? invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) :
+		Any[network_output(model, input) for input in inputs]
 end
 
 """
@@ -375,6 +379,7 @@ function lines_together(layers::AbstractVector, inputs::AbstractVector)
 	together = length(inputs) > 1 && first_lstm !== nothing &&
 		all(layer -> (layer isa BidirectionalLSTM && !layer.vertical) || layer isa Dropout || layer isa Linear, layers[first_lstm:end])
 	together || return nothing
+	all(layer_on_host, layers) || return device_lines_together(layers, inputs, first_lstm)
 	features = Vector{Array{Float32, 4}}(undef, length(inputs))
 	Threads.@threads :dynamic for i in eachindex(inputs)
 		line = inputs[i]
@@ -391,6 +396,30 @@ function lines_together(layers::AbstractVector, inputs::AbstractVector)
 		x = layer isa BidirectionalLSTM ? lstm_lines(layer, x, lengths) : layer(x)
 	end
 	[NNlib.softmax(permutedims(x[1:lengths[i], i, :, 1]); dims = 1) for i in eachindex(features)]
+end
+
+"""
+[`lines_together`](@ref) with layers on a device, or on two: each line's layers before the first LSTM layer, the
+convolutions and poolings, one line after another; then the lines one below the other in an array of the kind of the
+first LSTM layer's, and the LSTM layers along the line, dropouts and the output layer on all of them together
+([`lstm_lines`](@ref)); each line's probabilities brought back to the CPU's memory, where it is decoded. `nothing`
+when the layers before leave more than one row.
+"""
+function device_lines_together(layers::AbstractVector, inputs::AbstractVector, first_lstm::Int)
+	before = layers[1:first_lstm - 1]
+	features = [run_layers(before, reshape(Float32.(permutedims(line)), size(line, 2), size(line, 1), 1, 1)) for line in inputs]
+	all(f -> size(f, 2) == 1 && size(f, 4) == 1, features) || return nothing
+	lengths = [size(f, 1) for f in features]
+	like = layer_array(layers[first_lstm])
+	x = fill!(similar(like, maximum(lengths), length(features), size(features[1], 3), 1), 0.0f0)
+	for (i, f) in enumerate(features)
+		view(x, 1:lengths[i], i, :, 1) .= view(as_kind_of(like, f), :, 1, :, 1)
+	end
+	for layer in layers[first_lstm:end]
+		x = to_layer(layer, x)
+		x = layer isa BidirectionalLSTM ? lstm_lines(layer, x, lengths) : layer(x)
+	end
+	[on_host(NNlib.softmax(permutedims(x[1:lengths[i], i, :, 1]); dims = 1)) for i in eachindex(features)]
 end
 
 labels(model::LineRecogniser) = model.codec

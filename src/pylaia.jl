@@ -369,12 +369,16 @@ centred_input(model::PyLaiaRecogniser) = get(model.settings, "input_normalisatio
 
 function network_output(model::PyLaiaRecogniser, input::AbstractMatrix{<:Real})
 	x = run_layers(model.layers, reshape(Float32.(permutedims(input)), size(input, 2), size(input, 1), 1, 1))
-	NNlib.softmax(permutedims(x[:, 1, :, 1]); dims = 1)
+	# in the CPU's memory, where the line is decoded
+	on_host(NNlib.softmax(permutedims(x[:, 1, :, 1]); dims = 1))
 end
 
 function network_outputs(model::PyLaiaRecogniser, inputs::AbstractVector)
 	outputs = lines_together(model.layers, inputs)
-	outputs === nothing ? invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) : outputs
+	outputs === nothing || return outputs
+	# on a device, the lines one after another, each read in parallel there
+	all(layer_on_host, model.layers) ? invoke(network_outputs, Tuple{AbstractRecogniser, AbstractVector}, model, inputs) :
+		Any[network_output(model, input) for input in inputs]
 end
 
 decode(model::PyLaiaRecogniser, probabilities::AbstractMatrix{Float32}) = ctc_greedy(model.codec, probabilities)

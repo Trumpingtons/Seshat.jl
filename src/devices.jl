@@ -100,7 +100,23 @@ The structs a device can hold. Their fields whose declared types name one of the
 type, the types of its arrays) are moved; the others, such as the tables that prepare an image on the CPU, stay.
 """
 const DeviceStructs = Union{LayerNorm, PARSeqAttention, ViTBlock, ViTRope, TrOCRDecoderLayer, TrOCRNetwork, TrOCRRecogniser,
-	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser}
+	PaddleVisionLayer, PaddleDecoderLayer, PaddleOCRVLNetwork, PaddleOCRVLRecogniser, Convolution, GroupNorm, LSTMDirection,
+	BidirectionalLSTM, Linear}
+
+"""
+The models whose network is a vector of layers read in turn (`layers`, of `network.jl`): Kraken's recognition models,
+PyLaia's and the CRNNs, and BLLA. They are moved layer by layer, the rest of them as it is; PyLaia's layers as it trains
+them (`network`) stay in the CPU's memory.
+"""
+const LayeredModels = Union{LineRecogniser, PyLaiaRecogniser, BaselineSegmenter}
+
+MLDataDevices.isleaf(::LayeredModels) = true
+
+Adapt.adapt_structure(to, model::LayeredModels) = with_reading_layers(model, Any[Adapt.adapt(to, layer) for layer in model.layers])
+
+"""`model` with the layers it reads by, `layers`, in place of its own, the rest of it shared."""
+with_reading_layers(model, layers::Vector{Any}) =
+	Base.typename(typeof(model)).wrapper((name === :layers ? layers : getfield(model, name) for name in fieldnames(typeof(model)))...)
 
 # moved whole by Adapt, not field by field by Functors
 MLDataDevices.isleaf(::DeviceStructs) = true
@@ -149,11 +165,11 @@ runs_on(model, device::AbstractDevice, task::Symbol) = device isa CPUDevice || o
 """
 	on_gpus(model, task::Symbol) -> Bool
 
-Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR and PaddleOCR-VL models
-read there.
+Whether `model` runs `task` (`:reading` or `:training`) on a GPU in this version: the TrOCR and PaddleOCR-VL models,
+Kraken's recognition models, PyLaia's, the CRNNs and BLLA read there.
 """
 on_gpus(model, task::Symbol) = false
-on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}, task::Symbol) = task === :reading
+on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser, LayeredModels}, task::Symbol) = task === :reading
 
 """
 	components(model) -> Tuple{Vararg{Symbol}}
@@ -161,10 +177,12 @@ on_gpus(model::Union{TrOCRRecogniser, PaddleOCRVLRecogniser}, task::Symbol) = ta
 The parts of `model` that can each be held and read on a device of their own, as `device = (encoder = :gpu, decoder =
 :cpu)` names them: a TrOCR model's `encoder` (the Vision Transformer) and `decoder` (the decoder of tokens, with its
 attention to the image); a PaddleOCR-VL model's `encoder` (the vision encoder and the projector) and `decoder` (the
-language model); none for a model held whole on one device. They are those of its network's
-[`network_components`](@ref).
+language model); Kraken's recognition models', PyLaia's and the CRNNs' `convolutions` (the layers before the first
+LSTM layer) and `recurrent` (that layer and those after it); none for a model held whole on one device, as BLLA. They
+are those of its network's [`network_components`](@ref), or of its layers.
 """
 components(model) = hasfield(typeof(model), :network) ? keys(network_components(model.network)) : ()
+components(model::Union{LineRecogniser, PyLaiaRecogniser}) = (:convolutions, :recurrent)
 
 """
 	network_components(network) -> NamedTuple
@@ -232,6 +250,16 @@ their time and bytes counted in [`transfers`](@ref): its network split ([`split_
 function to_components(devices::NamedTuple, model)
 	network = split_network(model.network, devices)
 	Base.typename(typeof(model)).wrapper((name === :network ? network : getfield(model, name) for name in fieldnames(typeof(model)))...)
+end
+
+# the layers of a recognition model made of layers, each on the device of its component: the convolutions before the
+# first LSTM layer, the recurrent layers from it on
+function to_components(devices::NamedTuple, model::Union{LineRecogniser, PyLaiaRecogniser})
+	first_lstm = something(findfirst(layer -> layer isa BidirectionalLSTM, model.layers), length(model.layers) + 1)
+	seconds = @elapsed layers = Any[(device = devices[k < first_lstm ? :convolutions : :recurrent];
+		device isa CPUDevice ? layer : Adapt.adapt(device, layer)) for (k, layer) in enumerate(model.layers)]
+	count_transfer(seconds, layers)
+	with_reading_layers(model, layers)
 end
 
 """

@@ -3,20 +3,45 @@
 # The layers of a Kraken recognition network, computed as Kraken computes them with PyTorch. Arrays are in NNlib's
 # order (width, height, channels, batch), which is PyTorch's (batch, channels, height, width) read backwards, so a
 # PyTorch reshape or permute of Kraken's code is done here on the reversed dimensions.
+#
+# Each layer holds its arrays in the types of its parameters: the CPU's `Array`s as it is read, a device's when it is
+# moved there. On the CPU's arrays each layer runs its own loops, as before; on a device's, the operations of
+# `image_operations.jl` (convolutions, poolings, group normalisation) and products and broadcasts (the LSTMs, the
+# output layer), the same for every family whose network is made of these layers: Kraken's models, BLLA, PyLaia's and
+# the CRNNs. Each layer's input is moved to the kind of its own arrays first ([`to_layer`](@ref)), so that the layers
+# of one network may be held on two devices ([`components`](@ref)).
 
 """
 	Convolution
 
 A two-dimensional convolution with its activation, padded by half the kernel as Kraken pads it, so that with a stride
 of 1 it keeps the height and width. `weight` is (kernel width, kernel height, input channels, output channels), and
-`stride` (width, height).
+`stride` (width, height). Its arrays are of types `W` and `V` (`Array{Float32, 4}` and `Vector{Float32}` as it is read).
 """
-struct Convolution
-	weight::Array{Float32, 4}
-	bias::Vector{Float32}
+struct Convolution{W <: AbstractArray{<:Real, 4}, V <: AbstractVector}
+	weight::W
+	bias::V
 	pad::NTuple{2, Int}
 	stride::NTuple{2, Int}
 	activation::Symbol
+	Convolution{W, V}(weight, bias, pad, stride, activation) where {W, V} = new{W, V}(weight, bias, pad, stride, activation)
+end
+
+function Convolution(weight::AbstractArray{<:Real, 4}, bias::AbstractVector, pad, stride, activation::Symbol)
+	w, b = layer_storage(weight), layer_storage(bias)
+	Convolution{typeof(w), typeof(b)}(w, b, pad, stride, activation)
+end
+
+"""
+`x` as a layer holds it: in the CPU's memory as `Array{Float32}`, as the layers of Kraken's networks have always been
+held (a copy when it is not one already); a device's array as it is.
+"""
+layer_storage(x::AbstractArray) = host_array(x) ? convert(Array{Float32, ndims(x)}, x) : x
+
+# on a device: PyTorch's convolution by products and broadcasts, then its bias and activation
+function (layer::Convolution)(x::AbstractArray{<:Real, 4})
+	y = convolution(x, layer.weight; stride = layer.stride, pad = layer.pad) .+ reshape(layer.bias, 1, 1, :, 1)
+	activate(y, layer.activation)
 end
 
 function (layer::Convolution)(x::Array{Float32, 4})
@@ -179,6 +204,7 @@ end
 its window (dropouts between them pass their input on), computed with its pooling in one pass.
 """
 function run_layers(layers::AbstractVector, x::Array{Float32, 4})
+	all(layer_on_host, layers) || return run_each_layer(layers, x)
 	k = 1
 	while k <= length(layers)
 		layer = layers[k]
@@ -198,22 +224,39 @@ function run_layers(layers::AbstractVector, x::Array{Float32, 4})
 	x
 end
 
+# on a device, or on two: each layer on its input moved to the kind of its own arrays
+run_layers(layers::AbstractVector, x::AbstractArray{<:Real, 4}) = run_each_layer(layers, x)
+
+"""`layers` run one after the other on `x`, each on `x` moved to the kind of its own arrays ([`to_layer`](@ref))."""
+function run_each_layer(layers::AbstractVector, x::AbstractArray{<:Real, 4})
+	for layer in layers
+		x = layer(to_layer(layer, x))
+	end
+	x
+end
+
 """
 	GroupNorm
 
 PyTorch's group normalisation (Kraken's VGSL `Gn`): the channels split into `groups` groups, each normalised by the
 mean and variance of its values over the whole image, then scaled by `weight` and shifted by `bias`, channel by
 channel, with PyTorch's epsilon of 1e-5. `channels_last` records that the tensor PyTorch normalises is laid out with
-its channels last, as after an LSTM along the height; it does not change what is computed.
+its channels last, as after an LSTM along the height; it does not change what is computed. Its vectors are of type `V`.
 """
-struct GroupNorm
+struct GroupNorm{V <: AbstractVector}
 	groups::Int
-	weight::Vector{Float32}
-	bias::Vector{Float32}
+	weight::V
+	bias::V
 	channels_last::Bool
+	GroupNorm{V}(groups, weight, bias, channels_last) where {V} = new{V}(groups, weight, bias, channels_last)
 end
 
-GroupNorm(groups::Int, weight::Vector{Float32}, bias::Vector{Float32}) = GroupNorm(groups, weight, bias, false)
+function GroupNorm(groups, weight::AbstractVector, bias::AbstractVector, channels_last)
+	w, b = layer_storage(weight), layer_storage(bias)
+	GroupNorm{typeof(w)}(groups, w, b, channels_last)
+end
+
+GroupNorm(groups, weight::AbstractVector, bias::AbstractVector) = GroupNorm(groups, weight, bias, false)
 
 """
 	(layer::GroupNorm)(x)
@@ -221,6 +264,9 @@ GroupNorm(groups::Int, weight::Vector{Float32}, bias::Vector{Float32}) = GroupNo
 `x` (width, height, channels, images) normalised by `layer`.
 """
 (layer::GroupNorm)(x::Array{Float32, 4}) = first(normalise(layer, x))
+
+# on a device, by reductions over each group of each image
+(layer::GroupNorm)(x::AbstractArray{<:Real, 4}) = first(group_norm(x, layer.groups, layer.weight, layer.bias))
 
 """
 `x` normalised by `layer`, and the mean and reciprocal standard deviation of each group of each image (groups ×
@@ -293,7 +339,7 @@ struct MaxPool
 	stride::NTuple{2, Int}
 end
 
-(layer::MaxPool)(x::Array{Float32, 4}) = NNlib.maxpool(x, layer.window; stride = layer.stride, pad = 0)
+(layer::MaxPool)(x::AbstractArray{<:Real, 4}) = max_pool(x, layer.window; stride = layer.stride)
 
 """
 	Reshape
@@ -325,10 +371,10 @@ function torchpermute(x, perm)
 	permutedims(x, [n - perm[n - j + 1] for j in 1:n])
 end
 
-(layer::Reshape)(x::Array{Float32, 4}) = reshape_layer(layer, x)
+(layer::Reshape)(x::AbstractArray{<:Real, 4}) = reshape_layer(layer, x)
 
-"""The values of `x` (4 dimensions, of any type) as `layer` reshapes them."""
-function reshape_layer(layer::Reshape, x::Array{<:Any, 4})
+"""The values of `x` (4 dimensions, of any type, on any device) as `layer` reshapes them."""
+function reshape_layer(layer::Reshape, x::AbstractArray{<:Any, 4})
 	# the split into five dimensions and the merge back into four are tuples of fixed length, so that the type of the
 	# output is known before the layer runs, which Enzyme needs to differentiate the layers after it statically
 	split = reshape_split(torchsize(x), layer.source, layer.part_a, layer.part_b)
@@ -360,12 +406,18 @@ reshape_merge(shape::NTuple{5, Int}, k::Int) =
 	LSTMDirection
 
 One direction of an LSTM: `input` (4 × hidden, inputs) and `recurrent` (4 × hidden, hidden), the gates stacked in
-PyTorch's order (input, forget, cell, output), and the sum of both biases.
+PyTorch's order (input, forget, cell, output), and the sum of both biases; in arrays of types `M` and `V`.
 """
-struct LSTMDirection
-	input::Matrix{Float32}
-	recurrent::Matrix{Float32}
-	bias::Vector{Float32}
+struct LSTMDirection{M <: AbstractMatrix, V <: AbstractVector}
+	input::M
+	recurrent::M
+	bias::V
+	LSTMDirection{M, V}(input, recurrent, bias) where {M, V} = new{M, V}(input, recurrent, bias)
+end
+
+function LSTMDirection(input::AbstractMatrix, recurrent::AbstractMatrix, bias::AbstractVector)
+	i, r, b = layer_storage(input), layer_storage(recurrent), layer_storage(bias)
+	LSTMDirection{typeof(i), typeof(b)}(i, r, b)
 end
 
 """
@@ -405,15 +457,68 @@ end
 
 Kraken's bidirectional LSTM along the width (VGSL `Lbx`), or along the height when `vertical` (VGSL `Lby`, which
 Kraken saves as a permutation of the height and width before the LSTM): each row (each column) of each image is a
-sequence, and the output at each step is the forward hidden state followed by the backward one.
+sequence, and the output at each step is the forward hidden state followed by the backward one. Its two directions
+are of type `D`, their arrays of one kind.
 """
-struct BidirectionalLSTM
-	forward::LSTMDirection
-	backward::LSTMDirection
+struct BidirectionalLSTM{D <: LSTMDirection}
+	forward::D
+	backward::D
 	vertical::Bool
 end
 
 BidirectionalLSTM(forward::LSTMDirection, backward::LSTMDirection) = BidirectionalLSTM(forward, backward, false)
+
+# on a device: the sequences of every row (every column) of every image together ([`lstm_sequences`](@ref))
+function (layer::BidirectionalLSTM)(x::AbstractArray{<:Real, 4})
+	layer.vertical && return lstm_sequences(layer, x)
+	permutedims(lstm_sequences(layer, permutedims(x, (2, 1, 3, 4))), (2, 1, 3, 4))
+end
+
+"""
+	lstm_sequences(layer, x, lengths = nothing) -> y
+
+`layer` over the sequences of `x` (sequences, steps, channels, images) on any array, a device's among them, as
+[`lstm_columns`](@ref) computes it on the CPU's: the inputs' products with both directions' input weights, for every
+step and sequence, one product; then a step at a time, all the sequences of all the images together, one product of
+their hidden states with the recurrent weights and the gates as broadcasts. With `lengths` (one image), each
+sequence of its own length: its state held after its end in the forward direction and kept at zero before it in the
+backward one, which so starts from the sequence's own last step, and its outputs after its end zero. The output is of
+the size of `x`, the forward hidden states followed by the backward ones as its channels.
+"""
+function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, lengths::Union{Nothing, Vector{Int}} = nothing) where {T}
+	sequences, steps, channels, batch = size(x)
+	lengths === nothing || batch == 1 || throw(ArgumentError("Sequences of their own lengths are of one image, not $(batch)."))
+	n = size(layer.forward.recurrent, 2)
+	N = sequences * batch
+	# each step's inputs as columns: (channels, sequences of each image, steps)
+	columns = reshape(permutedims(x, (3, 1, 4, 2)), channels, N * steps)
+	input = vcat(layer.forward.input, layer.backward.input)
+	gates = reshape(input * columns .+ vcat(layer.forward.bias, layer.backward.bias), 8n, N, steps)
+	running = lengths === nothing ? nothing :
+		copyto!(similar(x, Bool, 1, N, steps), reshape([t <= lengths[s] for s in 1:N, t in 1:steps], 1, N, steps))
+	y = fill!(similar(x, 2n, N, steps), zero(T))
+	for (direction, rows, out, backward) in ((layer.forward, 1:4n, 1:n, false), (layer.backward, 4n + 1:8n, n + 1:2n, true))
+		h, c = fill!(similar(x, n, N), zero(T)), fill!(similar(x, n, N), zero(T))
+		z = similar(x, 4n, N)
+		i, f, g, o = view(z, 1:n, :), view(z, n + 1:2n, :), view(z, 2n + 1:3n, :), view(z, 3n + 1:4n, :)
+		for s in 1:steps
+			t = backward ? steps + 1 - s : s
+			LinearAlgebra.mul!(z, direction.recurrent, h)
+			z .+= view(gates, rows, :, t)
+			if running === nothing
+				c .= NNlib.sigmoid.(f) .* c .+ NNlib.sigmoid.(i) .* tanh.(g)
+				h .= NNlib.sigmoid.(o) .* tanh.(c)
+				view(y, out, :, t) .= h
+			else
+				m = view(running, :, :, t)
+				c .= ifelse.(m, NNlib.sigmoid.(f) .* c .+ NNlib.sigmoid.(i) .* tanh.(g), c)
+				h .= ifelse.(m, NNlib.sigmoid.(o) .* tanh.(c), h)
+				view(y, out, :, t) .= ifelse.(m, h, zero(T))
+			end
+		end
+	end
+	permutedims(reshape(y, 2n, sequences, batch, steps), (2, 4, 1, 3))
+end
 
 function (layer::BidirectionalLSTM)(x::Array{Float32, 4})
 	width, height, _, batch = size(x)
@@ -563,6 +668,10 @@ length in `lengths`: the lines read together, a step at a time.
 lstm_lines(layer::BidirectionalLSTM, x::Array{Float32, 4}, lengths::Vector{Int}) =
 	permutedims(lstm_columns(layer, permutedims(x, (2, 1, 3, 4)), lengths), (2, 1, 3, 4))
 
+# on a device ([`lstm_sequences`](@ref))
+lstm_lines(layer::BidirectionalLSTM, x::AbstractArray{<:Real, 4}, lengths::Vector{Int}) =
+	permutedims(lstm_sequences(layer, permutedims(x, (2, 1, 3, 4)), lengths), (2, 1, 3, 4))
+
 """
 	Dropout
 
@@ -575,20 +684,41 @@ struct Dropout
 	dim::Int
 end
 
-(layer::Dropout)(x::Array{Float32, 4}) = x
+(layer::Dropout)(x::AbstractArray{<:Real, 4}) = x
 
 """
 	Linear
 
-Kraken's output layer (VGSL `O`): a linear map of the channels at each position, `weight` (outputs, inputs).
+Kraken's output layer (VGSL `O`): a linear map of the channels at each position, `weight` (outputs, inputs), in arrays
+of types `M` and `V`.
 """
-struct Linear
-	weight::Matrix{Float32}
-	bias::Vector{Float32}
+struct Linear{M <: AbstractMatrix, V <: AbstractVector}
+	weight::M
+	bias::V
+	Linear{M, V}(weight, bias) where {M, V} = new{M, V}(weight, bias)
 end
 
-function (layer::Linear)(x::Array{Float32, 4})
+function Linear(weight::AbstractMatrix, bias::AbstractVector)
+	w, b = layer_storage(weight), layer_storage(bias)
+	Linear{typeof(w), typeof(b)}(w, b)
+end
+
+function (layer::Linear)(x::AbstractArray{<:Real, 4})
 	width, height, channels, batch = size(x)
 	y = layer.weight * reshape(permutedims(x, (3, 1, 2, 4)), channels, :) .+ layer.bias
 	permutedims(reshape(y, :, width, height, batch), (2, 3, 1, 4))
 end
+
+"""An array `layer` holds, of the kind of all of its arrays, or `nothing` for a layer that holds none."""
+layer_array(layer) = nothing
+layer_array(layer::Union{Convolution, GroupNorm, Linear}) = layer.weight
+layer_array(layer::BidirectionalLSTM) = layer.forward.input
+
+"""Whether `layer` holds its arrays in the CPU's memory, or none."""
+layer_on_host(layer) = (a = layer_array(layer); a === nothing || host_array(a))
+
+"""`x` moved to the kind of the arrays of `layer` ([`as_kind_of`](@ref)): `x` itself when they are of one kind, or the layer holds none."""
+to_layer(layer, x::AbstractArray) = (a = layer_array(layer); a === nothing ? x : as_kind_of(a, x))
+
+"""`x` in the CPU's memory: itself when it is there, else copied back ([`to_host`](@ref))."""
+on_host(x::AbstractArray) = host_array(x) ? x : to_host(x)
