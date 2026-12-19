@@ -177,7 +177,9 @@ function transform_bands!(out::Array{UInt8, 3}, image::Array{UInt8, 3}, box::NTu
 			else
 				v2 = v1
 			end
-			out[band, x + 1, y + 1] = UInt8(clamp(round(Int, v1 + (v2 - v1) * dy), 0, 255))
+			# truncated to a byte, as Pillow's cast does: which faint pixels at the mask's edge stay black decides the
+			# box Kraken crops a line to, and its models were trained on lines cut so
+			out[band, x + 1, y + 1] = trunc(UInt8, clamp(v1 + (v2 - v1) * dy, 0.0, 255.0))
 		end
 	end
 	out

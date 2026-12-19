@@ -224,7 +224,7 @@ The polygon `points` widened by `delta`, as Clipper's `ClipperOffset` widens it 
 of 0.25 (pyclipper's), its corners first made whole numbers as pyclipper makes them: each edge moved out by `delta`,
 each corner rounded by an arc of as many steps as the tolerance asks. Gives the corners of the widened polygon.
 """
-function clipper_offset(points::Vector{NTuple{2, Float32}}, delta::Float64)
+function clipper_offset(points::AbstractVector{<:NTuple{2, Real}}, delta::Float64)
 	poly = NTuple{2, Int}[]
 	for p in points
 		q = (trunc(Int, p[1]), trunc(Int, p[2]))
