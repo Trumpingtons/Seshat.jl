@@ -376,7 +376,7 @@ one letter, as were i and j, and ligatures such as \med{æ} and \med{œ} were co
 Unicode at all; the Medieval Unicode Font Initiative lists them, with places for them that fonts such as Junicode
 fill (\nmcite{Hau2015a}{Haugen, 2015}).
 
-For a machine, abbreviations raise a question Chapter~5 takes up: should the text it writes keep the abbreviation, as
+For a machine, abbreviations raise a question Chapter~\ref{chap:transcription} takes up: should the text it writes keep the abbreviation, as
 the page has it, or expand it, as a reader would? Models are trained on transcriptions made one way or the other, and
 write their text the way they were taught.
 
@@ -562,7 +562,7 @@ of the speakers in the left margin.
 \end{figure}
 
 For a transcription, every such mark raises a question: is a struck-out word part of the text? Is an addition above the
-line read in its place? Chapter~5 shows that the answers depend on what the transcription is for, and that the
+line read in its place? Chapter~\ref{chap:transcription} shows that the answers depend on what the transcription is for, and that the
 collections a model learnt from answered them in their own way.
 
 \section{Damage, and the photograph}
@@ -614,6 +614,159 @@ finds the regions of a page and the order in which they are read, and can be tra
 whose every line is right but whose regions are out of order gives a jumbled text, and for many pages the order is
 the hardest part to get right. Chapter~6 follows a page through these steps, from its image to its text.
 
+\part{From image to text}
+
+\chapter{What a transcription is}
+\label{chap:transcription}
+
+A transcription writes down what a page says. That sounds simple until one tries it: the page of
+Figure~\ref{fig:gutenberg} has a stroke over a letter where a reader hears an m, a sign like a 9 where a reader says
+\emph{-us}, a long s, spellings no modern dictionary has and no capital for the name of a book of the Bible. Each of
+these can be copied as it stands or written as a reader would say it, and the choice depends on what the text is for.
+A machine makes the same choices, except that it makes them the way the transcriptions it learnt from made them. This
+chapter describes the choices, so that a reader can tell what kind of text a model writes, and whether it is the kind
+wanted.
+
+\section{One page, several texts}
+
+Three readers want three different texts from the same page.
+\begin{itemize}
+  \item A \textbf{palaeographer}, who studies the writing itself, wants every letter and sign as the scribe made it:
+    the abbreviations as abbreviations, the long s as a long s, the spelling of the page. A \term{graphematic}
+    transcription records the letters and signs as written, and expands nothing.
+  \item A \textbf{historian} reading for the content wants words that can be read and searched, but still in the
+    spelling of their time. A \term{semi-diplomatic} transcription expands the abbreviations and keeps the spelling.
+  \item A \textbf{reader of an edition} wants a text set out as a modern book sets it out. A \term{normalised}
+    transcription expands the abbreviations and brings spelling, capitals and punctuation to modern usage.
+\end{itemize}
+Table~\ref{tab:kinds} writes two phrases of Gutenberg's Genesis (Figure~\ref{fig:gutenberg}) in each kind. Medieval
+Latin wrote e for the classical ae, \emph{celum} for \emph{caelum}; a normalised text may restore the classical spelling
+or keep the medieval one, and editions differ.\marginnote{Seshat's \emph{Transcribe a Document} in Pollis asks for the
+kind of transcription of the pages one measures a model on, graphematic, semi-diplomatic or normalised, because a
+reading can only be compared fairly with a transcription of its own kind.}
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{2.6cm}LL@{}}
+    \toprule
+    Kind & \emph{which we call Genesis} & \emph{the spirit of the Lord} \\
+    \midrule
+    Graphematic & \med{quē nos genesim dicim}\textsuperscript{9} & \med{spūs dñi} \\
+    Semi-diplomatic & quem nos genesim dicimus & spiritus domini \\
+    Normalised & quem nos Genesim dicimus & spiritus Domini \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Two phrases of the first lines of Gutenberg's Bible (Figure~\ref{fig:gutenberg}), \emph{which we call
+  Genesis} and \emph{the spirit of the Lord}, in the three kinds of transcription. Only the graphematic one shows what
+  the page prints; only the semi-diplomatic and the normalised ones can be searched for \emph{dicimus} or
+  \emph{domini}.}
+  \label{tab:kinds}
+\end{table}
+
+None of the three is the right one. Each keeps something and gives something up: the graphematic text keeps the
+evidence of the page and is hard to read and to search; the normalised text reads easily and hides what the scribe
+wrote, and where an abbreviation could stand for more than one word, it records the transcriber's choice as if it were
+the page's.
+
+\section{Letters and signs}
+
+Most of the decisions a transcriber makes fall under four headings.
+\begin{itemize}
+  \item \textbf{Abbreviations}, kept or expanded (Chapter~\ref{chap:hands}). To keep them, the transcription needs a
+    character for every sign. Many are in Unicode, \med{ꝑ} for \emph{per} and \med{⁊} for \emph{et} among them; others
+    exist only in the places of the Private Use Area that the Medieval Unicode Font Initiative assigns them
+    (\nmcite{Hau2015a}{Haugen, 2015}), which a font must know to draw. To expand them, the transcriber, or the
+    machine, must supply letters the page does not show, from what the word must be.
+  \item \textbf{Letters that have gone}, kept or replaced: the long s \med{ſ} or s, \med{æ} or ae, u or v as the
+    modern word has it, i or j. Most transcriptions of early printed books write s for \med{ſ} and ae for \med{æ}, and
+    Seshat folds these characters together when it lines a model's reading up with such a transcription.
+  \item \textbf{Capitals and punctuation}, as the page has them or as a modern reader expects. Medieval punctuation is
+    sparse and its marks are not ours: a point in the middle of the line, or the \emph{punctus elevatus}, a mark like
+    an upside-down semicolon.
+  \item \textbf{Spaces between words}. Scribes ran short words into the next (\emph{inprincipio}) and broke long ones;
+    Greek books in majuscule left no spaces at all. A transcription writes the spaces of the page, or those of the
+    language.
+\end{itemize}
+
+\section{What counts as a character}
+
+A computer stores text as a sequence of numbers, one for each character, from the list of the Unicode Standard. Even
+here there is a choice. A letter with a mark over it, an é or an ē, can be stored as one character, the letter and its
+mark together, or as two, the letter followed by the mark. Unicode calls the two ways the \term{composed} form (NFC)
+and the \term{decomposed} form (NFD) (\nmcite{Whi2026a}{Whistler, 2026}). They are the same text and either turns
+into the other, but they count the characters differently, and the small letters that medieval scribes wrote above
+others, an i above a q, say, have no composed character at all, so they stay apart in both forms.\marginnote{Seshat
+counts the characters of a transcription in either form and lists them, each with its code, how often it appears and
+what kind of character it is: a letter, a mark over a letter, an abbreviation sign of the Private Use Area.}
+
+The characters a document uses are its \term{alphabet}. A model has an alphabet too: the characters it can write, one
+for each output of its network, fixed by the pages it learnt from. CATMuS Medieval, a model of medieval Latin
+manuscripts, writes 251 characters. A character of the document missing from the model's alphabet can never be read,
+wherever it stands; a character of the model that the document never uses can still be written by mistake. Comparing
+the two alphabets before reading a document is the quickest way to see whether a model can read it at all.
+
+\section{Lines, and the marks of a text in the making}
+
+A transcription for a machine is made line by line: each line of the page becomes a line of text, linked to its place
+on the image. A word broken at the end of a line is written with the mark the page has, a hyphen, a double hyphen
+\med{⸗} in Gothic type, or nothing at all, and joined again only when the lines are put together into a running text.
+
+The marks of Chapter~\ref{chap:page} need conventions of their own. An editor writes letters supplied where the page
+is damaged, or an initial the illuminator never painted, in square brackets (\emph{[U]niversis}); a word struck out may
+be kept and marked, or left out; a word added above the line may be put in its place in the text, or kept as a line of
+its own. A model that reads line by line has none of these conventions unless its training taught them: it reads a word
+struck out like any other, and reads an addition above the line as a separate, short line, which the order of reading
+must put back in its place. Seshat marks, among the words it reads on a page photographed in colour, those struck
+through in red, so that a reader can decide what to do with them.
+
+\section{The conventions of the collections}
+
+Every model learnt from a collection of pages transcribed by people, and writes as they wrote. The collections of
+medieval Latin show how far they differ:
+\begin{itemize}
+  \item \textbf{CATMuS Medieval} is graphematic: abbreviations kept, the letters of the page, the decomposed form
+    (\nmcite{CPVCC...2024a}{Clérice et al., 2024}).
+  \item \textbf{Himanis} aligns a printed edition of the registers of the French royal chancery with their pages:
+    abbreviations expanded, the accents and punctuation of a modern edition, and the words the editor added in square
+    brackets (\nmcite{SMH2017a}{Stutzmann, Moufflet and Hamel, 2017}).
+  \item \textbf{HOME-Alcar} does the same for the editions of seventeen cartularies, books of copies of charters, of the
+    twelfth to the fourteenth century (\nmcite{STC2021a}{Stutzmann, Torres Aguilar and Chaffenet, 2021}).
+  \item \textbf{TRIDIS} is semi-diplomatic: abbreviations expanded, punctuation and letter forms made regular
+    (\nmcite{Tor2025a}{Torres Aguilar, 2025}).
+\end{itemize}
+A model trained on CATMuS Medieval reads \med{dñi} where a model trained on TRIDIS reads \emph{domini}. Both may be
+right; measured against each other, every such word counts as an error. Before a model's reading is measured, or before
+a model is taught further on new pages, the conventions of the pages and of the model must be the same.
+
+\section{Where a transcription is kept}
+
+A transcription is kept in a file, and the kind of file decides what it can hold besides the words.
+\begin{itemize}
+  \item \textbf{Plain text} keeps the words and the line breaks, and nothing of where they stand on the page.
+  \item \textbf{ALTO} and \textbf{PAGE} are the two formats of libraries and archives for the text of a page with its
+    layout: regions, lines, words, the outline of each on the image and the order of reading
+    (\nmcite{PA2010a}{Pletschacher and Antonacopoulos, 2010}). Kraken and eScriptorium read and write both.
+  \item \textbf{hOCR} writes the same in a web page, so that the text can be shown over its image.
+  \item \textbf{TEI}, the guidelines of the Text Encoding Initiative, are those of scholarly editions: they mark an
+    abbreviation and its expansion side by side, a deletion, an addition, a reading the editor doubts.
+\end{itemize}
+Seshat writes what it reads as plain text, ALTO, PAGE, hOCR and LaTeX, and reads ALTO and PAGE files, so that its
+readings can be corrected in other tools and come back.
+
+\section{The authoritative transcription}
+
+A transcription made by hand and checked, against which a model's reading is measured and from which a model learns,
+is the \term{authoritative transcription} of a page. It is the most valuable thing a project makes: a model can be
+measured only against pages someone has transcribed, and taught a new hand or a new kind of document only with them.
+Making one is slow, and much of the time goes into the conventions this chapter describes, agreed before the first
+line is written.
+
+Often a text has been transcribed already, in a printed edition or in a project such as Wikisource, without the line
+breaks of the page. Seshat can cut such a text into the lines of the page, by lining it up with a model's reading of
+each line, and keep the lines where the two agree closely enough; the result is an authoritative transcription won
+from work already done, with which to measure a model or teach it further (Part~IV).
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -645,6 +798,9 @@ International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--
 \nmref{KTSS2019a}{Kiessling, B., Tissot, R., Stokes, P. and Stökl Ben Ezra, D. (2019). eScriptorium: an open source
 platform for historical document analysis. \emph{2019 International Conference on Document Analysis and Recognition
 Workshops (ICDARW)}, 19. \nmdoi{10.1109/ICDARW.2019.10032}}
+\nmref{PA2010a}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements)
+format framework. \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE.
+\nmdoi{10.1109/ICPR.2010.72}}
 \nmref{SBJLK...2021a}{Stökl Ben Ezra, D., Brown-DeVost, B., Jablonski, P., Lapin, H., Kiessling, B. and Lolli, E.
 (2021). BiblIA: a general model for medieval Hebrew manuscripts and an open annotated dataset. \emph{The 6th
 International Workshop on Historical Document Imaging and Processing}, 61--66. ACM.
@@ -652,6 +808,10 @@ International Workshop on Historical Document Imaging and Processing}, 61--66. A
 \nmref{SMH2017a}{Stutzmann, D., Moufflet, J.-F. and Hamel, S. (2017). La recherche en plein texte dans les sources
 manuscrites médiévales: enjeux et perspectives du projet HIMANIS pour l'édition électronique. \emph{Médiévales}, 73,
 67--96. \nmdoi{10.4000/medievales.8198}}
+\nmref{STC2021a}{Stutzmann, D., Torres Aguilar, S. and Chaffenet, P. (2021). HOME-Alcar: aligned and annotated
+cartularies. Dataset. Zenodo. \nmdoi{10.5281/zenodo.5600884}}
+\nmref{Tor2025a}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER.
+arXiv:2503.22714. \nmdoi{10.48550/arXiv.2503.22714}}
 \nmref{Whi2026a}{Whistler, K. (2026). Unicode Standard Annex \#15: Unicode Normalization Forms. Revision 58, Unicode
 18.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr15/tr15-58.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr15/\allowbreak tr15-58.html}}
