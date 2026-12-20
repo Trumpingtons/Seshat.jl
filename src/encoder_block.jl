@@ -31,6 +31,45 @@ block_scale(b, part::Int) = nothing
 add_part!(h::AbstractMatrix, scale, x::AbstractMatrix) = scale === nothing || isempty(scale) ? (h .+= x) : (h .+= scale .* x)
 
 """
+	spans_attention!(out, q, k, v, heads, size_head, spans)
+
+The multi-head attention of the tokens of each of `spans` (ranges of columns of `q`, `k` and `v`, heads × size, tokens)
+to each other, written into `out`, on a device whose `encoder_attention` is `:batched` ([`device_tuning`](@ref)): every
+head of a span at once, and every span at once when they are of one length and follow each other from the first
+column, as a TrOCR group's lines; in batched products of matrices ([`batched_product`](@ref)), each head of each span its own
+matrix (size, tokens), where [`grouped_attention!`](@ref) launches four kernels for each head of each span.
+"""
+function spans_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix, v::AbstractMatrix, heads::Int, size_head::Int,
+		spans::AbstractVector{<:AbstractUnitRange})
+	together = allequal(length.(spans)) && first(first(spans)) == 1 && all(i -> first(spans[i]) == last(spans[i - 1]) + 1, 2:length(spans))
+	if together
+		columns = 1:last(last(spans))
+		attend_spans!(view(out, :, columns), view(q, :, columns), view(k, :, columns), view(v, :, columns), heads, size_head,
+			length(first(spans)))
+	else
+		for r in spans
+			attend_spans!(view(out, :, r), view(q, :, r), view(k, :, r), view(v, :, r), heads, size_head, length(r))
+		end
+	end
+	out
+end
+
+# the attention of spans of `tokens` columns each, one after the other, to themselves, every head of every span at once:
+# each head of each span a matrix (size, tokens) of its own, the scores (keys, queries) of each, softmax over the keys
+function attend_spans!(out, q, k, v, heads::Int, size_head::Int, tokens::Int)
+	spans = size(q, 2) ÷ tokens
+	by_head(x) = reshape(permutedims(reshape(x, size_head, heads, tokens, spans), (1, 3, 2, 4)), size_head, tokens, heads * spans)
+	qh, kh, vh = by_head(q), by_head(k), by_head(v)
+	scale = Float32(size_head^-0.5)
+	s = batched_product(kh, qh; transpose_a = true)
+	s .= exp.((s .- maximum(s; dims = 1)) .* scale)
+	s ./= sum(s; dims = 1)
+	o = batched_product(vh, s)
+	out .= reshape(permutedims(reshape(o, size_head, tokens, heads, spans), (1, 3, 2, 4)), size_head * heads, tokens * spans)
+	out
+end
+
+"""
 	encoder_block_forward!(h, b, array; heads, kv_heads = heads, spans, scores, rotate! = nothing, activation, keep, threads = false)
 
 The block `b` of a Transformer encoder on the running sum `h` (width, tokens), in place: `h` normalised by `b.norm1`;
@@ -66,7 +105,9 @@ function encoder_block_forward!(h::AbstractMatrix, b, array::Function; heads::In
 	attended_heads = array(:heads, rows_q)
 	attend(l) = (r = spans[l]; grouped_attention!(view(attended_heads, :, r), view(q, :, r), view(k, :, r), view(v, :, r),
 		heads, kv_heads, size_head; scores = scores(l)))
-	if threads
+	if !host_array(q) && kv_heads == heads && device_tuning(q).encoder_attention === :batched
+		spans_attention!(attended_heads, q, k, v, heads, size_head, spans)
+	elseif threads
 		Threads.@threads for l in eachindex(spans)
 			attend(l)
 		end

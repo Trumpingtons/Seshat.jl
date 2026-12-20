@@ -501,6 +501,10 @@ function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, length
 	running = lengths === nothing ? nothing :
 		copyto!(similar(x, Bool, 1, N, steps), reshape([t <= lengths[s] for s in 1:N, t in 1:steps], 1, N, steps))
 	y = fill!(similar(x, 2n, N, steps), zero(T))
+	if !host_array(x) && device_tuning(x).lstm_step === :fused
+		fused_lstm_steps!(y, layer, gates, running, n, N, steps)
+		return permutedims(reshape(y, 2n, sequences, batch, steps), across ? (4, 2, 1, 3) : (2, 4, 1, 3))
+	end
 	for (direction, rows, out, backward) in ((layer.forward, 1:4n, 1:n, false), (layer.backward, 4n + 1:8n, n + 1:2n, true))
 		h, c = fill!(similar(x, n, N), zero(T)), fill!(similar(x, n, N), zero(T))
 		z = similar(x, 4n, N)
@@ -522,6 +526,52 @@ function lstm_sequences(layer::BidirectionalLSTM, x::AbstractArray{T, 4}, length
 		end
 	end
 	permutedims(reshape(y, 2n, sequences, batch, steps), across ? (4, 2, 1, 3) : (2, 4, 1, 3))
+end
+
+"""
+The steps of [`lstm_sequences`](@ref) with the device's `lstm_step` `:fused` ([`device_tuning`](@ref)), their hidden
+states written into `y` (2n, N, steps): the two directions together, each step one batched product of both their
+recurrent weights with their hidden states and one kernel of their cells ([`lstm_cell!`](@ref)), in place of a product
+and the gates' broadcasts for each direction, one after the other; the forward direction at step s, the backward one at
+its own first step, the last.
+"""
+function fused_lstm_steps!(y::AbstractArray{T, 3}, layer::BidirectionalLSTM, gates::AbstractArray{T, 3}, running, n::Int, N::Int,
+		steps::Int) where {T}
+	recurrent = cat(layer.forward.recurrent, layer.backward.recurrent; dims = 3)
+	h, c = fill!(similar(y, n, N, 2), zero(T)), fill!(similar(y, n, N, 2), zero(T))
+	z = similar(y, 4n, N, 2)
+	mask = running === nothing ? fill!(similar(y, Bool, 1, 1, 1), true) : running
+	cell! = lstm_cell!(KernelAbstractions.get_backend(y))
+	for s in 1:steps
+		batched_product!(z, recurrent, h)
+		cell!(h, c, y, z, gates, mask, running !== nothing, n, s, steps + 1 - s; ndrange = (n, N, 2))
+	end
+	y
+end
+
+"""
+A step of the cells of both directions of a bidirectional LSTM on any device, in one kernel: of value `k` of sequence
+`s` of direction `d` (1 forward, at step `forward_step`; 2 backward, at `backward_step`), its gates `z` (the recurrent
+product) plus `gates` (the inputs' product, the forward direction's rows first), its cell `c` and hidden state `h`
+made new, and `h` written into its direction's rows of `y` at its step; with `masked`, a sequence past its own end
+(`mask` false) left as it is, its output zero.
+"""
+KernelAbstractions.@kernel function lstm_cell!(h, c, y, @Const(z), @Const(gates), @Const(mask), masked::Bool, n::Int,
+		forward_step::Int, backward_step::Int)
+	k, s, d = KernelAbstractions.@index(Global, NTuple)
+	t = d == 1 ? forward_step : backward_step
+	r = (d - 1) * 4n
+	@inbounds if !masked || mask[1, s, t]
+		zi = z[k, s, d] + gates[r + k, s, t]
+		zf = z[n + k, s, d] + gates[r + n + k, s, t]
+		zg = z[2n + k, s, d] + gates[r + 2n + k, s, t]
+		zo = z[3n + k, s, d] + gates[r + 3n + k, s, t]
+		cell = NNlib.sigmoid(zf) * c[k, s, d] + NNlib.sigmoid(zi) * tanh(zg)
+		hidden = NNlib.sigmoid(zo) * tanh(cell)
+		c[k, s, d] = cell
+		h[k, s, d] = hidden
+		y[(d - 1) * n + k, s, t] = hidden
+	end
 end
 
 function (layer::BidirectionalLSTM)(x::Array{Float32, 4})

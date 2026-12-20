@@ -135,7 +135,7 @@ The multi-head attention of the queries `q` (heads × size, queries) to the keys
 (heads × size, queries): `k` and `v` (heads × size, keys) shared by every query, or (heads × size, keys, groups), the
 queries in as many groups of equal size, in order, each group to its own keys (one query each: a beam to its own
 cache; the beams of a line each: a line's beams to its image). On a device, every head of every query at once, in
-products of matrices (`NNlib.batched_mul`, the vendor's batched products on CUDA, AMD and Metal), the keys and values
+products of matrices ([`batched_product`](@ref), the vendor's batched products on CUDA, AMD and Metal), the keys and values
 in their own arrays, a cache's among them, nothing copied; where [`grouped_attention!`](@ref) launches four kernels for
 each head. Each query is spread into a column for each head, zero outside the head's rows (`spread`), so that one
 product gives the scores of every head (keys, heads, queries), softmax over the keys, and one more the values of every
@@ -151,12 +151,12 @@ function device_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractAr
 	rows, columns = reshape(1:width, :, 1, 1), reshape(1:heads, 1, :, 1)
 	spread = ifelse.(cld.(rows, size_head) .== columns, reshape(q, width, 1, queries), 0.0f0)
 	k3, v3 = reshape(k, width, places, groups), reshape(v, width, places, groups)
-	s = reshape(NNlib.batched_mul(NNlib.batched_transpose(k3), reshape(spread, width, heads * each, groups)), places, heads, queries)
+	s = reshape(batched_product(k3, reshape(spread, width, heads * each, groups); transpose_a = true), places, heads, queries)
 	scale = Float32(size_head^-0.5)
 	s = visible < places ? ifelse.(reshape(1:places, :, 1, 1) .> visible, -Inf32, s .* scale) : s .* scale
 	s = exp.(s .- maximum(s; dims = 1))
 	s = s ./ sum(s; dims = 1)
-	r = reshape(NNlib.batched_mul(v3, reshape(s, places, heads * each, groups)), width, heads, queries)
+	r = reshape(batched_product(v3, reshape(s, places, heads * each, groups)), width, heads, queries)
 	out .= reshape(sum(ifelse.(cld.(rows, size_head) .== columns, r, 0.0f0); dims = 2), width, queries)
 	out
 end

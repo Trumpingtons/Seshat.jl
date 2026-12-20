@@ -531,20 +531,16 @@ end
 (layer::Depthwise)(x::AbstractArray{Float32, 3}) = depthwise!(similar(x, Float32, output_size(layer, x)), layer, x)
 
 """
-The places (width × height) from which a map is convolved by the device's own convolution: its fixed cost for each
-call pays on the maps of a page, not on those of a line. On Metal, PP-OCRv6's detection of a page 1.5 times as fast by
-it, its recognition of six lines 1.2 times as slow, PP-OCRv5's 1.5 times; their maps of hundreds of thousands of places
-and of a few thousand.
-"""
-const NATIVE_MAP_PLACES = 128 * 128
-
-"""
 Whether the map `x` (channels, width, height), with weights of the kind of `weight`, is convolved by the device's own
-convolution ([`native_convolution`](@ref): Metal.jl's, CUDA.jl's with cuDNN, AMDGPU.jl's): a map of
-`NATIVE_MAP_PLACES` places or more.
+convolution ([`native_convolution`](@ref): Metal.jl's, CUDA.jl's with cuDNN, AMDGPU.jl's): with the device's
+`vendor_convolution` on, a map of its `smallest_vendor_map` places (width × height) or more ([`device_tuning`](@ref)),
+whose fixed cost for each call pays on Metal on the maps of a page, not on those of a line.
 """
-native_map_convolution(x::AbstractArray{Float32, 3}, weight::AbstractArray) = size(x, 2) * size(x, 3) >= NATIVE_MAP_PLACES &&
-	native_convolution(reshape(x, size(x)..., 1), reshape(weight, size(weight, 1), size(weight, 2), :, 1))
+function native_map_convolution(x::AbstractArray{Float32, 3}, weight::AbstractArray)
+	tuning = device_tuning(x)
+	tuning.vendor_convolution && size(x, 2) * size(x, 3) >= tuning.smallest_vendor_map &&
+		native_convolution(reshape(x, size(x)..., 1), reshape(weight, size(weight, 1), size(weight, 2), :, 1))
+end
 
 """
 The convolution of the map `x` (channels, width, height) by `weight` (kernel width, kernel height, input channels of a

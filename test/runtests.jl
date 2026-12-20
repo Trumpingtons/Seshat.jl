@@ -1363,6 +1363,55 @@ end
 			for A in [Array; gpu_arrays()]]
 	end
 
+	@testset "Device settings: every choice of DeviceTuning the same output on a GPU's arrays as the CPU's, and the settings changed for a session, for one computation and back" begin
+		# the defaults, those of Metal for every kind of device; a setting changed for the session, another for one
+		# computation and put back after it, and the defaults again; an unknown setting, choice and kind of device refused
+		defaults = Seshat.device_tuning(:cuda)
+		session = Seshat.set_device_tuning!(:cuda; lstm_step = :fused).lstm_step
+		inside = Seshat.with_device_tuning(() -> Seshat.device_tuning(:cuda).decoder_room, :cuda; decoder_room = 4)
+		after = Seshat.device_tuning(:cuda)
+		Seshat.reset_device_tuning!(:cuda)
+		@test (defaults == Seshat.DeviceTuning(), session, inside, after.lstm_step, after.decoder_room, Seshat.device_tuning(:cuda) == defaults) ==
+			(true, :fused, 4, :fused, 32, true)
+		@test_throws ArgumentError Seshat.set_device_tuning!(:cuda; lstm = :fused)
+		@test_throws ArgumentError Seshat.DeviceTuning(lstm_step = :kernel)
+		@test_throws ArgumentError Seshat.device_tuning(:tpu)
+		# with each choice: convolutions, one dense and one depthwise, against NNlib's; a bidirectional LSTM over the
+		# columns and the rows of two images and over sequences of their own lengths, against the CPU's; and TrOCR's
+		# three lines of the test above read two at a time, a cache of 2 places growing 3 times over with decoder_room
+		rng = Xoshiro(5)
+		x = randn(rng, Float32, 7, 6, 4, 2)
+		kernels = [(randn(rng, Float32, 3, 3, 4, 5), (1, 1), 1, 1), (randn(rng, Float32, 3, 3, 1, 4), (2, 1), (1, 1, 0, 1), 4)]
+		convolved = [Seshat.NNlib.conv(x, w; stride, pad, groups, flipped = true) for (w, stride, pad, groups) in kernels]
+		r(dims...) = randn(rng, Float32, dims...)
+		lstm = Seshat.BidirectionalLSTM(Seshat.LSTMDirection(r(16, 3), r(16, 4), r(16)), Seshat.LSTMDirection(r(16, 3), r(16, 4), r(16)))
+		sequences, lengths = r(5, 4, 3, 2), [4, 2, 3, 1, 4]
+		recurrent = (Seshat.lstm_sequences(lstm, sequences), Seshat.lstm_sequences(lstm, sequences[:, :, :, 1:1], lengths),
+			Seshat.lstm_sequences(lstm, sequences; across = true))
+		network = Seshat.trocr_network(joinpath(DATA, "vit_registers"))
+		generation = (beams = 3, length_penalty = 2.0, no_repeat = 3, max_length = 6, early_stopping = true)
+		inputs = [Float32.(rand(Xoshiro(l), 0:255, 3, 60, 30)) for l in 1:3]
+		cpu = Seshat.trocr_read_lines(network, generation, inputs; together = 2)
+		tokens(read) = [[argmax(c) for c in eachcol(o)] for o in read]
+		near(a, b) = size(a) == size(b) && maximum(abs.(Array(a) .- b)) <= 1.0e-5 * max(1, maximum(abs, b))
+		choices = [(;), (vendor_convolution = false,), (smallest_vendor_map = 0,), (encoder_attention = :batched,),
+			(decoder_attention = :per_line,), (decoder_room = 2, decoder_growth = 3), (lstm_step = :fused,)]
+		results = map(gpu_arrays()) do A
+			n, layer = Seshat.Adapt.adapt(A, network), Seshat.Adapt.adapt(A, lstm)
+			nameof(A) => map(choices) do choice
+				Seshat.with_device_tuning(; choice...) do
+					ys = [Seshat.convolution(A(x), A(w); stride, pad, groups) for (w, stride, pad, groups) in kernels]
+					hs = (Seshat.lstm_sequences(layer, A(sequences)), Seshat.lstm_sequences(layer, A(sequences[:, :, :, 1:1]), lengths),
+						Seshat.lstm_sequences(layer, A(sequences); across = true))
+					read = Seshat.trocr_read_lines(n, generation, inputs; together = 2)
+					(all(near.(ys, convolved)), all(near.(hs, recurrent)), tokens(read) == tokens(cpu),
+						maximum(maximum(abs, a .- b) for (a, b) in zip(read, cpu)) < 1.0e-4)
+				end
+			end
+		end
+		@test results == [nameof(A) => fill((true, true, true, true), length(choices)) for A in gpu_arrays()]
+	end
+
 	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin
 		# test/data/lora_vit_registers and lora_vit_dinov3_gated: adapters of peft 0.22.0 of rank 4 and alpha 8 on every linear
 		# layer ("all-linear") of the models of test/data/vit_registers and vit_dinov3_gated, their B drawn at random, the

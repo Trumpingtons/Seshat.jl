@@ -40,12 +40,13 @@ PyTorch's convolution of `x` (width, height, channels, batch) by `weight` (kerne
 of a group, output channels), without bias: NNlib's `conv` with `flipped = true`, `stride` (width, height) and `pad`
 NNlib's (one, two or four numbers, left, right, top, bottom). On the CPU's arrays NNlib computes it; on a device's,
 NNlib too when the device's package gives it a convolution of its own ([`native_convolution`](@ref): Metal.jl's by
-MPSGraph, CUDA.jl's by cuDNN, AMDGPU.jl's by MIOpen), 10 to 60 times as fast as [`shifted_convolution`](@ref), which
-computes it on the others.
+MPSGraph, CUDA.jl's by cuDNN, AMDGPU.jl's by MIOpen), 10 to 60 times as fast on Metal as [`shifted_convolution`](@ref),
+which computes it on the others and wherever the device's `vendor_convolution` is off ([`device_tuning`](@ref)).
 """
 function convolution(x::AbstractArray{T, 4}, weight::AbstractArray{T, 4}; stride::NTuple{2, Int} = (1, 1), pad = 0,
 		groups::Int = 1) where {T}
-	(host_array(x) || native_convolution(x, weight)) && return NNlib.conv(x, weight; stride, pad, groups, flipped = true)
+	(host_array(x) || device_tuning(x).vendor_convolution && native_convolution(x, weight)) &&
+		return NNlib.conv(x, weight; stride, pad, groups, flipped = true)
 	shifted_convolution(x, weight; stride, pad, groups)
 end
 
@@ -67,6 +68,46 @@ function native_convolution(x::AbstractArray, weight::AbstractArray)
 			cdims = NNlib.DenseConvDims((1, 1, 1, 1), (1, 1, 1, 1); flipkernel = true)
 			method = which(NNlib.conv!, (typeof(x), typeof(x), typeof(weight), typeof(cdims)))
 			parentmodule(method) !== NNlib
+		end
+	end
+end
+
+const NATIVE_BATCHED = Dict{DataType, Bool}()
+
+"""
+	batched_product(a, b; transpose_a = false) -> c
+	batched_product!(c, a, b; transpose_a = false) -> c
+
+The product of each matrix of `a` (rows, inner, batch; with `transpose_a`, inner, rows, batch, each transposed) by the
+same matrix of `b` (inner, columns, batch), on a device's arrays: by NNlib's `batched_mul` where the device's package
+gives NNlib a batched product of its own ([`native_batched`](@ref): CUDA.jl's by CUBLAS, AMDGPU.jl's by rocBLAS,
+Metal.jl's by MPSGraph), one call for the whole batch; else, on JLArrays', OpenCL.jl's and oneAPI.jl's arrays, for
+which NNlib has none, one product of matrices for each.
+"""
+batched_product(a::AbstractArray{T, 3}, b::AbstractArray{T, 3}; transpose_a::Bool = false) where {T} =
+	batched_product!(similar(b, transpose_a ? size(a, 2) : size(a, 1), size(b, 2), size(b, 3)), a, b; transpose_a)
+
+function batched_product!(c::AbstractArray{T, 3}, a::AbstractArray{T, 3}, b::AbstractArray{T, 3}; transpose_a::Bool = false) where {T}
+	native_batched(c) && return NNlib.batched_mul!(c, transpose_a ? NNlib.batched_transpose(a) : a, b)
+	for k in axes(c, 3)
+		ak = view(a, :, :, k)
+		LinearAlgebra.mul!(view(c, :, :, k), transpose_a ? transpose(ak) : ak, view(b, :, :, k))
+	end
+	c
+end
+
+"""
+	native_batched(c) -> Bool
+
+Whether NNlib's batched products into arrays of the type of `c` are computed by a method of the device's own package
+(NNlib's `_batched_gemm!` for that type of array, as CUDA.jl's, AMDGPU.jl's and Metal.jl's), rather than by NNlib's
+generic code, which reads the arrays value by value; found once for each type.
+"""
+function native_batched(c::AbstractArray)
+	lock(NATIVE_CONVOLUTIONS_LOCK) do
+		get!(NATIVE_BATCHED, typeof(c)) do
+			A, T = typeof(c), eltype(c)
+			isdefined(NNlib, :_batched_gemm!) && hasmethod(NNlib._batched_gemm!, Tuple{Type{A}, Char, Char, T, A, A, T, A})
 		end
 	end
 end

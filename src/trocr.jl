@@ -782,14 +782,15 @@ function reorder!(group::TrOCRGroupCache)
 end
 
 """
-Room in `group` for `places` places of every column, twice as many when it has too few, the places written copied: as
+Room in `group` for `places` places of every column, the device's `decoder_growth` times as many ([`device_tuning`](@ref))
+when it has too few, the places written copied: as
 on the CPU ([`make_room!`](@ref) of a cache), the attention of each step then reads the places of the text so far, not
 those of the longest text, and a reorder copies as few.
 """
 function make_room!(group::TrOCRGroupCache, places::Int)
 	rows, room, columns = size(first(group.keys))
 	room >= places && return group
-	longer = max(places, 2room)
+	longer = max(places, device_tuning(group.spare).decoder_growth * room)
 	written = 1:group.length
 	for arrays in (group.keys, group.values), l in eachindex(arrays)
 		grown = zeros_like(arrays[l], rows, longer, columns)
@@ -1394,7 +1395,9 @@ and of the decoder, its caches of the images among them, are made once for the p
 trocr_read_lines(model::TrOCRRecogniser, inputs::AbstractVector) = trocr_read_lines(model.network, model.generation, inputs)
 
 """
-`trocr_read_lines` by `network` and the beam search `generation`, `together` lines at a time. With the encoder or the
+`trocr_read_lines` by `network` and the beam search `generation`, `together` lines at a time; with the decoder on a
+device, the lines of a group in one cache ([`TrOCRGroupCache`](@ref)), or a cache for each with the device's
+`decoder_attention` `:per_line` ([`device_tuning`](@ref)). With the encoder or the
 decoder on a device, every group is of `together` lines, the last padded with blank images ([`padded_group`](@ref)), so
 that the encoder's and the decoder's arrays keep one shape; with the decoder on the CPU, only the lines of the group are
 decoded. With the two on two devices, each line's encoding is moved to the decoder's ([`as_kind_of`](@ref)).
@@ -1408,7 +1411,8 @@ function trocr_read_lines(network::TrOCRNetwork, generation::NamedTuple, inputs:
 	encoder = TrOCREncoderBuffers(network, lines)
 	decoder = TrOCRBuffers(network, lines * generation.beams, generation.beams, size(encoder.scores, 1), generation.max_length)
 	caches = trocr_cache_type(network)[]
-	# a decoder on a device: one cache for the lines of each group, made once
+	# a decoder on a device whose decoder_attention is :batched: one cache for the lines of each group, made once
+	batched = decoding && device_tuning(network.embedding).decoder_attention === :batched
 	group = nothing
 	blank = zeros(Float32, network.width, network.height, 3)
 	for lines_of in Iterators.partition(eachindex(inputs), together)
@@ -1416,9 +1420,9 @@ function trocr_read_lines(network::TrOCRNetwork, generation::NamedTuple, inputs:
 		fixed && (images = padded_group(images, together, blank))
 		encodings = trocr_encode(network, images; buffers = encoder)
 		# a decoder on the CPU decodes the lines of the group alone, without the padding
-		if decoding
-			group = something(group, TrOCRGroupCache(network, length(encodings), generation.beams, min(32, generation.max_length),
-				size(first(encodings), 2)))
+		if batched
+			group = something(group, TrOCRGroupCache(network, length(encodings), generation.beams,
+				min(device_tuning(network.embedding).decoder_room, generation.max_length), size(first(encodings), 2)))
 			renew!(group, network, encodings)
 			read = trocr_generate_lines!(group, network, generation, decoder; lines = length(lines_of))
 		else

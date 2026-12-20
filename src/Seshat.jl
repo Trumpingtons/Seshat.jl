@@ -36,6 +36,7 @@ import NNlib
 import Optimisers
 import Pkg
 import PrecompileTools
+import Preferences
 using Printf: @sprintf
 import Random
 import Serialization
@@ -201,6 +202,7 @@ include("doclayout_eval.jl")
 include("doclayout_finetune.jl")
 include("identify.jl")
 include("devices.jl")
+include("tuning.jl")
 include("hardware.jl")
 include("workflow.jl")
 include("finetuning_steps.jl")
