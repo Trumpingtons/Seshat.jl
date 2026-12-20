@@ -18,7 +18,16 @@ using JLArrays: JLArray, GPUArrays
 # JLArrays. pocl is loaded first: OpenCL.jl looks for its drivers once, when it is first used
 import pocl_jll
 using OpenCL: CLArray
+import OpenCL
 GPUArrays.allowscalar(false)
+# whether OpenCL finds a platform: pocl's on Linux and macOS; none on GitHub's Windows runners, where pocl's driver does
+# not load, so that there the tests on a GPU's arrays run on JLArrays' alone
+const OPENCL = try
+	!isempty(OpenCL.cl.platforms())
+catch
+	false
+end
+OPENCL || @info "OpenCL finds no platform on this computer: the tests on a GPU's arrays run without OpenCL's."
 
 const BACKENDS = get(ENV, "SESHAT_TEST_BACKENDS", "false") == "true"
 if BACKENDS
@@ -131,12 +140,12 @@ function nrtr_tensors(d::Seshat.NRTRDecoder)
 end
 
 """
-The arrays of the GPUs the tests run on: JLArrays' and OpenCL's on pocl, on any computer, and those of Metal.jl, CUDA.jl,
+The arrays of the GPUs the tests run on: JLArrays', and OpenCL's on pocl where OpenCL finds it, on any computer, and those of Metal.jl, CUDA.jl,
 AMDGPU.jl and oneAPI.jl when the package is loaded before the tests (`using Metal`) and finds a device.
 """
 function gpu_arrays()
 	names = (metal = ("Metal", :MtlArray), cuda = ("CUDA", :CuArray), rocm = ("AMDGPU", :ROCArray), oneapi = ("oneAPI", :oneArray))
-	found = Any[JLArray, CLArray]
+	found = OPENCL ? Any[JLArray, CLArray] : Any[JLArray]
 	for device in Seshat.devices()
 		haskey(names, device.device) || continue
 		package, array = names[device.device]
@@ -433,7 +442,7 @@ end
 			schedule = :constant, verbose = false, rng = Xoshiro(1))
 		changed = any(pair -> first(pair[1]) != first(pair[2]), zip(Seshat.weights(Tuple(Seshat.network_layers(model))), Seshat.weights(Tuple(Seshat.network_layers(tuned)))))
 		@test (isfinite(report.epochs[1].gtc_loss) && report.epochs[1].gtc_loss > 0, Seshat.network_layers(tuned)[1].decoder,
-				changed, typeof(tuned)) == (true, nothing, true, PPOCRRecogniser)
+				changed, tuned isa PPOCRRecogniser) == (true, nothing, true, true)
 	end
 
 	@testset "LoRA on models of Kraken, PyLaia and PP-OCRv6: only the weights adapted change, and the adapter saved and merged again gives them, with the output layer and labels of a training that changed them" begin
@@ -647,10 +656,11 @@ end
 					all(Array(a) == b for (a, b) in zip(on, leaves(model))), all(a == b for (a, b) in zip(leaves(back), leaves(model))))
 			end
 		end
-		opencl = only(d for d in Seshat.devices() if d.device === :opencl)
+		# OpenCL's device on pocl, where OpenCL finds it
+		opencl = OPENCL ? only(d for d in Seshat.devices() if d.device === :opencl) : nothing
 		moved = Seshat.Adapt.adapt(JLArray, paddle).network
-		@test (first(Seshat.devices()).device, !isempty(opencl.name), opencl.memory isa Int && opencl.memory > 0, results,
-			moved.embedding isa JLArray{Seshat.BFloat16}, Seshat.Adapt.adapt(CLArray, paddle).network.embedding isa CLArray{Seshat.BFloat16},
+		@test (first(Seshat.devices()).device, !OPENCL || !isempty(opencl.name), !OPENCL || opencl.memory isa Int && opencl.memory > 0, results,
+			moved.embedding isa JLArray{Seshat.BFloat16}, !OPENCL || Seshat.Adapt.adapt(CLArray, paddle).network.embedding isa CLArray{Seshat.BFloat16},
 			moved.inv_freq isa Vector{Float32}, Seshat.seshat_device(:auto) isa Seshat.CPUDevice, errors(() -> load_model(folder; device = :rocm)),
 			errors(() -> Seshat.seshat_device(:tpu)), errors(() -> Seshat.check_device(paddle, (encoder = :cpu,), :reading)),
 			errors(() -> fine_tune(paddle, String[]; device = Seshat.MetalDevice()))) ==
@@ -1181,9 +1191,26 @@ end
 		n = model.network
 		deviation(w) = sqrt(sum(abs2, w) / length(w))
 		files = sort(readdir(folder))
+		# the embedding of the padding token (1, the second column) is 0
+		made = (length(model.tokens), n.start, n.eos, n.pad, all(iszero, n.embedding[:, 2]), count(iszero, n.embedding),
+			isapprox(deviation(n.cls), 0.02; rtol = 0.15), isapprox(deviation(n.patch_weight), 0.02; rtol = 0.05),
+			isapprox(deviation(n.output_weight), 0.02; rtol = 0.05), unique(n.norm.weight), unique(n.norm.bias), unique(n.patch_bias),
+			unique(n.layers[1].self_norm.weight), unique(n.layers[1].fc1_bias), model.metadata["seshat"]["label"], files, model.decoding)
+		# each model let go once its values are taken, so that no more than three are held at once, within the memory of
+		# GitHub's runners of 16 GB
+		# a model of another folder already made is refused
+		@test_throws ArgumentError new_model(TrOCRRecogniser, folder)
+		# and its folder deleted, as those of the models below once they are read, so that the runner's disk keeps room
+		model = n = nothing
+		rm(dirname(folder); recursive = true)
+		GC.gc()
 		# a model of tokens trained on the page's lines, twice from the same seed, trained one epoch and saved
 		trained = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = [page], vocabulary = 300, rng = Xoshiro(1))
 		again = new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = [page], vocabulary = 300, rng = Xoshiro(1))
+		same_seed = again.network.embedding == trained.network.embedding && again.network.patch_weight == trained.network.patch_weight
+		rm(dirname(again.folder); recursive = true)
+		again = nothing
+		GC.gc()
 		tokenizer = Seshat.trocr_tokenizer(joinpath(trained.folder, "tokenizer.json"))
 		lines = [line.text for line in read_page(page).lines]
 		function written(ids)
@@ -1193,22 +1220,16 @@ end
 		end
 		tuned, report = fine_tune(trained, [page]; validation = [page], epochs = 1, batch_size = 2, verbose = false, rng = Xoshiro(1))
 		saved = load_trocr(save_model(joinpath(mktempdir(), "tuned"), tuned))
-		# the embedding of the padding token (1, the second column) is 0
-		@test (length(model.tokens), n.start, n.eos, n.pad, all(iszero, n.embedding[:, 2]), count(iszero, n.embedding),
-				isapprox(deviation(n.cls), 0.02; rtol = 0.15), isapprox(deviation(n.patch_weight), 0.02; rtol = 0.05),
-				isapprox(deviation(n.output_weight), 0.02; rtol = 0.05), unique(n.norm.weight), unique(n.norm.bias), unique(n.patch_bias),
-				unique(n.layers[1].self_norm.weight), unique(n.layers[1].fc1_bias), model.metadata["seshat"]["label"], files, model.decoding,
-				length(trained.tokens) == size(trained.network.embedding, 2) <= 300, size(trained.network.embedding, 1),
+		@test (made..., length(trained.tokens) == size(trained.network.embedding, 2) <= 300, size(trained.network.embedding, 1),
 				all(iszero, trained.network.embedding[:, 2]), trained.decoding, sort(readdir(trained.folder)),
-				[written(Seshat.encode(tokenizer, line)) for line in lines] == lines,
-				again.network.embedding == trained.network.embedding && again.network.patch_weight == trained.network.patch_weight,
+				[written(Seshat.encode(tokenizer, line)) for line in lines] == lines, same_seed,
 				length(report.epochs), saved.network.output_weight == tuned.network.output_weight, saved.decoding) ==
 			(50265, 2, 2, 1, true, 1024, true, true, true, [1.0f0], [0.0f0], [0.0f0], [1.0f0], [0.0f0], "new",
 				["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json"], (metaspace = false, clean_up = true), true, 1024, true,
 				(metaspace = false, clean_up = false), ["NOTICE.md", "config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"],
 				true, true, 1, true, (metaspace = false, clean_up = false))
-		# a model of another folder already made, and a base of a DINOv2 encoder and a RoBERTa decoder, are refused
-		@test_throws ArgumentError new_model(TrOCRRecogniser, folder)
+		foreach(m -> rm(dirname(m.folder); recursive = true), (trained, saved))
+		# a base of a DINOv2 encoder and a RoBERTa decoder is refused
 		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :cyrillic_large)
 		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); base = :ppocr_medium)
 		@test_throws ArgumentError new_model(TrOCRRecogniser, joinpath(mktempdir(), "trocr"); tokens = :english)
