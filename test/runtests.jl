@@ -1443,6 +1443,16 @@ end
 			end
 		end
 		@test results == [nameof(A) => fill((true, true, true, true), length(choices)) for A in gpu_arrays()]
+		# the batched attention of the spans of a vision encoder given as a tuple, as PaddleOCR-VL's gives its one span,
+		# and as a vector of two, against the CPU's, head by head
+		q, k, v = r(8, 10), r(8, 10), r(8, 10)
+		heads_of(spans) = (out = zeros(Float32, 8, 10); foreach(s -> Seshat.grouped_attention!(view(out, :, s), q[:, s], k[:, s], v[:, s], 2, 2, 4), spans); out)
+		attended = map(gpu_arrays()) do A
+			nameof(A) => map(((1:10,), [1:6, 7:10])) do spans
+				near(Seshat.spans_attention!(A(zeros(Float32, 8, 10)), A(q), A(k), A(v), 2, 4, spans), heads_of(spans))
+			end
+		end
+		@test attended == [nameof(A) => (true, true) for A in gpu_arrays()]
 	end
 
 	@testset "LoRA adapters of peft on two Vision Transformers and TrOCR's decoder, their loss and gradients as peft computes them" begin

@@ -33,14 +33,14 @@ add_part!(h::AbstractMatrix, scale, x::AbstractMatrix) = scale === nothing || is
 """
 	spans_attention!(out, q, k, v, heads, size_head, spans)
 
-The multi-head attention of the tokens of each of `spans` (ranges of columns of `q`, `k` and `v`, heads × size, tokens)
-to each other, written into `out`, on a device whose `encoder_attention` is `:batched` ([`device_tuning`](@ref)): every
+The multi-head attention of the tokens of each of `spans` (ranges of columns of `q`, `k` and `v`, heads × size, tokens,
+in a vector or a tuple, as PaddleOCR-VL's vision encoder gives its one span) to each other, written into `out`, on a device whose `encoder_attention` is `:batched` ([`device_tuning`](@ref)): every
 head of a span at once, and every span at once when they are of one length and follow each other from the first
 column, as a TrOCR group's lines; in batched products of matrices ([`batched_product`](@ref)), each head of each span its own
 matrix (size, tokens), where [`grouped_attention!`](@ref) launches four kernels for each head of each span.
 """
 function spans_attention!(out::AbstractMatrix, q::AbstractMatrix, k::AbstractMatrix, v::AbstractMatrix, heads::Int, size_head::Int,
-		spans::AbstractVector{<:AbstractUnitRange})
+		spans::Union{AbstractVector{<:AbstractUnitRange}, Tuple{Vararg{AbstractUnitRange}}})
 	together = allequal(length.(spans)) && first(first(spans)) == 1 && all(i -> first(spans[i]) == last(spans[i - 1]) + 1, 2:length(spans))
 	if together
 		columns = 1:last(last(spans))
