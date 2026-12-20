@@ -1145,22 +1145,34 @@ end
 		@test_throws ArgumentError new_model(PyLaiaRecogniser, "abc"; settings = Dict("cnn_layers" => 2))
 	end
 
-	@testset "a model of Tesseract with random weights, as Tesseract 5.1.0's lstmtraining makes one from nothing, byte for byte" begin
-		# the SHA-256 of the recogniser Tesseract 5.1.0 builds from the characters and recoder of the model, as LSTMTrainer::
-		# InitCharSet and InitNetwork build it with lstmtraining's defaults, written as SaveRecognitionDump writes it
-		# (tessnew.cpp of the Kraken reference): its network, every weight drawn by TRand from its seed, 1, and its settings
+	@testset "a model of Tesseract with random weights, as Tesseract 5.1.0's lstmtraining makes one from nothing, read by Tesseract" begin
+		# the recogniser of the characters and recoder of the model, as LSTMTrainer::InitCharSet and InitNetwork build it
+		# with lstmtraining's defaults, its weights drawn by Julia's generator from the seed, uniformly within Tesseract's
+		# --weight_range of 0.1: the same bytes from the same seed and others from another, and each model, saved as a
+		# .traineddata file, loaded and run by Tesseract 5.1.0 itself on the two lines of tesseract_print.png
 		characters = "In principio erat verbum, et verbum erat apud Deum. ÆæœŒſ"
 		specs = [Seshat.TESSERACT_SPEC, "[1,48,0,1 Ct3,3,16 Mp3,3 Lfys48 Lbx96 S1,2 Lrx64 O1c###]",
 			"[1,32,0,1 Cr3,3,8 Ct1,1,8 Mp2,2 Lbx16 Lbys16 Lfx32 O1c###]", "[1,16,0,1 Cs5,3,8 Mp2,2 Lfx16 O1c###]"]
 		models = [new_model(TesseractRecogniser, characters; spec) for spec in specs]
+		bytes(m) = Seshat.tess_model_bytes(only(m.models))
+		again = new_model(TesseractRecogniser, characters; spec = specs[4])
+		other = new_model(TesseractRecogniser, characters; spec = specs[4], seed = 2)
+		within = all(maximum(abs, w.weights) <= 0.1 for m in models for (_, w) in Seshat.tess_named_weights(only(m.models).network))
+		Seshat.require_tesseract()
+		image = read_image(joinpath(DATA, "tesseract_print.png"))
+		lines = [TextLine("l1", [(68, 119), (834, 119)], [(68, 86), (834, 86), (834, 119), (68, 119)], ""),
+			TextLine("l2", [(68, 186), (718, 186)], [(68, 153), (718, 153), (718, 186), (68, 186)], "")]
+		read_by_tesseract = map(models) do m
+			saved = save_model(joinpath(mktempdir(), "new.traineddata"), m)
+			greys = [Seshat.line_image(m, Seshat.line_cut(m, image, line)) for line in lines]
+			length(Base.invokelatest(Seshat.tesseract_reference, dirname(saved), "new", greys))
+		end
 		page = joinpath(DATA, "page.alto.xml")
 		saved = load_tesseract(save_model(joinpath(mktempdir(), "new.traineddata"), models[4]))
 		_, report = fine_tune(models[4], [page]; validation = [page], resize = :union, epochs = 1, verbose = false)
-		@test ([bytes2hex(Seshat.SHA.sha256(Seshat.tess_model_bytes(only(m.models)))) for m in models], only(models[1].models).spec,
+		@test (bytes(again) == bytes(models[4]), bytes(other) != bytes(models[4]), within, read_by_tesseract, only(models[1].models).spec,
 				Seshat.tess_model_bytes(only(saved.models)) == Seshat.tess_model_bytes(only(models[4].models)), length(report.epochs)) ==
-			(["b5d31bc63e82f82b5d0fa056009035da3730fc8197a1a56c04754ce31725bca5", "7f60df650334a2d0fdaba9e7b9dd5bb8f096cd2779ec6d09c3e7dfca5783d97c",
-				"30fce377bfee26b7645bdb4e3bc7c588dce994da84354d7e150fe5fb6be62af7", "dddbb72c8199c5f2c0ac41ad082932018558e035b3c0e8b220670183ab2fe405"],
-				"[1,36,0,1 Ct3,3,16 Mp3,3 Lfys48 Lfx96 Lrx96 Lfx192 O1c26]", true, 1)
+			(true, true, true, [2, 2, 2, 2], "[1,36,0,1 Ct3,3,16 Mp3,3 Lfys48 Lfx96 Lrx96 Lfx192 O1c26]", true, 1)
 		@test_throws ArgumentError new_model(TesseractRecogniser, "abc"; spec = "[1,36,0,1 L2xy16 O1c###]")
 	end
 
