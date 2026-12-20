@@ -4314,6 +4314,39 @@ performance cores and six efficiency cores; the pointwise convolutions, the prod
 most of the rest. Less memory allocated in PP-OCRv6's passes shortens the epoch little: what would shorten it is
 more of the threads at work, or the products on a faster device.
 
+\section{Reading on a GPU}
+Every family of models of Seshat reads on a GPU (\texttt{device = :gpu}, once the package of the GPU is loaded, as
+\texttt{using CUDA} or \texttt{using Metal}), and reads there what it reads on the processor: the same text on every
+line, and the same lines and regions to the pixel. The table gives the seconds each family took on three computers, on
+the processor and on the GPU of each, with the default settings of each kind of GPU (\fn{device\_tuning}).
+\begin{valuetable}{@{}P{25mm} L@{}}
+ & How the times were taken \\ \midrule
+M4 & An Apple M4 with Julia 1.13.4, on 19 December 2026: its processor, and its GPU through Metal.jl, the GPU 30 to 60\% busy with other work while it was timed \\
+Kaggle & A notebook of Kaggle on 20 December 2026, Julia 1.13.5: its processor, an Intel Xeon at 2.00 GHz on 4 threads, and one of its two NVIDIA T4 GPUs through CUDA.jl and cuDNN.jl \\
+Colab & A notebook of Google Colab's Julia runtime on 20 December 2026: its processor, an Intel Xeon at 2.00 GHz, and its NVIDIA T4 GPU through CUDA.jl and cuDNN.jl \\
+Each time & The median of three runs after a first one, the model moved to the GPU once; Seshat 0.1.90 \\
+\end{valuetable}
+
+\vspace{4pt}
+{\small
+\begin{valuetable}{@{}L >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{13mm} >{\raggedleft\arraybackslash}p{13mm}@{}}
+Family & M4 processor & Kaggle processor & Colab processor & M4 GPU & Kaggle T4 & Colab T4 \\ \midrule
+TrOCR (TRIDIS v2), 8 lines & 30.5 & 71.8 & 114.2 & 11.4 & 3.3 & 4.2 \\
+PP-OCRv6 detection, a page & 3.53 & 24.5 & 48.7 & 3.67 & 0.41 & 0.37 \\
+PaddleOCR-VL (Bangla), 3 lines & 14.2 & 35.5 & 60.4 & 7.3 & 3.1 & 3.2 \\
+PP-OCRv6 recognition, 6 lines & 0.68 & 10.3 & 23.9 & 2.59 & 0.22 & 0.25 \\
+RTMDet (NDLkotenOCR-Lite), a page & 0.65 & 1.53 & 4.38 & 0.57 & 0.21 & 0.38 \\
+PyLaia (Himanis), 8 lines & 0.25 & 1.46 & 2.12 & 0.23 & 0.14 & 0.25 \\
+PP-DocLayoutV4, a page & 0.70 & 1.72 & 3.58 & 1.04 & 0.55 & 1.04 \\
+BLLA, a page & 13.2 & 41.6 & 71.2 & 10.7 & 13.6 & 23.1 \\
+Kraken (Old Cyrillic), 3 lines & 0.052 & 0.51 & 0.61 & 0.19 & 0.075 & 0.12 \\
+PARSeq (NDLOCR-Lite), 1 line & 0.055 & 0.18 & 0.20 & 0.18 & 0.087 & 0.091 \\
+PARSeq (NDLkotenOCR-Lite), 17 lines & 0.52 & 2.19 & 5.06 & 1.81 & 1.08 & 2.03 \\
+PP-OCRv5 (Greek), 8 lines & 0.071 & 0.27 & 0.49 & 1.63 & 0.20 & 0.15 \\
+\end{valuetable}
+}
+\noindent Seconds. The large models gain most on a GPU: TrOCR, PaddleOCR-VL and PP-OCRv6's detection read 4.6 to 9 times as fast on a T4 as on the M4's processor, and 2.4 to 9 times as fast as on the M4's GPU. The two T4s read the large models at the same speed; the families that do more of their work on the processor, preparing the image and the lines, are up to twice as slow on Colab, whose processor is 1.2 to 2.9 times as slow as Kaggle's. The M4's processor is 2.4 to 15 times as fast as Kaggle's, and faster than either GPU on the models that read a line at a time (Kraken, PARSeq, PP-OCRv5), each line too little work for a GPU. BLLA takes about as long on all three. The M4's GPU gains most on TrOCR and PaddleOCR-VL, 2 to 2.7 times, and a little on BLLA, RTMDet and PyLaia; the times on it are high by an unknown share, as other work kept it busy. The times on the T4s under each setting of \fn{device\_tuning}, also measured, are not yet precise enough to change the defaults of NVIDIA's GPUs: the defaults, timed first in each family, took longer than settings that leave a family as it is.
+
 \part{Printed books and fields of application}
 \section{Printed books: Newton's Principia}
 Early printed books are read the same way as manuscripts, line by line. The first edition of Newton's
