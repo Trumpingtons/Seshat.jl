@@ -1,4 +1,4 @@
-# The vignette of Seshat.jl, shown in Help > Documentation > Domain Package Vignettes once the package is installed.
+# The vignette of Seshat.jl, and its Companion, shown in Help > Documentation > Domain Package Vignettes once the package is installed.
 article = ""
 author = "Antonio Saragga Seabra"
 citation = ""
@@ -7,7 +7,13 @@ license = "MIT"
 method = "Automated text recognition of historical documents"
 package = "Seshat"
 repository = "https://github.com/Trumpingtons/Seshat.jl"
-source = "Seshat.tex"
+source = "Seshat_vign.tex"
 title = "Seshat: reading historical manuscripts and printed books in Julia"
 topic = "Automated Text Recognition"
 version = "0.1.90"
+
+# The Companion: what a page of old writing holds and how a machine reads it, for a reader who has never studied palaeography or machine learning
+[[documents]]
+description = "What a page of old writing holds, for a reader who has never studied palaeography or machine learning: why old writing is read by machine, the writing systems of the world, a thousand years of hands and types, the page as a whole, what a transcription is, how a machine reads a page and learns to read, how far a reading can be trusted, choosing and fine-tuning a model, and what research does with the text, illustrated with pages of manuscripts and prints"
+source = "Seshat.tex"
+title = "Seshat's Palette: A Companion to Reading Old Writing by Computer"

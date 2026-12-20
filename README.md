@@ -49,7 +49,7 @@ layout = fine_tune_layout("transcribed_pages")
 
 ## Documentation
 
-The [vignette](vignette/Seshat.tex) describes each function and its checks.
+The [vignette](vignette/Seshat_vign.tex) describes each function and its checks; the [Companion](vignette/Seshat.tex), Seshat's Palette, explains old writing and how a machine reads it to readers new to both.
 
 ## Licence
 
