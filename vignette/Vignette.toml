@@ -15,5 +15,5 @@ version = "0.1.90"
 # The Companion: what a page of old writing holds and how a machine reads it, for a reader who has never studied palaeography or machine learning
 [[documents]]
 description = "What a page of old writing holds, for a reader who has never studied palaeography or machine learning: why old writing is read by machine, the writing systems of the world, a thousand years of hands and types, the page as a whole, what a transcription is, how a machine reads a page and learns to read, how far a reading can be trusted, choosing and fine-tuning a model, and what research does with the text, illustrated with pages of manuscripts and prints"
-source = "Seshat.tex"
+source = "Seshat_comp.tex"
 title = "Seshat's Palette: A Companion to Reading Old Writing by Computer"
