@@ -496,6 +496,124 @@ models for the print of later centuries.
   \label{fig:newton}
 \end{marginfigure}
 
+\chapter{The page as a whole}
+\label{chap:page}
+
+A page is more than its lines of text. It has columns and margins, headings in another colour, notes added by the
+writer or by later readers, words struck out and words put in, numbers that order the leaves, stains and holes, and
+an order in which all of this is meant to be read. A person takes it in at a glance; a machine must be told, or must
+learn, what each part of the page is. This chapter describes the parts of a page that matter to a reader, and so to a
+machine.
+
+\section{Columns, headings and decoration}
+
+Most medieval books were written in one or two columns, some in three (Figure~\ref{fig:leningrad}); glossaries,
+accounts and registers in narrow columns or in tables. Within the text block, scribes marked its structure with colour
+and size. Headings, the first words of a chapter, the names of the books of the Bible or of the authorities quoted were
+written in red, \term{rubrics}, from the Latin for red (Figures~\ref{fig:caroline}, \ref{fig:humanist} and
+\ref{fig:gutenberg}). A new
+section opened with a larger \term{initial}, sometimes painted and gilded, and borders of leaves and scrolls framed
+the finest pages (Figure~\ref{fig:humanist}).\marginnote{Pages were numbered by the leaf, not by the side: folio 160v
+is the back, \emph{verso}, of leaf 160, and 160r its front, \emph{recto}. The number at the top right of
+Figure~\ref{fig:caroline} is that of the leaf.}
+
+For a machine, colour carries meaning a black-and-white reading loses. Most models read a line in shades of grey and
+write only its letters, so a word in red comes out like any other. Seshat also measures the colour of the ink of each
+word it reads on a page photographed in colour, and marks the words written in red, and the words in black crossed
+out in red, a common way of correcting a medieval text.
+
+\section{Notes around the text}
+
+The margins and the space between the lines held writing of their own.
+\begin{itemize}
+  \item \textbf{Glosses} explain a word or a passage, written between the lines (\term{interlinear}) or in the
+    margin. In the most studied books of the Middle Ages, the Bible and the books of law, the gloss became a
+    standard commentary, copied with the text and laid out around it, the text in large letters in the middle of the
+    page and the gloss in small letters on both sides.
+  \item \textbf{Scholia} are the notes of ancient and Byzantine scholars on Greek texts, copied in the margins of
+    manuscripts such as the Plato of Figure~\ref{fig:timaeus}.
+  \item \textbf{The Masorah} surrounds the text of Hebrew Bibles: notes on how words are written and how often they
+    occur, in the margins and at the head and foot of the page (Figure~\ref{fig:leningrad}).
+  \item \textbf{References} send the reader elsewhere: the numbers in the margin of Figure~\ref{fig:caroline} point
+    to the same passage in the other Gospels.
+  \item \textbf{Readers' notes}, \term{marginalia}, are anything later owners wrote: corrections, comments,
+    pointing hands, owners' names, pen trials.
+\end{itemize}
+Notes are written smaller and more quickly than the text, often in another hand and at another time, sometimes at an
+angle. A model trained on the lines of the text may read them poorly or not at all, and a reading that runs the notes
+into the text, line by line across the page, makes nonsense of both.
+
+\section{Corrections, additions and deletions}
+
+A text in the making carries the marks of its making. Writers struck out words and wrote others above them, added
+lines in the margin with a sign to show where they belong, and crossed out whole passages. Copyists corrected their own
+slips, by scraping the parchment, by dots under a wrong letter, by a line through it. Figure~\ref{fig:handd} shows a
+page of a play in which an author worked as he wrote: lines struck through, words added above the line, and the names
+of the speakers in the left margin.
+
+\begin{figure}
+  \centering
+  \includegraphics[width=0.78\linewidth]{hand-d-sir-thomas-more}
+  \caption{A page of the play \emph{Sir Thomas More}, written in secretary by the writer scholars call Hand D, whom
+  many believe to be William Shakespeare, around 1600: lines struck out (about a third of the way down), words written
+  above the line, and the speakers' names in the left margin, among them \emph{all}, \emph{Linco} for Lincoln and
+  \emph{moor} for More. British Library, Harley MS 7368; Wikimedia Commons, public domain.}
+  \label{fig:handd}
+\end{figure}
+
+For a transcription, every such mark raises a question: is a struck-out word part of the text? Is an addition above the
+line read in its place? Chapter~5 shows that the answers depend on what the transcription is for, and that the
+collections a model learnt from answered them in their own way.
+
+\section{Damage, and the photograph}
+
+Parchment and paper age. Ink fades, or eats through the page; damp leaves stains (at the top of
+Figure~\ref{fig:handd}), mould and worms leave holes, and pages are torn, cropped by binders or burnt. Ink on one side
+shows through on the other, as in Figure~\ref{fig:newton}, and on thin paper soaks through, so that two texts appear
+on one side, one of them backwards.
+
+The photograph adds its own changes. A page photographed in an open book curves towards the spine, so that its lines
+bend; uneven light makes one side darker than the other; an old photograph or a printed facsimile, such as the one the
+Plato of Figure~\ref{fig:timaeus} comes from, is black and white, and loses the colour of the inks. A machine learns to
+read through some of this when the pages it learnt from had the same faults, and is thrown by faults it has not seen.
+
+\section{The order of reading}
+
+On a page of one column of text, the lines are read from top to bottom. Most pages ask for more: a heading before the
+text, the first column before the second (the right before the left in Hebrew), the notes after the passage they
+gloss or not at all, the folio number and the running title apart from the text. Figure~\ref{fig:regions} draws a page
+as a machine that analyses its layout sees it: \term{regions} of different kinds, each holding lines, and an order of
+reading among them.
+
+\begin{figure}
+  \centering
+  \begin{tikzpicture}[
+      region/.style={draw, thick, rounded corners=1pt, align=center, font=\small},
+      order/.style={-{Stealth[length=2mm]}, accent, thick}]
+    \draw[soft] (0,0) rectangle (7,9.4);
+    \node[region, minimum width=6cm, minimum height=0.7cm] (head) at (3.3,8.6) {running title};
+    \node[region, minimum width=0.6cm, minimum height=0.5cm] (folio) at (6.6,8.6) {\scriptsize 42};
+    \node[region, minimum width=2.6cm, minimum height=0.7cm] (rubric) at (1.95,7.6) {heading in red};
+    \node[region, minimum width=2.6cm, minimum height=5.2cm] (col1) at (1.95,4.3) {first\\column\\of text};
+    \node[region, minimum width=2.6cm, minimum height=6.2cm] (col2) at (4.85,4.8) {second\\column\\of text};
+    \node[region, minimum width=0.8cm, minimum height=2cm, font=\scriptsize] (note) at (6.6,3.4) {note};
+    \node[region, minimum width=6cm, minimum height=0.6cm] (foot) at (3.3,0.8) {catchword, page number};
+    \draw[order] (rubric.south) -- (col1.north);
+    \draw[order] (col1.south east) to[out=0, in=180] (col2.north west);
+  \end{tikzpicture}
+  \caption{The regions of a page of two columns, as an analysis of its layout finds them: a running title and the
+  number of the leaf at the top, a heading in red, two columns of text, a note in the margin, and the catchword at the
+  foot. The arrows give the order in which the text is read; the title, the number, the note and the catchword stand
+  apart from it.}
+  \label{fig:regions}
+\end{figure}
+
+Models that analyse layout find these regions, label each with its kind, and put them in order. Kraken finds the lines
+of a page and the regions they belong to (\nmcite{Kie2020a}{Kiessling, 2020}); PP-DocLayoutV4, which Seshat also runs,
+finds the regions of a page and the order in which they are read, and can be trained on pages of a new kind. A reading
+whose every line is right but whose regions are out of order gives a jumbled text, and for many pages the order is
+the hardest part to get right. Chapter~6 follows a page through these steps, from its image to its text.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -521,6 +639,9 @@ transcription, recognition and retrieval of historical documents. \emph{2017 14t
 Document Analysis and Recognition (ICDAR)}, 19--24. \nmdoi{10.1109/ICDAR.2017.307}}
 \nmref{Kie2019a}{Kiessling, B. (2019). Kraken: a universal text recognizer for the humanities. \emph{Digital
 Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
+\nmref{Kie2020a}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th
+International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318.
+\nmdoi{10.1109/ICFHR2020.2020.00064}}
 \nmref{KTSS2019a}{Kiessling, B., Tissot, R., Stokes, P. and Stökl Ben Ezra, D. (2019). eScriptorium: an open source
 platform for historical document analysis. \emph{2019 International Conference on Document Analysis and Recognition
 Workshops (ICDARW)}, 19. \nmdoi{10.1109/ICDARW.2019.10032}}
