@@ -767,6 +767,147 @@ breaks of the page. Seshat can cut such a text into the lines of the page, by li
 each line, and keep the lines where the two agree closely enough; the result is an authoritative transcription won
 from work already done, with which to measure a model or teach it further (Part~IV).
 
+\chapter{How a machine learns to read}
+\label{chap:learning}
+
+No one writes down the rules by which a machine reads a hand. The early machines that read print did work by rules:
+they compared the shape of each letter with the shapes of a typeface they had been given. A hand defeats that
+approach, because no two scribes, and no two lines of one scribe, make a letter the same way. Today's models
+\term{learn} to read instead: they are shown thousands of lines with their transcriptions, and adjust themselves until
+they write what the transcriptions say. This chapter explains, without mathematics, what such a model is, how it reads
+a line, and how it learns.
+
+\section{A network of simple steps}
+
+A model is a \term{neural network}: a long chain of simple calculations, each taking in a grid of numbers and giving
+out another. An image is a grid of numbers already, one for the brightness of each pixel. Each calculation multiplies
+the numbers it receives by numbers of its own, the network's \term{weights}, adds them up and passes the result on. A
+network for reading lines has some millions of weights; what it can do lies entirely in their values, which training
+sets. Networks of this kind were first used on documents to read handwritten digits and the amounts written on cheques
+(\nmcite{LBBH1998a}{LeCun et al., 1998}), and were later shown to read unconstrained handwriting
+(\nmcite{GLFBB...2009a}{Graves et al., 2009}).
+
+A model file holds three things: the weights, the description of the chain of calculations, and the model's alphabet,
+the characters each of its outputs stands for (Chapter~\ref{chap:transcription}). It is data, not a program; a program
+such as Kraken or Seshat reads it and carries out the calculations.
+
+\section{Finding the lines}
+
+Reading a page starts by finding its lines. Kraken's model for this, which Seshat also runs, scales the page to 1,800
+pixels high and gives four \term{maps} of it, each saying for every point how likely it is to lie on the start of a
+line, on its end, on its baseline (the line its letters stand on), or inside a block of text
+(\nmcite{Kie2020a}{Kiessling, 2020}). The baselines are drawn along the ridges of the baseline map, and around each one
+the \term{outline} of the line is cut, above and below, along the path that crosses the least ink. The result is a list
+of lines, each a baseline and an outline on the image, in an order of reading.
+
+\section{Reading a line}
+
+Each line is cut out along its outline, straightened along its baseline, made grey and scaled to a fixed height: 120
+pixels for CATMuS Medieval. The network then reads it in two stages.
+\begin{itemize}
+  \item \textbf{Convolutions} slide small filters along the image, each picking out a pattern of pen strokes: an
+    upright, a curve, the join of two strokes. Their filters are not designed by anyone; training finds them. Between
+    them, the image is halved in size, three times in CATMuS Medieval, so that each column of what comes out stands for
+    a strip of the line eight pixels wide.
+  \item \textbf{Recurrent layers}, of a kind called \term{LSTM} (\nmcite{HS1997a}{Hochreiter and Schmidhuber, 1997}),
+    read these columns in order, from left to right and from right to left, carrying along what they have seen. So the
+    network judges each strip of the line in the light of the strips on either side of it, as a reader recognises a
+    doubtful letter from the letters around it.
+\end{itemize}
+At the end, for each column, the network gives a probability for each of its outputs: one for each character of its
+alphabet, and one more, the \term{blank}, which means \emph{no new character here}. CATMuS Medieval has 252 outputs,
+the blank and 251 characters.
+
+\section{From columns to letters}
+
+A letter is wider than one column, so the network writes it in several columns running. Its reading of the line is
+first a sequence with one output to a column: the likeliest output of each. Two rules turn that sequence into text:
+repeated outputs are merged, and the blanks are left out. A doubled letter, as the cc of \emph{ecce}, survives because
+the network learns to put a blank between the two (Figure~\ref{fig:ctc}). This way of reading, and of training the
+network to read so, is called \term{connectionist temporal classification}, CTC (\nmcite{GFGS2006a}{Graves et al.,
+2006}). Its great advantage is that no one has to say where each letter of a training line begins and ends: the
+transcription of the whole line is enough.
+
+\begin{figure}
+  \centering
+  \begin{tikzpicture}[
+      col/.style={draw, minimum width=0.62cm, minimum height=0.62cm, font=\small},
+      blank/.style={col, fill=soft!30, text=black!55},
+      font=\small]
+    \foreach \x/\o/\b in {0/e/0, 1/e/0, 2/-/1, 3/c/0, 4/-/1, 5/c/0, 6/c/0, 7/-/1, 8/e/0, 9/e/0} {
+      \ifnum\b=1
+        \node[blank] at (\x*0.7,0) {--};
+      \else
+        \node[col] at (\x*0.7,0) {\o};
+      \fi
+    }
+    \node[anchor=east, font=\footnotesize] at (-0.5,0) {columns};
+    \draw[-{Stealth[length=2mm]}, accent, thick] (3.15,-0.5) -- (3.15,-1.05);
+    \node[anchor=east, font=\footnotesize] at (-0.5,-1.45) {text};
+    \node at (3.15,-1.45) {\emph{ecce}};
+  \end{tikzpicture}
+  \caption{Ten columns of a line as the network reads them, one output to a column, the blank drawn as a dash.
+  Repeats are merged and blanks left out, so \emph{e e -- c -- c c -- e e} becomes \emph{ecce}; without the blank
+  between them, the two c's would merge into one.}
+  \label{fig:ctc}
+\end{figure}
+
+Each character read keeps the columns where it was read and how confident the network was. That is how Seshat can
+find the place of each word on the image, measure the colour of its ink (Chapter~\ref{chap:page}), and list the lines
+it is least sure of, for a person to check first.
+
+\section{How the network learns}
+
+At the start, a network's weights are random numbers, and it writes nonsense. Training repeats one step many thousands
+of times:
+\begin{enumerate}
+  \item A few lines, a \term{batch}, are read by the network as it stands.
+  \item For each, a measure called the \term{loss} says how unlikely the network found the line's true transcription:
+    the less likely, the larger the loss.
+  \item For every weight, a calculation called the \term{gradient} says which way, and how strongly, changing it would
+    lower the loss.
+  \item Every weight is moved a small step that way.
+\end{enumerate}
+One pass through all the training lines is an \term{epoch}; training takes tens of them. To see whether the network is
+learning to read, and not only to repeat its training lines, some transcribed lines are set aside and never trained
+on. After each epoch the network reads them, and its character error rate on them is measured (Chapter~9). Kraken
+stops training when that rate has not improved for ten epochs, and keeps the network of the best one.
+
+Two habits make a network read better on pages it has not seen. The training lines may be \term{distorted} a little at
+random each time they are shown, slanted or warped, the ink thickened or faded, the writing on the other side of the
+leaf showing through, so that the network does not fix on the accidents of one photograph. And some of the network's values may be switched off at random during training, so that it does not lean
+too heavily on any one of them.
+
+\section{What a model knows}
+
+A trained model knows what its training lines taught it, and nothing more. It knows the hands and types they were
+written in, and reads those best; the characters of their transcriptions, and can write no others; their conventions
+of transcription, and writes in them; and, through its recurrent layers, something of which letters tend to follow
+which in their languages. A page in a hand, a language or a convention its lines lacked is read worse, sometimes much
+worse. This is why a model trained on many manuscripts, such as CATMuS Medieval, reads a new manuscript fairly well,
+and why the same model, trained a little further on a few transcribed pages of that manuscript, reads it much better
+(Part~IV).
+
+\section{Other kinds of model}
+
+The models described so far read a line in one pass and give a probability for each character of each column. Seshat
+runs models of three other kinds too.
+\begin{itemize}
+  \item \textbf{Models that write the text}, such as TrOCR (\nmcite{LLCCL...2023a}{Li et al., 2023}), have two parts: an
+    \term{encoder} that looks at the image of the line, and a \term{decoder} that writes the text one character or
+    piece of a word at a time, each chosen in the light of the image and of what it has written so far. They are built
+    of \term{transformer} layers, which let every part of the input look at every other
+    (\nmcite{VSPUJ...2017a}{Vaswani et al., 2017}). Their decoder learns the language of the training lines along with
+    the reading, which helps and can mislead (Chapter~\ref{chap:context}).
+  \item \textbf{Models of vision and language}, such as PaddleOCR-VL, are larger models of the same kind that read a
+    whole region of a page, a column, a table or a formula, and write its text, with the table set out as a table.
+  \item \textbf{Models of layout}, such as PP-DocLayoutV4, find the regions of a page, label each with its kind, a
+    heading, a paragraph, a table, a figure, a note, and put them in the order of reading
+    (Chapter~\ref{chap:page}).
+\end{itemize}
+They differ in what they need: a model that reads with CTC, with a few million weights, is quick on an ordinary
+processor, while PaddleOCR-VL has nearly a billion and is happiest on a graphics card (Part~IV).
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -785,8 +926,16 @@ Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{GL2025a}{Goregaokar, M. and Leroy, R. (2025). Unicode Standard Annex \#9: Unicode Bidirectional Algorithm.
 Revision 51, Unicode 17.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr9/tr9-51.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr9/\allowbreak tr9-51.html}}
+\nmref{GFGS2006a}{Graves, A., Fernández, S., Gomez, F. and Schmidhuber, J. (2006). Connectionist temporal
+classification: labelling unsegmented sequence data with recurrent neural networks. \emph{Proceedings of the 23rd
+International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.1143891}}
+\nmref{GLFBB...2009a}{Graves, A., Liwicki, M., Fernández, S., Bertolami, R., Bunke, H. and Schmidhuber, J. (2009). A
+novel connectionist system for unconstrained handwriting recognition. \emph{IEEE Transactions on Pattern Analysis and
+Machine Intelligence}, 31(5), 855--868. \nmdoi{10.1109/TPAMI.2008.137}}
 \nmref{Hau2015a}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Medieval Unicode Font Initiative,
 Bergen. \href{https://hdl.handle.net/1956/10699}{\color{accent}hdl.handle.net/\allowbreak 1956/\allowbreak 10699}}
+\nmref{HS1997a}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8),
+1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
 \nmref{KCHM2017a}{Kahle, P., Colutto, S., Hackl, G. and Mühlberger, G. (2017). Transkribus: a service platform for
 transcription, recognition and retrieval of historical documents. \emph{2017 14th IAPR International Conference on
 Document Analysis and Recognition (ICDAR)}, 19--24. \nmdoi{10.1109/ICDAR.2017.307}}
@@ -798,6 +947,11 @@ International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--
 \nmref{KTSS2019a}{Kiessling, B., Tissot, R., Stokes, P. and Stökl Ben Ezra, D. (2019). eScriptorium: an open source
 platform for historical document analysis. \emph{2019 International Conference on Document Analysis and Recognition
 Workshops (ICDARW)}, 19. \nmdoi{10.1109/ICDARW.2019.10032}}
+\nmref{LBBH1998a}{LeCun, Y., Bottou, L., Bengio, Y. and Haffner, P. (1998). Gradient-based learning applied to
+document recognition. \emph{Proceedings of the IEEE}, 86(11), 2278--2324. \nmdoi{10.1109/5.726791}}
+\nmref{LLCCL...2023a}{Li, M., Lv, T., Chen, J., Cui, L., Lu, Y., Florencio, D., Zhang, C., Li, Z. and Wei, F. (2023).
+TrOCR: transformer-based optical character recognition with pre-trained models. \emph{Proceedings of the AAAI
+Conference on Artificial Intelligence}, 37(11), 13094--13102. \nmdoi{10.1609/aaai.v37i11.26538}}
 \nmref{PA2010a}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements)
 format framework. \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE.
 \nmdoi{10.1109/ICPR.2010.72}}
@@ -812,6 +966,9 @@ manuscrites médiévales: enjeux et perspectives du projet HIMANIS pour l'éditi
 cartularies. Dataset. Zenodo. \nmdoi{10.5281/zenodo.5600884}}
 \nmref{Tor2025a}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER.
 arXiv:2503.22714. \nmdoi{10.48550/arXiv.2503.22714}}
+\nmref{VSPUJ...2017a}{Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L. and
+Polosukhin, I. (2017). Attention is all you need. \emph{Advances in Neural Information Processing Systems 30
+(NeurIPS 2017)}. \href{https://arxiv.org/abs/1706.03762}{\color{accent}arxiv.org/\allowbreak abs/\allowbreak 1706.03762}}
 \nmref{Whi2026a}{Whistler, K. (2026). Unicode Standard Annex \#15: Unicode Normalization Forms. Revision 58, Unicode
 18.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr15/tr15-58.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr15/\allowbreak tr15-58.html}}
