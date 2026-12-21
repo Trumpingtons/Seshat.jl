@@ -2262,6 +2262,119 @@ any reader can go from a claim to the page and see for themselves.
 \end{table}
 \end{fullwidth}
 
+\chapter{Seshat in Pollis}
+\label{chap:pollis}
+
+Seshat is a package of the Julia language: its functions can be called from any program written in Julia. Pollis puts
+them in pages, under \emph{Explore}, \emph{Automatic Text Transcription}, so that a reader can transcribe a document
+without writing code, and still see the code that does it. Every page runs its steps in Pollis's Julia REPL and shows
+the code of each step, which can be copied, changed and run again anywhere Julia runs; nothing is done that the reader
+cannot repeat outside Pollis. This chapter goes through the pages, and through the steps of the first of them, which
+follow the order of this Companion.
+
+\begin{fullwidth}
+\begin{table}
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{5.6cm}LP{2.2cm}@{}}
+    \toprule
+    Menu entry & What it does & See \\
+    \midrule
+    Transcribe a Document... & Finds the regions and lines of each page, reads them, saves and measures the text &
+      Chapters~\ref{chap:transcription}--\ref{chap:measuring} \\
+    Parse a Document... & Turns printed pages with headings, tables and formulas into Markdown, region by region &
+      Chapter~\ref{chap:page} \\
+    Compare Text Recognition Systems... & Sets other models and programs beside Seshat's reading, on the same pages and
+      against the same transcription & Chapters~\ref{chap:measuring}, \ref{chap:choosing} \\
+    Fine-Tune a Layout Analysis Model..., a Line Detection Model..., a Recognition Model..., a Character Language
+      Model... & Trains each kind of model further on pages transcribed by hand & Chapter~\ref{chap:finetuning} \\
+    Profiling... & Times Seshat on this computer, reading and training, on a fixed set of pages & Chapter~\ref{chap:hardware} \\
+    Browse Text Recognition Models by Script Type... & The models, by the scripts they read & Chapter~\ref{chap:models} \\
+    Browse Training Corpora... & The collections of transcribed pages models are trained and tested on &
+      Chapter~\ref{chap:learning} \\
+    Browse Text Recognition Benchmarks... & The published test sets and the rates models reach on them &
+      Chapter~\ref{chap:measuring} \\
+    Browse Famous Documents... & Famous documents of many scripts, and what the models read on them & This chapter \\
+    \bottomrule
+  \end{tabularx}
+  \caption{The entries of \emph{Explore}, \emph{Automatic Text Transcription}, in Pollis. \emph{Remote Computing}, in
+  the \emph{Explore} menu itself, runs a job on a computer with a GPU (Chapter~\ref{chap:hardware}).}
+  \label{tab:menu}
+\end{table}
+\end{fullwidth}
+
+\section{Transcribe a Document}
+
+The page has seven numbered steps, each opened and closed in turn. A step runs first any earlier step that has not run
+yet, so that the reader can go straight to the last and have the whole done; a few, which take long or are needed only
+sometimes, run only when asked.
+\begin{enumerate}
+  \item \textbf{Document.} The images of the pages, a file or a folder, and what is known of them: where they come
+    from and their licence, their language, script, period, material and the direction of their writing. Left empty,
+    the step takes the example of Chapter~\ref{chap:reading}: seven pages of Leipzig, Ms 758, folios 228r to 231r. An
+    authoritative transcription, when there is one, is given here too, with who made it and how
+    (Chapter~\ref{chap:transcription}), and the characters it uses are counted, the document's character set.
+  \item \textbf{Layout Phase.} A model of layout finds the regions of each page and the order to read them in
+    (Chapter~\ref{chap:page}). It helps most on printed pages in columns, with notes or tables; a manuscript in one
+    block of writing gains little, and the step can be left out.
+  \item \textbf{Segmentation Phase.} A model finds the lines (Chapter~\ref{chap:reading}). The step shows the model:
+    its architecture, the rules of its input and output, its weights and a check that they load as they should; then
+    it runs, and draws the lines found on each page.
+  \item \textbf{Recognition Phase.} A model reads each line, described in the same way, and checked to hold every
+    character of the document's character set: a model that cannot write a character will never read it.
+  \item \textbf{Language Context Phase.} A list of the document's words, or a language model of characters, reads
+    the lines again from the outputs the network kept, without reading the pages again (Chapter~\ref{chap:context}).
+    The readings with and without it are set side by side, and the reader chooses which to keep.
+  \item \textbf{Transcription.} The text read: the words written in red found by their colour, the text saved as plain
+    text, ALTO, PAGE, hOCR and \LaTeX{} (Chapter~\ref{chap:transcription}), and three looks into it: its words by
+    frequency, every place a word occurs with its context, and the lines the model was least sure of, to check first.
+  \item \textbf{Validation Against Transcription Benchmark.} With an authoritative transcription, the reading
+    measured against it: side by side, as character and word error rates, for the reading alone and for the finding
+    of the lines alone, with the confusions most often made and the measures of the benchmarks of the field
+    (Chapter~\ref{chap:measuring}).
+\end{enumerate}
+Chapter~\ref{chap:reading} followed the first of the seven pages through the same stages, with the same functions of
+Seshat.
+
+\section{Other documents, other models}
+
+\emph{Parse a Document} is for print with structure: a model of layout finds the regions, and a model that reads an
+image with an instruction reads each region whole, text as text, a table as a table, a formula as a formula, and the
+pages come out as Markdown. \emph{Compare Text Recognition Systems} continues from a transcribed document, in the same
+Julia session: it reads the same pages with Kraken itself, the program whose models Seshat runs, with other models and
+with models that read a line from its image and a written instruction, or takes the transcriptions other programs have
+saved, and measures them all against the same transcription.
+
+The four \emph{Fine-Tune} pages train a model further on transcribed pages, each training in a Julia process of its
+own, followed epoch by epoch (Chapter~\ref{chap:finetuning}). \emph{Profiling} times Seshat on the reader's computer:
+a few pages of nine scripts, fixed so that every run reads the same, read by each family of models, and three models
+trained on the same lines, with their error rates, times and memory; run again after a change of computer or of
+Seshat, it shows what the change did.
+
+\section{Browsing}
+
+The four \emph{Browse} pages are catalogues: of the models, by script; of the collections of transcribed pages; of the
+published benchmarks; and of famous documents. The last lists twenty-five documents, from the Guodian slips,
+written around 300 before Christ, and the Rosetta Stone to Shakespeare's First Folio and Newton's \emph{Principia}, each with its
+holder, its scripts and languages, where its images and an authoritative transcription can be found, and what Seshat's
+models read on a page of it. Most open in \emph{Transcribe a Document} with their page and description filled in.
+
+One of them is the page of Hand D (Chapter~\ref{chap:research}). On it, Kraken's model of lines found 71 lines;
+CATMuS Medieval read 1,771 letters with 59.6\% of them wrong and TRIDIS v2 1,687 with 52.5\%, each reading measured
+loosely, against the passage of the transcription published with the study of 1923 that comes closest to it, in
+capitals and letters only; that transcription, taken from the Internet Archive's text of the book, has errors of its
+own. No model Seshat runs was made for the English secretary hand, and more than half the letters
+wrong is what models of medieval hands make of it: the reading points to the page, but cannot stand for it
+(Table~\ref{tab:cer}). It is the
+case for training a model on a few pages of the hand (Chapter~\ref{chap:finetuning}).
+
+\section{What Pollis keeps}
+
+Pollis records every model loaded, with its architecture, its characters, its licence and where it came from, in a
+database of its own, PollisATR, which also holds the tables of the famous documents and of their readings, and of the
+collections of transcribed pages. The database can be opened in the \emph{Databases} view and queried in SQL or from
+Julia. Models trained go into the folder \texttt{models/atr} of the reader's Pollis Cabinet, and transcriptions are saved
+beside the pages they came from, so that the work of one session is there for the next.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
