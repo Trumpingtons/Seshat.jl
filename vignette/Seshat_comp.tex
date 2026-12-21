@@ -2145,11 +2145,130 @@ the model, its conventions, its error rate and the pages it was measured on, in 
 the text that was corrected by hand. A reader can then judge whether the result depends on the reading or on the
 documents.
 
+\chapter{From text to knowledge}
+\label{chap:knowledge}
+
+A transcription is a string of characters. What a historian wants from it is knowledge: who is named, which places,
+on what day, and what is said to have happened. Between the two lie further steps: finding the names, saying who or
+what each one is, reading the dates, encoding the text so that all this is kept with it, and linking every statement
+back to the page it came from. This chapter follows those steps, and the errors that pass from each to the next.
+
+\section{Names in the text}
+
+Lines 4 and 5 of the page of Chapter~\ref{chap:reading} read \med{ad laudem ⁊ gloriam principum .s. apłoꝵ petri ⁊
+pauli}: to the praise and glory of the princes, namely the apostles Peter and Paul. Two persons are named. Finding
+such names in a text, and saying whether each is a person, a place, an institution or a date, is \term{named entity
+recognition}. On modern text it is a routine task; on old text it is a hard one. \nmcite{EHPRD2023a}{Ehrmann et al.
+(2023)}, surveying the field, name the reasons: spelling that varies from one writer to the next, languages that
+inflect names, as Latin writes \emph{petri} for the Peter of \emph{Petrus}, abbreviations, few transcribed documents
+to learn from, and texts read by machine with errors in them.
+
+The errors matter most. A name is found only if it is read, and a name of ten letters in a text with five characters
+wrong in a hundred is read whole only about six times in ten (Table~\ref{tab:wordrate}). A name finder learns from
+names written in a certain way, so the conventions of the transcription matter as well: \emph{apłoꝵ}, kept as it is
+written, is a word no finder trained on expanded text has seen, and the same finder is likely to do better on a
+normalised transcription than on a graphematic one (Chapter~\ref{chap:transcription}).
+
+\section{Who is meant}
+
+A name is not yet a person. \emph{Petrus} in a sermon is the apostle; \emph{Petrus} in a register of the same abbey
+may be a monk, a tenant or a notary, and three men of that name may witness the same charter. Saying which person a
+name means, \term{linking} it, gives it an identifier: an entry in a shared list that others use too.
+\begin{itemize}
+  \item \textbf{Wikidata} (\nmcite{VK2014a}{Vrandečić and Krötzsch, 2014}), the collaboratively edited store of facts
+    behind Wikipedia, gives an identifier to people, places, works and events, with statements about each.
+  \item \textbf{Gazetteers} list places with their names in many languages and periods and their positions on the
+    map; Pleiades does this for the places of the ancient world (\nmcite{ETBBB...2025a}{Elliott et al., 2025}).
+  \item \textbf{Authority files}, kept by national libraries, give each author and person of note one form of the name
+    and an identifier.
+\end{itemize}
+\marginnote{A \term{gazetteer} is a dictionary of places. An \term{authority file} is a list of the agreed forms of
+names, kept by libraries so that one person is catalogued under one name.}
+
+The apostles are easy: one identifier each. Most people of the archives have none, since nobody has listed them. For
+them the work is that of \term{prosopography}, the collective biography of a group: every mention of every person in
+a body of documents gathered, and the mentions that belong to one person joined, by name, date, place, office and
+kin. A machine can propose the joins; the decision, for all but the clearest cases, stays with a person who knows the
+documents.
+
+\section{When}
+
+Dates in old documents are rarely written as a modern reader writes them. A charter may be dated by the year of a
+king's reign, by a feast of the Church (the morrow of Michaelmas, the day after 29 September), or by the day of the
+week after a feast. The year itself began on different days in different places: in England, until 1752, the legal
+year began on 25 March, so that a document dated February 1701 was written in what we call 1702. Britain moved from
+the Julian to the Gregorian calendar in the same year, long after most of the continent, so that in the first half
+of the eighteenth century two letters written on the same day in London and in Paris bear dates eleven days apart. A date read by machine is a string; turned into a
+day it needs the rules of the place and time that wrote it, and a misread numeral can move it by years.
+
+\section{Encoding the text}
+
+The knowledge found must be kept with the text, in a form other people and programs can read. Editions use the
+Guidelines of the Text Encoding Initiative, TEI (\nmcite{TEI2026a}{TEI Consortium, 2026}), a vocabulary of marks
+for everything an editor may want to say about a text: this is a person's name, and this its identifier; this a place;
+this a date, and this the day it means; this word was struck out, this one added above the line; this abbreviation is
+written so and means that. The last mark lets one file hold a graphematic and a normalised transcription at once
+(Chapter~\ref{chap:transcription}), and the Newton Project's two forms of each text (Chapter~\ref{chap:research})
+come from one encoding of this kind.
+
+Seshat writes the formats of the page, not of the edition: ALTO and PAGE, which give the position of every line on the
+image with its text (Chapter~\ref{chap:transcription}), hOCR, which does the same in a web page, plain text, and
+\LaTeX{} for printing. An edition in TEI is built from them, by an editor, with tools made for it. What the formats of
+the page keep, and an edition should keep too, is the place of each line on the image. Libraries publish their images
+by the International Image Interoperability Framework, IIIF (\nmcite{ACSSW2020b}{Appleby et al., 2020}), which lets
+anyone ask for any region of any image of the library by its address; an edition can then show, beside each line of
+its text, the line of the page it came from.
+\marginnote{\term{IIIF} is the common way libraries publish images on the web: an image, or any rectangle of it, at
+any size, has an address that any viewer can open.}
+
+\section{Models of language}
+
+Large models of language, trained on vast amounts of text, are now used for several of these steps: to find and
+classify names, to write out abbreviations, to bring spelling to a standard form, and to correct the errors of a
+reading. They are fluent, and often right. They are also the danger of Chapter~\ref{chap:context} made larger: they
+write what is likely, and what is likely is not always what is on the page. A rare name may become a common one, an
+unusual spelling, the evidence of Hand D (Chapter~\ref{chap:research}), a usual one, and a line that cannot be read a
+plausible line that was never written. Their changes are therefore best kept apart from the reading by machine, each
+marked as a change, and checked against the image.
+
+\section{A chain of steps}
+
+From image to knowledge the work passes through a chain (Table~\ref{tab:chain}), and each link adds its errors to those
+of the links before it: a line missed is a text missed, a name misread is a name not found, a name wrongly linked is a
+statement about the wrong person. The defence is to keep the evidence at every step. Every statement drawn from a
+document can point back to its name in the text, the text to its line, and the line to its place on the image, so that
+any reader can go from a claim to the page and see for themselves.
+
+\begin{fullwidth}
+\begin{table}
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{3.0cm}P{4.6cm}P{4.6cm}L@{}}
+    \toprule
+    Step & What it gives & Its usual errors & Kept in \\
+    \midrule
+    Finding the lines & The lines of the page and their order & Lines missed or joined; notes read into the text &
+      ALTO, PAGE \\
+    Reading & The text of each line & Characters misread; conventions not the expected ones & ALTO, PAGE, hOCR,
+      text \\
+    Finding names & Persons, places, dates & Names misread, missed, or found where there are none & TEI \\
+    Linking & An identifier for each name & The wrong person or place & TEI, Wikidata, gazetteers \\
+    Reading dates & The day a date means & The wrong calendar or start of the year & TEI \\
+    Statements & Who did what, where and when & Every error above & A database, each statement with its source \\
+    \bottomrule
+  \end{tabularx}
+  \caption{From the image of a page to statements about the past: each step, what it gives, the errors it adds, and
+  the formats that keep its results.}
+  \label{tab:chain}
+\end{table}
+\end{fullwidth}
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
 \small
 
+\nmref{ACSSW2020b}{Appleby, M., Crane, T., Sanderson, R., Stroop, J. and Warner, S. (2020). IIIF Image API 3.0.
+IIIF Consortium. \href{https://iiif.io/api/image/3.0/}{\color{accent}iiif.io/\allowbreak api/\allowbreak image/\allowbreak 3.0}}
 \nmref{BHBR1998a}{Barbrook, A. C., Howe, C. J., Blake, N. and Robinson, P. (1998). The phylogeny of The Canterbury
 Tales. \emph{Nature}, 394, 839. \nmdoi{10.1038/29667}}
 \nmref{BNJ2003a}{Blei, D. M., Ng, A. Y. and Jordan, M. I. (2003). Latent Dirichlet allocation. \emph{Journal of
@@ -2176,6 +2295,12 @@ coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.0420
 Early Sixteenth Century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge University Press.}
 \nmref{Efr1979a}{Efron, B. (1979). Bootstrap methods: another look at the jackknife. \emph{The Annals of Statistics},
 7(1), 1--26. \nmdoi{10.1214/aos/1176344552}}
+\nmref{EHPRD2023a}{Ehrmann, M., Hamdi, A., Pontes, E. L., Romanello, M. and Doucet, A. (2023). Named entity
+recognition and classification in historical documents: a survey. \emph{ACM Computing Surveys}, 56(2), 1--47.
+\nmdoi{10.1145/3604931}}
+\nmref{ETBBB...2025a}{Elliott, T., Talbert, R., Bagnall, R., Becker, J., Bond, S., Gillies, S., Holman, L., Horne, R.,
+Moss, G., Rabinowitz, A., Robinson, E., Turner, B. and the Institute for the Study of the Ancient World (NYU) (2025).
+Pleiades Datasets 4.1. Zenodo. \nmdoi{10.5281/zenodo.1193921}}
 \nmref{GC2024b}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model trained with Kraken.
 Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{GMVVW...2021a}{Gebru, T., Morgenstern, J., Vecchione, B., Vaughan, J. W., Wallach, H., Daumé III, H. and
@@ -2261,11 +2386,15 @@ cartularies. Dataset. Zenodo. \nmdoi{10.5281/zenodo.5600884}}
 \nmref{TSGBA...2024a}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C.
 (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document
 Analysis and Recognition -- ICDAR 2024}, 387--404. \nmdoi{10.1007/978-3-031-70549-6_23}}
+\nmref{TEI2026a}{TEI Consortium (2026). TEI P5: Guidelines for Electronic Text Encoding and Interchange, version
+4.12.0. Zenodo. \nmdoi{10.5281/zenodo.22046453}}
 \nmref{Tor2025a}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER.
 arXiv:2503.22714. \nmdoi{10.48550/arXiv.2503.22714}}
 \nmref{VSPUJ...2017a}{Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L. and
 Polosukhin, I. (2017). Attention is all you need. \emph{Advances in Neural Information Processing Systems 30
 (NeurIPS 2017)}. \href{https://arxiv.org/abs/1706.03762}{\color{accent}arxiv.org/\allowbreak abs/\allowbreak 1706.03762}}
+\nmref{VK2014a}{Vrandečić, D. and Krötzsch, M. (2014). Wikidata. \emph{Communications of the ACM}, 57(10), 78--85.
+\nmdoi{10.1145/2629489}}
 \nmref{Whi2026a}{Whistler, K. (2026). Unicode Standard Annex \#15: Unicode Normalization Forms. Revision 58, Unicode
 18.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr15/tr15-58.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr15/\allowbreak tr15-58.html}}
