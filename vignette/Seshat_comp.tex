@@ -137,7 +137,7 @@ good enough depends on what the text is for.
   \item \textbf{Reaching readers.} A text can be enlarged, read aloud, translated, or linked to the people and places
     it names.
   \item \textbf{Teaching the next model.} Every page corrected by a person is a page a model can learn from
-    (Chapter~12).
+    (Chapter~\ref{chap:finetuning}).
 \end{itemize}
 
 \section{The tools}
@@ -1563,6 +1563,119 @@ authors' program can read it too, and Pollis keeps it in the folder \texttt{mode
 \emph{Browse Text Recognition Models by Script Type} lists the published models, with their scripts, languages and the pages they were trained on,
 and Part~IV says how a model of one's own is made.
 
+\part{Making it your own}
+
+\chapter{Fine-tuning}
+\label{chap:finetuning}
+
+A model trained on many documents reads a new one fairly well. Trained a little further on a few transcribed pages of
+that document, it usually reads it much better. This further training is called \term{fine-tuning}: it starts from
+the published model's weights, not from random ones, and so needs far fewer pages and far less time than training a
+model from the beginning. This chapter says what fine-tuning gains, what it needs, and how to do it well.
+
+\section{What it gains}
+
+Four trainings measured in the technical vignette show the size of the gain. Each was measured on pages kept back from
+training.
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}LP{2.4cm}>{\raggedleft\arraybackslash}p{1.2cm}>{\raggedleft\arraybackslash}p{1.2cm}@{}}
+    \toprule
+    Model and document & Trained on & Before & After \\
+    \midrule
+    Himanis, on a cartulary of the fifteenth century & 542 lines & 37.4\% & 4.35\% \\
+    Tesseract's Latin, on Newton's \emph{Principia} & 14 pages, 427 lines & 8.63\% & 2.17\% \\
+    CATMuS-Print, on Newton's \emph{Principia} & 14 pages, 427 lines & 1.30\% & 0.29\% \\
+    PP-OCRv6 [Medium], on Leipzig, Ms 758 & 3 pages, 141 lines & 4.77\% & 3.57\% \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Character error rates before and after fine-tuning, on lines kept back: 210 lines of the cartulary (London,
+  British Library, Cotton Nero E VI), the rate before training being that of 42 lines set aside for validation; 95 lines
+  of three pages of the \emph{Principia}; 42 lines of Leipzig, Ms 758.}
+  \label{tab:finetuning}
+\end{table}
+
+The gain is largest where the model starts furthest from the document. Himanis, a model of the registers of the French
+royal chancery, read the cartulary with more than a third of its characters wrong, much of it because the cartulary's
+transcription keeps abbreviations that Himanis was never taught to write; after training it got fewer than one
+character in twenty wrong. CATMuS-Print, already good on the \emph{Principia}, made about a fifth as many errors after
+training. PP-OCRv6 [Medium], trained on only three pages, made a quarter fewer.
+
+\section{What it needs}
+
+\textbf{Transcribed pages of the document}, line by line, in ALTO or PAGE files with the outline of each line
+(Chapter~\ref{chap:transcription}). They can be made in eScriptorium or Transkribus, or by correcting a model's reading
+in Pollis; or they can be won from work already done, by cutting the text of an edition, a typed transcription or a
+page of Wikisource into the lines of the page. The 427 lines of the \emph{Principia} were made that way, from a typed
+edition of the book.
+
+\textbf{Three sets of pages}, divided before any result is seen (Chapter~\ref{chap:measuring}): pages to train on, a
+page or two to watch the training on and choose its best moment, and a page or two kept back to measure the result.
+The twenty pages of the \emph{Principia} were divided into 14, 3 and 3.
+
+\textbf{Pages that look like the rest of the document}: the hands, the layout and the condition of the pages the model
+will read. A model trained on the first gathering of a manuscript reads its first gathering best.
+
+How many pages is enough depends on how far the model starts from the document; the trainings above used from 141 to
+542 lines, three pages to fourteen. A useful habit is to train on a few pages, measure, and add pages only if the
+result is not yet good enough.
+
+\section{New characters and conventions}
+
+A model can write only the characters of its alphabet, and the training pages often hold characters it lacks: the
+\emph{Principia} has a multiplication sign that CATMuS-Print had never written, and the cartulary 34 characters Himanis
+lacked, signs of abbreviation among them. Fine-tuning can give each such character an output of its own, which the
+training then teaches the model to use.
+
+A model also learns the conventions of its training pages, whatever they are. Trained on a transcription that writes s
+for the long s, it learns to write s; trained on one that writes out the abbreviations, it learns to write them out.
+The conventions of the training pages should be the ones wanted in the result (Chapter~\ref{chap:transcription}).
+
+\section{How long to train}
+
+Training runs in epochs, each a pass through the training lines, and after each the model reads the validation page.
+Most of the gain comes in the first few epochs: Himanis on the cartulary went from 37.4\% to 9.0\% of characters wrong
+on the validation lines in three. Training stops when the result on the validation page has not improved for some
+epochs, its \term{patience}, and the model of the best epoch is kept.
+
+The patience matters more than it seems. PyLaia's default is 20 epochs, which suits training from the beginning, when
+progress stalls and resumes; in fine-tuning it lets noise pass for progress. Himanis's best epoch on the cartulary was
+the 63rd, the training stopped by hand at the 66th after 2.7 hours; after the 20th, each new best was mostly one to
+three characters of the validation lines better than the one before, and each bought another 20 epochs. With a patience of 10, it would have stopped at the 48th, with almost the
+same model. A patience of 5 to 10 epochs suits fine-tuning; a larger validation set helps too, since each character
+then weighs less.
+
+When the training pages are few, \term{distortion} makes them go further: each line is changed a little at random each
+time it is shown, slanted, warped, its ink thickened or faded (Chapter~\ref{chap:learning}), so that the model learns
+the hand and not the accidents of a few photographs.
+
+\section{Large models: training a little of each layer}
+
+A model of TrOCR's design has hundreds of millions of weights, and training all of them needs a great deal of memory.
+\term{Low-rank adaptation}, LoRA, trains instead a small addition to each layer, two thin matrices whose product is
+added to the layer's weights, and leaves the published weights as they are (\nmcite{HSWAL...2022a}{Hu et al., 2022}).
+Trained so on four lines of an autograph of Pushkin, cyrillic-large-handwritten's 610 million weights stayed as they were
+and 6.1 million values of the additions were trained; the training took some 3 gigabytes of memory, against some 10 to
+train every weight. The additions are saved apart, as a small file that others can apply to the published model
+(Chapter~\ref{chap:sharing}).
+
+\section{Training the other steps}
+
+Reading is not the only step that can be trained. The model that finds the lines can be trained further on pages whose
+lines are marked, for a layout it handles poorly: lines that curve, notes at an angle, a page of many columns. The
+model of layout, PP-DocLayoutV4, can be trained on pages whose regions are marked with their kinds. And a language
+model of characters (Chapter~\ref{chap:context}) can be adapted to a collection by mixing it with one made from the
+collection's own transcriptions, the share of each chosen on lines set aside.
+
+\section{Fine-tuning in Pollis}
+
+Pollis's \emph{Explore} menu, under \emph{Automatic Text Transcription}, has a page for each kind of training:
+\emph{Fine-Tune a Recognition Model}, \emph{Fine-Tune a Line Detection Model}, \emph{Fine-Tune a Layout Analysis
+Model} and \emph{Fine-Tune a Character Language Model}. Each takes transcribed pages and a model to start from, and
+trains it further with Seshat; Chapter~\ref{chap:hardware} says on what computer.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -1601,6 +1714,9 @@ Analysis Systems (DAS)}, 351--356. \nmdoi{10.1109/DAS.2018.38}}
 Bergen. \href{https://hdl.handle.net/1956/10699}{\color{accent}hdl.handle.net/\allowbreak 1956/\allowbreak 10699}}
 \nmref{HS1997a}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8),
 1735--1780. \nmdoi{10.1162/neco.1997.9.8.1735}}
+\nmref{HSWAL...2022a}{Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L. and Chen, W. (2022).
+LoRA: low-rank adaptation of large language models. \emph{International Conference on Learning Representations}.
+\nmdoi{10.48550/arXiv.2106.09685}}
 \nmref{KCHM2017a}{Kahle, P., Colutto, S., Hackl, G. and Mühlberger, G. (2017). Transkribus: a service platform for
 transcription, recognition and retrieval of historical documents. \emph{2017 14th IAPR International Conference on
 Document Analysis and Recognition (ICDAR)}, 19--24. \nmdoi{10.1109/ICDAR.2017.307}}
