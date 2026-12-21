@@ -15,6 +15,7 @@
 \contact{contact@pollis.org}
 \credit{Written with Claude Code (Anthropic) in Pollis.}
 \usepackage{graphicx}
+\usepackage{fancyvrb}
 \usetikzlibrary{arrows.meta,positioning,calc}
 \graphicspath{{resources/pages/}}
 
@@ -63,6 +64,8 @@
   GPU.}
 \fact{Part V}{What research does with the text: cases, the statistical methods of the field, from text to knowledge,
   and Seshat in Pollis.}
+\fact{Appendix}{Seshat's functions met in the book, each with an example and what it printed, run on the pages of
+  the Leipzig manuscript.}
 \fact{Pages}{Scans of manuscripts and printed books, from Wikimedia Commons, in the public domain, each credited where
   it is shown.}
 \end{factsheet}
@@ -2374,6 +2377,437 @@ database of its own, PollisATR, which also holds the tables of the famous docume
 collections of transcribed pages. The database can be opened in the \emph{Databases} view and queried in SQL or from
 Julia. Models trained go into the folder \texttt{models/atr} of the reader's Pollis Cabinet, and transcriptions are saved
 beside the pages they came from, so that the work of one session is there for the next.
+
+% ---------------------------------------------------------------- the appendix
+\appendix
+\chapter{Seshat's functions}
+\label{chap:functions}
+
+This appendix shows the functions of Seshat met in this book, each with an example and what it printed. Every example
+was run in one Julia session, in the order given, with Seshat 0.1.90 on an Apple M4 with 10 cores and 16 GB of memory,
+Julia on 10 threads; where an output is long, a line \texttt{...} marks what is left out. The functions take more
+settings than these examples use, each described in Seshat's technical vignette, \emph{Seshat: reading historical
+manuscripts and printed books in Julia}, and in Julia's help (\texttt{?transcribe} in the REPL). The page read is that of Chapter~\ref{chap:reading}, folio 228r of
+Leipzig, Universitätsbibliothek, Ms~758, with the other six pages downloaded with it.
+
+\section{Before reading: the computer and the model}
+
+\texttt{hardware} describes the computer as Seshat sees it: the processor and its cores, the memory, the library that
+multiplies matrices and the GPU (Chapter~\ref{chap:hardware}).
+
+\begin{Verbatim}[fontsize=\footnotesize]
+using Seshat
+h = hardware()
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+Apple M4, 10 cores (4 performance, 6 efficiency), 16 GB of memory, macOS 26.6.2 (aarch64)
+  Julia's threads   10 of 10 cores
+                    Seshat cuts, prepares, reads and differentiates lines in parallel, a line on each thread.
+  ...
+  Memory            16 GB, 3.8 GB of it available now
+  Matrix library    Accelerate
+  Shared memory     yes
+                    The processor and the GPU share one memory: a model on the GPU takes from the same memory.
+  GPU               Apple M4, 10 cores
+  ...
+\end{Verbatim}
+\end{fullwidth}
+
+\texttt{load\_model} reads a recognition model, here CATMuS Medieval by its name; \texttt{model\_record} gives its row
+of the table of models, as Pollis keeps it, and \texttt{show\_record} prints it. The best accuracy is that of the
+model's own training, on the lines its authors set aside: 0.9485 is a character error rate of about 5.1\%
+(Chapter~\ref{chap:sharing}).
+
+\begin{Verbatim}[fontsize=\footnotesize]
+model = load_model(:catmus_medieval)
+show_record(model_record(model; source = model_path(:catmus_medieval)))
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+LineRecogniser(252 labels, height 120, 19 layers)
+label           catmus-medieval-1.6.2
+languages       Latin, Old French, Middle French, Italian,
+                Castilian, Catalan, Navarrese
+training_data   CATMuS Medieval
+base_model      -
+references      CPVCC...2024a
+normalization   NFD
+best_accuracy   0.9485183358192444
+\end{Verbatim}
+
+\texttt{show\_layers} lists the layers of a model from the line that describes them, its VGSL specification
+(Chapter~\ref{chap:learning}): four convolutions that look at small patches of the line, three bidirectional LSTM
+layers that read it along its width in both directions, and an output of 252 labels at each step.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+show_layers(model_specification(model_path(:catmus_medieval)))
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+Cr{C_0}3,13,32        Convolution of 32 filters of 3 by 13, ReLU
+Do{Do_1}0.1,2         Dropout, in training only, probability 0.1, whole channels
+Mp{Mp_2}2,2           Max-pooling over windows of 2 by 2
+...
+Cr{C_9}3,9,64         Convolution of 64 filters of 3 by 9, ReLU
+Do{Do_10}0.1,2        Dropout, in training only, probability 0.1, whole channels
+S{S_11}1(1x0)1,3      Reshape: dimension 1 split into 1 by 0 and folded into dimensions 1 and 3
+Lbx{L_12}200          Bidirectional LSTM along the width, 200 units in each direction
+...
+Lbx{L_16}200          Bidirectional LSTM along the width, 200 units in each direction
+Do{Do_17}             Dropout, in training only, probability 0.5
+O{O_18}1c252          Output: 252 labels at each step, trained with the CTC loss
+\end{Verbatim}
+\end{fullwidth}
+
+\texttt{training\_memory} estimates the memory a model takes to train, every weight or with LoRA
+(Chapter~\ref{chap:finetuning}); \texttt{machine\_fits} says whether this computer can train it; and
+\texttt{hardware\_advice} gives advice on the computer, each piece with its reason.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+training_memory(model; lora = 8)
+machine_fits(model; task = :training)
+hardware_advice(; model)
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+Training memory, by the rule of Seshat's vignette (Which models gain from LoRA):
+  Every weight          66 MB: 4.1 million weights × 16 bytes (each weight, its gradient and AdamW's two averages,
+                        32-bit numbers)
+  LoRA of rank 8        19 MB: the weights × 4 bytes, and 0.15 million values of the adapters × 16 bytes
+  The model given       16 MB, beside the training, which does not change it
+  Not counted: the values each line keeps for the backward pass, which grow with the line's width.
+true
+...
+Available memory: 3.7 GB of 16 GB is available: close programs you do not need before a long training.
+  Why: Available memory is what other programs leave, with what the system keeps of files it has read and gives
+  back when asked. When a training needs more, the system moves memory to the disk and back, and the training runs
+  many times slower.
+...
+Training: Train every weight of this LineRecogniser: 66 MB for its 4.1 million weights.
+  Why: To train every weight takes 16 bytes a weight: the weight, its gradient and AdamW's two averages. LoRA trains
+  small adapters beside the weights in their place, and takes 4 bytes a weight and 16 for each value of the adapters.
+  A training may take half the computer's memory, 8.6 GB here, beside the model given (16 MB); the values each line
+  keeps for the backward pass come on top.
+\end{Verbatim}
+\end{fullwidth}
+
+\section{A document in one call}
+
+\texttt{transcribe} runs the steps of Pollis's \emph{Transcribe a Document} (Chapter~\ref{chap:pollis}) in one call:
+\texttt{document}, the pages and their authoritative transcription; \texttt{segment}, the lines found; \texttt{recognise},
+the lines read; and \texttt{evaluate}, the text compared with the transcription. Each step can be called on its own, in
+the same order. Given the name of the example document, it downloads the seven pages of the Leipzig manuscript with
+their transcription the first time. It writes the text read beside the pages, in ALTO and PAGE for each page and in
+hOCR, plain text and \LaTeX{} for the whole, and prints what each step finds; the whole took 26 seconds.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+result = transcribe(:leipzig_ms758)
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+== Step 1: Document
+7 pages: UBL_Ms758_228r.jpg, UBL_Ms758_228v.jpg, UBL_Ms758_229r.jpg, UBL_Ms758_229v.jpg, UBL_Ms758_230r.jpg, ...
+7 pages in the benchmark, in ALTO XML
+73 characters, in NFD:
+...
+== Step 3: Segmentation
+UBL_Ms758_228r.jpg: 31 lines found in 2.5 s
+...
+== Step 4: Recognition
+✓ Character set: one character for each of the 251 units of the output layer, and the blank
+⚠ Coverage: the character set holds 72 of the 73 characters of the text, in NFD, lacking 0.0% of the text:
+...
+== Step 5: Comparison with the benchmark
+Left out: UBL_Ms758_231r.jpg, only 2 of its 40 lines transcribed in the authoritative transcription
+Page                               CER     WER  Characters   Words
+UBL_Ms758_228r.jpg                1.7%   10.3%        1527     253
+UBL_Ms758_228v.jpg                3.1%   16.8%        1629     274
+UBL_Ms758_229r.jpg                2.9%   16.9%        1665     260
+UBL_Ms758_229v.jpg                4.4%   27.1%        2288     351
+UBL_Ms758_230r.jpg                4.9%   24.3%        2456     391
+UBL_Ms758_230v.jpg                4.7%   19.2%        2209     369
+All pages                         3.8%   19.8%       11779    1898
+...
+Page                        Truth  Found  Matched  Missed  Extra  Split  Merged  Precision   Recall      F1     IoU
+...
+All pages                     263    257      253      10      4      1       0      98.4%    96.2%   97.3%   90.0%
+...
+Transcription: 7 pages, 257 lines transcribed, written to leipzig_ms758/transcription
+  Segmentation and recognition: CER 3.8%, WER 19.8%
+  Recognition alone (on the benchmark's lines): CER 2.1%, WER 13.2%
+\end{Verbatim}
+\end{fullwidth}
+
+The last page is left out of the comparison because its transcription covers only 2 of its lines. Of the 263 lines of
+the transcription, 253 were found, and the character error rate on the lines found, 3.8\%, is almost twice that on the
+transcription's own lines, 2.1\%: finding the lines costs nearly as much as reading them (Chapter~\ref{chap:measuring}).
+
+\section{One page, step by step}
+
+\texttt{read\_image} reads a page into its bands of colour, its width and its height, in pixels;
+\texttt{load\_segmenter} reads a segmentation model, and \texttt{segment} finds the lines of the page, each with its
+baseline, the line the letters stand on, as points across the page (Chapter~\ref{chap:reading}).
+
+\begin{Verbatim}[fontsize=\footnotesize]
+image = read_image("leipzig_ms758/UBL_Ms758_228r.jpg")
+size(image)
+segmenter = load_segmenter(:default_segmentation)
+s = segment(segmenter, image)
+println(length(s.lines), " lines; first baseline: ", s.lines[1].baseline)
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+(3, 3840, 5760)
+31 lines; first baseline: [(313, 784), (2812, 790)]
+\end{Verbatim}
+
+\texttt{recognise} reads the lines found with a recognition model; each line read holds its text, its characters with
+their confidence and where each stands on the line. The first three lines:
+
+\begin{Verbatim}[fontsize=\footnotesize]
+found = recognise(model, image, s.lines)
+for p in found[1:3]
+	println(p.text)
+end
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize,commandchars=\\\{\}]
+\med{tem uluum scẽ trinitatis de quo fluit omnis gr̃a}
+\med{sicut ait ps. Quoniam apud te est fons uite. ideo}
+\med{dicitur Ego uos elegi. Hec uerba cõsequẽter possũt}
+\end{Verbatim}
+
+\texttt{error\_rates} compares a text read with the authoritative transcription, line by line or as a whole: here 26
+characters of 1,527 are wrong, a character error rate of 1.70\%, and 26 words of 253, a word error rate of 10.3\%
+(Chapter~\ref{chap:measuring}). \emph{uluum} for \emph{uiuum} is one of them.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+truth = [line.text for line in read_page("leipzig_ms758/ground_truth/UBL_Ms758_228r.xml").lines]
+error_rates([p.text for p in found], truth)
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+(cer = 0.017026850032743943, wer = 0.10276679841897234, characters = 1527, words = 253, character_errors = 26,
+ word_errors = 26)
+\end{Verbatim}
+\end{fullwidth}
+
+\section{Language context}
+
+\texttt{read\_outputs} reads the lines and keeps what the network gave at each step, without decoding it, so that the
+same reading can be decoded in several ways without reading the page again (Chapter~\ref{chap:context}).
+\texttt{Lexicon} makes a list of words from texts, and \texttt{CharacterLanguageModel} a language model of characters.
+Both are made here from the authoritative transcriptions of the other six pages, so that the page tried is not among
+the texts they were made from; \texttt{apply\_lexicon} and \texttt{apply\_language\_model} decode the reading with
+them, and \texttt{recognise} decodes it without context.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+reading = read_outputs(model, image, s.lines)
+others = [line for (page, lines) in result.document.truth if page != "UBL_Ms758_228r" for line in lines]
+words = unique(w for line in others for w in split(line))
+lexicon = Lexicon(words; name = "the other pages")
+language_model = CharacterLanguageModel(others; order = 6)
+for (name, view) in ("none" => recognise(reading), "lexicon" => apply_lexicon(reading, lexicon),
+		"language model" => apply_language_model(reading, language_model))
+	r = error_rates([p.text for p in view], truth)
+	println(rpad(name, 16), "CER ", round(100r.cer; digits = 2), "%  WER ", round(100r.wer; digits = 2), "%")
+end
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+Reading(LineRecogniser, 31 lines, 31 read)
+1072 words
+232 lines
+none            CER 1.7%  WER 10.28%
+lexicon         CER 1.83%  WER 12.25%
+language model  CER 3.41%  WER 18.58%
+\end{Verbatim}
+
+On this page, context made the reading worse: the lexicon of 1,072 words added two errors, and the language model,
+made from only 232 lines and given the weight of 1, doubled the error rate. A model that already reads 98\% of the
+characters right has little to gain, and a language model of a few pages pulls uncertain readings towards the words of
+those pages. As Chapter~\ref{chap:context} says, context is worth having only where it is measured to help, and its
+weight is chosen on pages set aside for the purpose.
+
+\texttt{identify\_script} names the writing system of a page: it reads lines with Tesseract's models of scripts and
+ranks the scripts by the mean confidence of the characters each read. On the page of Plato's \emph{Timaeus} of
+Chapter~\ref{chap:research}, Paris, MS grec 1807, tried with the models of the Latin and Greek scripts:
+
+\begin{Verbatim}[fontsize=\footnotesize]
+plato = read_image("paris-gr-1807-timaeus.jpg")
+identify_script(plato; lines = segment(segmenter, plato).lines,
+	scripts = ["script/Latin", "script/Greek"])
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+Script of 93 lines, the surest first:
+  1. Greek   Grek   89.7%  (100% of 1800 characters of its script)
+  2. Latin   Latn   84.0%  (100% of 858 characters of its script)
+\end{Verbatim}
+
+The Greek script comes first, but by less than six points: the model of the Latin script also reads the page, its
+Greek letters as Latin ones, with a confidence not far below, so that the ranking, not the confidence, is what to go by.
+
+\section{What the text holds}
+
+\texttt{count\_characters} counts the characters of a text, here the authoritative transcription of the seven pages,
+and \texttt{show\_alphabet} prints them with their code points and kinds; \texttt{transcribe} printed all 73 in its
+first step, the marks of abbreviation among them (Chapter~\ref{chap:transcription}).
+
+\begin{Verbatim}[fontsize=\footnotesize]
+counts = count_characters(transcription_text("leipzig_ms758/ground_truth"))
+show_alphabet(counts[1:12])
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+12 characters, in NFD:
+i   U+0069    1272   letter
+e   U+0065    899    letter
+t   U+0074    716    letter
+s   U+0073    711    letter
+a   U+0061    693    letter
+...
+\end{Verbatim}
+
+\texttt{word\_frequencies} counts the words of the text read, and \texttt{show\_word\_frequencies} prints the most
+frequent; \texttt{concordance} finds a word with the text around it, each place with its page and line; and
+\texttt{uncertain\_lines} lists the lines read with the least confidence, the first to check
+(Chapter~\ref{chap:statistics}).
+
+\begin{Verbatim}[fontsize=\footnotesize]
+show_word_frequencies(word_frequencies(result.texts.predictions); top = 10)
+show_concordance(concordance(result.texts.pages, result.texts.predictions, "elegit"))
+show_uncertain_lines(uncertain_lines(result.texts.pages, result.texts.predictions; top = 3))
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize,commandchars=\\\{\}]
+Word    Count   Share
+in         54   2.5 %
+de         22   1.0 %
+der        17   0.8 %
+unde       17   0.8 %
+qui        16   0.7 %
+\med{ꝑ}          16   0.7 %
+...
+2155 words, 1337 different
+\med{principum .s. apłoꝵ petri ⁊ pauli. quos}  [elegit]  \med{⁊ preelegit dñs tamquã duas manus fidel}   (UBL_Ms758_228r.jpg, line 5)
+\med{idissimas ad illuminandum. Primo igitur}  [elegit]  \med{dñs istos sanctos apostolos tamquam dua}   (UBL_Ms758_228r.jpg, line 8)
+\med{ẽ terram exiuit sonus eoꝵ ⁊ ceta Secũdo}  [elegit]  \med{istos sanctos apłos camquam duas candel}   (UBL_Ms758_228v.jpg, line 26)
+3 places
+Page                 Line   Confidence   Text
+UBL_Ms758_230v.jpg      1       28.7 %   \med{⁊}
+UBL_Ms758_229v.jpg      1       30.8 %   1
+UBL_Ms758_229r.jpg     18       66.7 %   ii
+\end{Verbatim}
+\end{fullwidth}
+
+The least sure lines are not lines of the text but short marks the segmentation took for lines, of one sign or two; \emph{camquam} for \emph{tamquam} in the concordance is one of the commonest confusions of the pages, t read as c.
+\texttt{confusions} counts these, and \texttt{show\_confusions} prints the most frequent; \texttt{transcribe} gives them
+in \texttt{result.rates.confusions}.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+show_confusions(result.rates.confusions; top = 8)
+\end{Verbatim}
+\begin{Verbatim}[fontsize=\footnotesize]
+445 characters read wrongly, 141 kinds of mistake;
+the 8 most frequent:
+Authoritative transcription   Read as            Times
+(space) U+0020                (none)                45
+v U+0076                      u U+0075              41
+(none)                        (space) U+0020        26
+j U+006A                      i U+0069              25
+t U+0074                      c U+0063              20
+c U+0063                      t U+0074              17
+...
+\end{Verbatim}
+
+The second and fourth are not errors of reading but of convention: the transcription writes v and j where the model
+writes u and i (Chapter~\ref{chap:measuring}).
+
+\section{Writing the text out}
+
+\texttt{write\_plain\_text} writes the text read, each page under the name of its image; \texttt{write\_alto} and
+\texttt{write\_page\_xml} write the lines found on a page in ALTO and PAGE, the formats of the page that other programs
+read (Chapter~\ref{chap:transcription}); \texttt{write\_hocr} writes the text in hOCR, each word with its box on the page and
+its confidence from 0 to 100; and \texttt{write\_tex} writes a LaTeX document of the text. \texttt{transcribe} has
+already written all of these beside the pages.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+pages, predictions = result.texts.pages, result.texts.predictions
+write_plain_text("leipzig.txt", pages, predictions)
+write_alto("228r.alto.xml", s)
+write_page_xml("228r.page.xml", s)
+write_hocr("leipzig.hocr", pages, predictions; language = "la")
+write_tex("leipzig.tex", pages, predictions; title = "Leipzig, Ms 758")
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize,commandchars=\\\{\}]
+Written: leipzig.txt
+Written: leipzig.hocr
+Written: leipzig.tex
+\end{Verbatim}
+\end{fullwidth}
+
+The first words of the hOCR file, \emph{tem} read with a confidence of 100 and \emph{uluum} of 97, a line of the file
+set out here on three:
+
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize]
+<span class="ocr_line" id="line_1_1" title="bbox 310 681 2812 825; baseline 0.0024 -41">
+<span class="ocrx_word" id="word_1_1_1" title="bbox 352 706 449 822; x_wconf 100">tem</span>
+<span class="ocrx_word" id="word_1_1_2" title="bbox 585 686 856 818; x_wconf 97">uluum</span> ...
+\end{Verbatim}
+\end{fullwidth}
+
+\section{Fine-tuning}
+
+\texttt{fine\_tune} trains a published model further on transcribed pages, as Pollis's \emph{Fine-Tune a Recognition
+Model} does, and tests it against the model it started from (Chapter~\ref{chap:finetuning}). Here the pages are chosen
+by hand: folio 230r validates, folios 230v and 231r are held out for the test, and the other four pages train. The
+example trains for three epochs, to keep it short, in place of the ten of the panel's \emph{Few Pages}.
+
+\begin{Verbatim}[fontsize=\footnotesize]
+tuned = fine_tune(:leipzig_ms758; folder = "leipzig_ms758", epochs = 3,
+	sets = (validation = ["UBL_Ms758_230r"],
+		held_out = ["UBL_Ms758_230v", "UBL_Ms758_231r"]))
+\end{Verbatim}
+\begin{fullwidth}
+\begin{Verbatim}[fontsize=\scriptsize,commandchars=\\\{\}]
+== Step 2: Training lines
+7 pages, 225 transcribed lines: 141 to train on, 42 to validate on, 42 held out, as chosen
+1 character the model has no label for: \med{ ̊}
+...
+== Step 3: Training
+Training on 141 lines, validating on 42 lines, with 1 new character.
+Epoch 1: mean loss 9.8422, accuracy 0.9582, 15.5 s
+Epoch 2: mean loss 6.1627, accuracy 0.9565, 11.5 s
+Epoch 3: mean loss 3.8329, accuracy 0.9495, 11.2 s
+Saved to leipzig_ms758/fine-tuning/model.safetensors
+...
+== Step 4: Test on the held-out lines
+42 held-out lines
+  Base model:       CER 1.7%, WER 9.4%
+  Fine-tuned model: CER 2.6%, WER 15.4%
+3 lines read better:
+  UBL_Ms758_230v.xml, line 20: 1 → 0 errors
+    text:       \med{tem ipsam carnis consolacione celica desiderando vnde}
+    base:       \med{tem ipsam carnis consolacione celica desiderando unde}
+    fine-tuned: \med{tem ipsam carnis consolacione celica desiderando vnde}
+...
+20 lines read worse, the 10 that changed most:
+...
+  UBL_Ms758_230v.xml, line 29: 0 → 2 errors
+    text:       \med{pientie dicit Transite ad me omnes qui cõcupiscitis me ⁊ agu̾a}
+    base:       \med{pientie dicit Transite ad me omnes qui cõcupiscitis me ⁊ agu̾a}
+    fine-tuned: \med{pientie dicit Tran site ad me omnes qui cõcupiscitis me ⁊ agua}
+...
+FineTuning: 141 training, 42 validation and 42 held-out lines; best epoch 1 of 3; written to leipzig_ms758/fine-tuning
+  Base model on the held-out lines: CER 1.7%, WER 9.4%
+  Fine-tuned model on the held-out lines: CER 2.6%, WER 15.4%
+\end{Verbatim}
+\end{fullwidth}
+
+The training took 40 seconds, and it made the model worse. The loss on the training lines fell at every epoch, but the
+accuracy on the validation page fell after the first, so the model kept is that of the first epoch; on the pages held
+out it gets 2.6\% of the characters wrong, against 1.7\% for the model it started from. It has learnt the
+transcription's \emph{vnde} for \emph{unde}, its convention for u and v, and it has begun to cut words in two. A model
+that already reads these pages so well has little to learn from 141 lines and much to lose, which only the test on
+pages held out shows (Chapter~\ref{chap:finetuning}): the loss alone would have said that the training went well.
 
 % ---------------------------------------------------------------- the back matter
 \backmatter
