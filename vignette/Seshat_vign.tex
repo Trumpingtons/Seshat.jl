@@ -3027,15 +3027,15 @@ also takes in the layers and activations of RTNeural (\nmcite{chowdhury2021}{Cho
 in C++ that runs neural networks in real time, made for audio, and says which of them it runs. In the table, Kraken stands for the models Kraken runs in VGSL, BLLA among them.
 
 {\footnotesize\setlength{\tabcolsep}{4pt}
-\begin{longtable}{@{}>{\raggedright\arraybackslash}p{40mm}>{\raggedright\arraybackslash}p{\dimexpr(\linewidth-54mm-6\tabcolsep)*55/100\relax}>{\raggedright\arraybackslash}p{\dimexpr(\linewidth-54mm-6\tabcolsep)*45/100\relax}>{\raggedright\arraybackslash}p{14mm}@{}}
+\begin{longtable}{@{}>{\raggedright\arraybackslash\leftskip=1em\relax}p{40mm}>{\raggedright\arraybackslash}p{\dimexpr(\linewidth-54mm-6\tabcolsep)*55/100\relax}>{\raggedright\arraybackslash}p{\dimexpr(\linewidth-54mm-6\tabcolsep)*45/100\relax}>{\raggedright\arraybackslash}p{14mm}@{}}
 \caption{The layers and activations Seshat and Hathor compute, with the models that use each, and those RTNeural
 runs. A dash marks one a package does not compute.}\label{tab:layers}\\
 \toprule
-\textbf{Layer or activation} & \textbf{Seshat} & \textbf{Hathor} & \textbf{RTNeural} \\
+\multicolumn{1}{@{}l}{\textbf{Layer or activation}} & \textbf{Seshat} & \textbf{Hathor} & \textbf{RTNeural} \\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Layer or activation} & \textbf{Seshat} & \textbf{Hathor} & \textbf{RTNeural} \\
+\multicolumn{1}{@{}l}{\textbf{Layer or activation}} & \textbf{Seshat} & \textbf{Hathor} & \textbf{RTNeural} \\
 \midrule
 \endhead
 \bottomrule
