@@ -1747,6 +1747,95 @@ them, as this Companion has cited every model it has described. That is how the 
 trained the models, often over years, are credited, and how a reader can trace a reading back to the evidence it rests
 on.
 
+\chapter{Processor or GPU}
+\label{chap:hardware}
+
+A model can read on the computer's processor or on a \term{graphics processing unit}, a GPU, the chip first made to
+draw images on a screen. Which is faster depends on the model more than on the computer, and the answer is not always
+the GPU. This chapter explains why, with timings of Seshat's models on three computers, and says what training needs.
+
+\section{What a GPU does well}
+
+A processor has a few powerful cores, ten on a recent laptop, each able to do anything quickly. A GPU has thousands of
+simple ones, which all do the same sum at the same time on different numbers. A network's work is mostly multiplying
+large grids of numbers, the same sum over and over, which suits the GPU. But the numbers must first be moved to the
+GPU and the results moved back, and each step of the network started there, which takes time of its own. A large model
+gives the GPU enough work to make up for that; a small one does not.
+
+\section{What the timings show}
+
+Table~\ref{tab:devices} gives the seconds Seshat took to read with models of each family on three computers: a
+laptop with Apple's M4 chip, on its processor and on its GPU, and the free notebooks of Kaggle and Google Colab, on
+their processors and on their NVIDIA T4 GPUs.
+
+\begin{fullwidth}
+\begin{table}
+  \small
+  \begin{tabularx}{\linewidth}{@{}L*{6}{>{\raggedleft\arraybackslash}p{1.45cm}}@{}}
+    \toprule
+    Model, and what was read & M4 processor & Kaggle processor & Colab processor & M4 GPU & Kaggle T4 & Colab T4 \\
+    \midrule
+    TRIDIS v2 (TrOCR), 8 lines & 30.5 & 71.8 & 114.2 & 11.4 & 3.3 & 4.2 \\
+    PaddleOCR-VL, 3 lines & 14.2 & 35.5 & 60.4 & 7.3 & 3.1 & 3.2 \\
+    PP-OCRv6, finding the lines of a page & 3.53 & 24.5 & 48.7 & 3.67 & 0.41 & 0.37 \\
+    PP-OCRv6, reading 6 lines & 0.68 & 10.3 & 23.9 & 2.59 & 0.22 & 0.25 \\
+    PP-DocLayoutV4, a page & 0.70 & 1.72 & 3.58 & 1.04 & 0.55 & 1.04 \\
+    Himanis (PyLaia), 8 lines & 0.25 & 1.46 & 2.12 & 0.23 & 0.14 & 0.25 \\
+    Generic Old Cyrillic (Kraken), 3 lines & 0.052 & 0.51 & 0.61 & 0.19 & 0.075 & 0.12 \\
+    NDLOCR-Lite (PARSeq), 1 line & 0.055 & 0.18 & 0.20 & 0.18 & 0.087 & 0.091 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Seconds to read, the median of three runs after a first, on 19 and 20 December 2026. The M4's GPU was busy
+  with other work while it was timed, so its times are high by an unknown share.}
+  \label{tab:devices}
+\end{table}
+\end{fullwidth}
+
+Three lessons stand out.
+\begin{itemize}
+  \item \textbf{Large models gain most from a GPU.} TRIDIS v2, PaddleOCR-VL and PP-OCRv6's finding of lines read 4.6
+    to 9 times as fast on a T4 as on the M4's processor.
+  \item \textbf{Small models read fastest on a good processor.} The models that read a line at a time with a few
+    million weights, Kraken's, PARSeq's, PP-OCRv5's, read faster on the M4's processor than on any GPU: a line is too
+    little work to make up for the moving.
+  \item \textbf{A laptop's processor can beat a cloud's.} The M4's processor was 2.4 to 15 times as fast as Kaggle's,
+    whose processors are shared and slower. A free GPU in the cloud is worth having for a large model, not for a small
+    one.
+\end{itemize}
+Whatever it reads on, a model reads the same text: Seshat's readings on a GPU are those on the processor, line for line,
+and its lines and regions the same to the pixel.
+
+\section{What training needs}
+
+Training needs far more memory than reading. Besides the weights, it keeps for each weight its gradient and two running
+averages of its past gradients, which the usual way of stepping the weights uses: 16 bytes a weight in all. A model of
+Kraken's kind, with four million weights, needs some 64 megabytes for this; a model of TrOCR's design, with hundreds of
+millions, some 10 gigabytes, which is where LoRA helps (Chapter~\ref{chap:finetuning}). A training may take about half
+the computer's memory, the rest being needed by the system, by Julia and by the values each line keeps while its
+gradient is computed. Seshat's \texttt{hardware\_advice} reads the computer's processor, memory and GPU, and says, for a
+given model, whether to train every weight or with LoRA.
+
+Time depends on the model and the number of lines. On the M4's processor, CATMuS-Print trained on the 427 lines of the
+\emph{Principia} in under half an hour, and Tesseract's Latin model in a quarter of an hour; Himanis took about two and a
+half minutes an epoch on 542 lines. Seshat shares the lines of each batch among the processor's cores, so Julia should
+be started on all of them (\texttt{julia -t auto}).
+
+\section{A GPU without owning one}
+
+Kaggle and Google Colab lend NVIDIA T4 GPUs in notebooks, free within limits of time, and both run Julia. Pollis's
+\emph{Remote Computing}, in the \emph{Explore} menu, sends a job to Kaggle, or to a computer of one's own reached over
+the network, and brings its results back. For a large model, a training of some hours, or a collection of thousands of
+pages, that is the way to a GPU; for a small model and a few hundred pages, a recent laptop is as fast, and simpler.
+
+\section{A rule of thumb}
+
+\begin{itemize}
+  \item Models that read a line with a few million weights (Kraken's, PyLaia's, PP-OCRv5, PARSeq): the processor.
+  \item Models of hundreds of millions of weights (TrOCR's design, PaddleOCR-VL), and PP-OCRv6's finding of lines: a GPU,
+    when there are many pages.
+  \item Training a small model: the processor, on all its cores. Training a large one: a GPU, or LoRA, or both.
+\end{itemize}
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
