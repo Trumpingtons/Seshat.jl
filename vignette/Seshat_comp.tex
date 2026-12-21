@@ -1149,9 +1149,8 @@ how that is measured.
 \chapter{Measuring a reading}
 \label{chap:measuring}
 
-A machine's reading is never perfect, and it does not need to be: a historian searching a thousand registers for a
-name, or a linguist counting the forms of a word, can work with an imperfect text, provided they know how imperfect it
-is. This chapter explains how a reading is measured, what the numbers mean for the uses of the text, and the pitfalls
+A machine's reading is never perfect. Whether it is good enough depends on what the text is for, and on knowing how
+far it can be trusted, which is a matter of measurement. This chapter explains how a reading is measured, what the numbers mean for the uses of the text, and the pitfalls
 that make a model look better, or worse, than it is.
 
 \section{Counting the errors}
@@ -1306,11 +1305,136 @@ models' or those of other systems saved as ALTO or PAGE files, against one autho
 they share, and Pollis's \emph{Compare ATR Systems} sets them side by side. The next chapter uses such comparisons to
 say which model to try first for each kind of document.
 
+\chapter{Choosing a model}
+\label{chap:choosing}
+
+No model reads everything. A model reads best the kind of document it learnt from, and the first decision of any
+project is which model to try. This chapter gives the questions that decide it, the models to try first for each kind
+of document, and what the measurements of the technical vignette say about them. The models themselves are described
+in the next chapter.
+
+\section{The questions to ask first}
+
+\begin{itemize}
+  \item \textbf{Which script?} A model can write only the characters of its alphabet (Chapter~\ref{chap:transcription}):
+    a model of Latin script reads no Greek, however clear the page.
+  \item \textbf{Hand or print?} Models of handwriting read print poorly, and models of print read hands worse still.
+  \item \textbf{Which period, region and language?} A Gothic cursive of the fifteenth century is not a Caroline
+    minuscule of the ninth, and a model knows the languages of its training lines (Table~\ref{tab:icdar}).
+  \item \textbf{What kind of transcription?} Graphematic, with the abbreviations kept, or with them written out
+    (Chapter~\ref{chap:transcription}): models differ, and the choice decides what can be searched.
+  \item \textbf{What layout?} One column of text, or columns, notes, tables, formulas and pictures
+    (Chapter~\ref{chap:page}).
+  \item \textbf{How much, and on what computer?} A model with a few million weights reads hundreds of pages an hour
+    on a laptop; a model of vision and language needs a graphics card for the same (Part~IV).
+\end{itemize}
+
+\section{Where to start}
+
+Table~\ref{tab:choosing} lists, for each kind of document, the models Seshat runs that were trained on documents of
+that kind. It is a place to start, not a verdict: the measurements below show how much a model's results vary with
+the documents, and a model chosen should be tried on a few pages of the project's own documents first.
+
+\begin{fullwidth}
+\begin{table}
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{4.4cm}P{5.2cm}L@{}}
+    \toprule
+    Documents & Models to try first & Notes \\
+    \midrule
+    Medieval manuscripts, Latin script & CATMuS Medieval; TrOCR Medieval Base & Graphematic, abbreviations kept \\
+    \quad with abbreviations written out & TRIDIS v2; Himanis and HOME-Alcar & As an edition prints them \\
+    Early printed books, Latin script & CATMuS-Print [Large] & Writes s for the long s \\
+    Modern print, many languages & PP-OCRv6 [Medium]; Tesseract & Tesseract has a model for each of over a hundred languages \\
+    Newspapers in German, nineteenth century & NewsEye Austrian & Austrian newspapers \\
+    Medieval Hebrew & BiblIA\_01; BiblIAlong02 to find the lines & Square script, without vowel points; BiblIAlong02 for non-commercial use \\
+    Old Cyrillic and Church Slavonic & Generic Old Cyrillic; crnn-ctc-church-slavonic & Uncial and semi-uncial hands \\
+    Russian & ru-trocr-1700s for print; cyrillic-htr-model and cyrillic-large-handwritten for hands & Eighteenth-century civil type; hands of the seventeenth to the twentieth century \\
+    Greek & CLLG Polytonic Greek for print; a model of Greek minuscule; PP-OCRv5 Greek & The model of minuscule is a preview \\
+    Printed Arabic & OpenITI Printed Arabic & Meant to be trained further on one typeface \\
+    Chinese, Japanese, Korean & PaddleOCR-VL; NDLOCR-Lite and NDLkotenOCR-Lite for Japanese; PP-OCRv5 Korean, KoHandOCR & See below \\
+    Devanagari, Thai, Tamil, Telugu, Gujarati, Bangla & PP-OCRv5 models; Gujarati OCR; PaddleOCR-VL-1.6-Bangla & Gujarati OCR reads word by word \\
+    Pages with tables and formulas & PP-DocLayoutV4 with PaddleOCR-VL & Read region by region \\
+    \bottomrule
+  \end{tabularx}
+  \caption{The models to try first, by kind of document. Every model listed is run by Seshat in Julia.}
+  \label{tab:choosing}
+\end{table}
+\end{fullwidth}
+
+\section{Medieval manuscripts}
+
+CATMuS Medieval is the model of the field for manuscripts in Latin script: trained on pages in Latin and the Romance
+languages from the eighth to the sixteenth century, graphematic, small and quick. Its rates on the test pages of the
+competition of 2026 run from 3.98\% of characters in French to 12.92\% in Latin and 25.92\% in Czech, a language it
+never learnt (Table~\ref{tab:icdar}). TrOCR Medieval Base, trained on the same collection, writes the same way with a
+network some eighty times larger. Where a text with the abbreviations written out is wanted, TRIDIS v2 writes them out,
+and Teklia's models of Himanis and HOME-Alcar read registers and cartularies as their editions print them. For a
+manuscript none of them reads well, the answer is to train one of them further on a few pages of it (Part~IV).
+
+\section{Printed books}
+
+A model of handwriting reads print poorly. On the plain pages of the first edition of Newton's \emph{Principia}
+(Figure~\ref{fig:newton}), the line-finding model and three reading models gave these character error rates: CATMuS-Print,
+a model of printed books of the sixteenth to the twenty-first century (\nmcite{GC2024b}{Gabay and Clérice, 2024}),
+0.54\%; McCATMuS, a model of hands and print of the same centuries (\nmcite{Cha2024a}{Chagué, 2024}), 2.34\%; CATMuS
+Medieval, a model of medieval hands, 5.43\%. Trained further on fourteen pages of the book, CATMuS-Print read three
+pages it had never seen with 0.29\% of characters wrong. On a page of mathematics, where fractions and powers stand
+above one another, every model was near 30\%, because the line-finding model cuts the stacked lines into pieces.
+
+For modern print in many languages, Kraken's PP-OCRv6 [Medium] writes 1,622 characters of 44 languages in ten scripts
+(\nmcite{Kie2026a}{Kiessling, 2026}), and Tesseract has a model for each of more than a hundred languages, each with a
+list of the words of its language (Chapter~\ref{chap:context}).
+
+\section{Hebrew, Greek, Cyrillic and Arabic}
+
+\textbf{Hebrew.} BiblIA\_01 is a general model of medieval Hebrew manuscripts in square script, trained on 202 pages
+of 94 manuscripts in Ashkenazi and Sephardi hands and hands written in Italy (\nmcite{SBJLK...2021a}{Stökl Ben Ezra et
+al., 2021}). On the 19 test pages of its collection, Seshat measured 2.78\% of characters wrong; a model made for
+Sephardi hands alone read the Sephardi pages nearly as well, 1.64\% against 1.51\%, but the others far worse, 6.50\% over
+all. A general model trained on many hands is often the safer first choice.
+
+\textbf{Greek.} Printed polytonic Greek has a model trained on the lines of 3,351 books, whose record gives 3.93\% of
+characters wrong on pages held out; Greek minuscule hands of the ninth to the twelfth century have a model published as
+a preview, and PP-OCRv5 Greek reads modern print.
+
+\textbf{Cyrillic.} Generic Old Cyrillic reads uncial and semi-uncial hands of the eleventh to the sixteenth century,
+its file recording 5.7\% of characters wrong in its training; crnn-ctc-church-slavonic, trained on 309,959 lines,
+gives 2.89\% on 20,679 lines held out. For Russian there are models of eighteenth-century print and of hands of the
+seventeenth to the twentieth century. These figures are their authors', on their own test lines.
+
+\textbf{Arabic.} OpenITI Printed Arabic was trained on about 23,000 lines in many typefaces, and is meant above all to
+be trained further on the typeface of a given book; Kraken's PP-OCRv6 [Medium] writes Arabic too.
+
+\section{China, Japan and Korea}
+
+Fifty-six pages of four Chinese books from Wikisource show how much the choice matters here. On pages printed in rows
+in Simplified characters, PaddleOCR's own models read all but 1.1\% of the characters. On woodblock pages in Traditional
+characters, written in columns from the right with a commentary in pairs of small columns, the same models had 21.3\%
+wrong, much of it because they put the small columns in the wrong order, while PaddleOCR-VL, reading the page whole, had
+4.9\%. The two Japanese models of the National Diet Library read Chinese poorly: their alphabet lacks a fifth of the
+characters of the Simplified pages, and they write the Japanese form of a character where the two languages differ, as
+\ja{特別} for \zh{特别}. Kraken's PP-OCRv6 [Medium], which has no Chinese characters, reads nothing at all. Four books
+are a small sample; they are enough to show that a model must be tried on the pages it is meant for.
+
+For Japanese, NDLOCR-Lite reads modern print and NDLkotenOCR-Lite the classical books of earlier centuries. For Korean,
+PP-OCRv5 Korean reads print, and KoHandOCR and korean-handwriting-rec read handwriting.
+
+\section{Try before choosing}
+
+The surest way to choose is to measure. Transcribe two or three pages of the project's documents by hand, read them
+with two or three of the candidate models, and compare the readings with Pollis's \emph{Compare ATR Systems}
+(Chapter~\ref{chap:measuring}). The pages used to choose should not later be used to report the result. If no model
+reads the documents well enough, the best of them is the starting point for a model of one's own, trained further on
+pages of the documents themselves, the subject of Part~IV.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
 \small
 
+\nmref{Cha2024a}{Chagué, A. (2024). McCATMuS: transcription model for handwritten, printed and typewritten documents
+from the 16th century to the 21st century. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{CK2026a}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 competition on multilingual medieval handwriting
 recognition. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{CPVCC...2024a}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M.,
@@ -1347,6 +1471,8 @@ Humanities 2019 (DH2019)}, Utrecht. \nmdoi{10.34894/z9g2ex}}
 \nmref{Kie2020a}{Kiessling, B. (2020). A modular region and text line layout analysis system. \emph{2020 17th
 International Conference on Frontiers in Handwriting Recognition (ICFHR)}, 313--318.
 \nmdoi{10.1109/ICFHR2020.2020.00064}}
+\nmref{Kie2026a}{Kiessling, B. (2026). PP-OCRv6 (medium) multilingual handwritten and printed text recognition model.
+Zenodo. \nmdoi{10.5281/zenodo.21788410}}
 \nmref{KTSS2019a}{Kiessling, B., Tissot, R., Stokes, P. and Stökl Ben Ezra, D. (2019). eScriptorium: an open source
 platform for historical document analysis. \emph{2019 International Conference on Document Analysis and Recognition
 Workshops (ICDARW)}, 19. \nmdoi{10.1109/ICDARW.2019.10032}}
