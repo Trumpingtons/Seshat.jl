@@ -1428,6 +1428,141 @@ with two or three of the candidate models, and compare the readings with Pollis'
 reads the documents well enough, the best of them is the starting point for a model of one's own, trained further on
 pages of the documents themselves, the subject of Part~IV.
 
+\chapter{The models}
+\label{chap:models}
+
+Seshat makes no models of its own to start with: it runs the models that others have trained and published, from
+universities, libraries, companies and individual researchers, and lets its users train them further. This chapter
+introduces them, family by family, so that a reader meeting a name in Table~\ref{tab:choosing} knows what kind of model
+it is, where it comes from and what it needs.
+
+\section{What a published model is}
+
+A published model is a file, or a few files, of weights, with the description of the network and its alphabet
+(Chapter~\ref{chap:learning}). Its authors trained it with their own program, Kraken, PaddleOCR, PyLaia, the
+\emph{transformers} library or Tesseract, and published it, most often on Zenodo or Hugging Face, with a licence and a
+description of the pages it was trained on. Seshat reads these files as they were published and carries out the
+network's calculations in Julia, as the authors' program does, and its readings are checked against that program's:
+on the seven pages of the Leipzig manuscript of Chapter~\ref{chap:reading}, Seshat reads with PP-OCRv6 [Medium] the
+same text as Kraken on every one of the 257 lines that Kraken's line-finding model finds there, and on the test pages of the competition of
+2026 its character error rate for CATMuS Medieval is the one the competition published for Kraken, to within 0.01 of
+a point.
+
+\section{Kraken's models}
+
+Kraken, the program for reading historical documents by Benjamin Kiessling (\nmcite{Kie2019a}{Kiessling, 2019}), is the
+source of most models of old writing. Its reading models read a line column by column, with convolutions and LSTMs
+(Chapter~\ref{chap:learning}), and are small: a few million weights, a file of 5 to 25 megabytes.
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{3.4cm}L>{\raggedleft\arraybackslash}p{1.1cm}@{}}
+    \toprule
+    Model & What it does & Size \\
+    \midrule
+    BLLA & Finds the lines of a page, Kraken's default & 5 MB \\
+    CATMuS Medieval & Medieval manuscripts in Latin script & 16 MB \\
+    CATMuS-Print [Large] & Printed books, sixteenth to twenty-first century & 23 MB \\
+    OpenITI Printed Arabic & Printed Arabic, to be trained further & -- \\
+    BiblIA\_01 & Medieval Hebrew manuscripts & 16 MB \\
+    BiblIAlong02 & Finds the lines of Hebrew manuscripts & 5 MB \\
+    Generic Old Cyrillic & Old Cyrillic hands & 16 MB \\
+    Greek minuscule & Greek minuscule hands, a preview & 20 MB \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Models of Kraken's kind that Seshat runs. A dash: not stated.}
+  \label{tab:kraken}
+\end{table}
+
+CATMuS Medieval and CATMuS-Print come from the CATMuS project, which set common rules for transcribing manuscripts in
+Latin script and gathered pages transcribed by them from many projects (\nmcite{CPVCC...2024a}{Clérice et al., 2024};
+\nmcite{PCVCC...2026a}{Pinche et al., 2026}).
+
+\section{PP-OCR models}
+
+PP-OCR is the family of models of PaddleOCR, the system of reading of the Chinese company Baidu. Its models read a
+line in colour, with convolutions and then transformer layers in which each column of the line looks at every other.
+Kiessling trained one of them, PP-OCRv6 [Medium], for Kraken on manuscripts and print: it writes 1,622 characters of
+44 languages in ten scripts, and is Kraken's default reading model (\nmcite{Kie2026a}{Kiessling, 2026}). Others trained
+the same network for their own documents, as the CLLG Polytonic Greek Model for printed Greek, on the lines of 3,351
+books. PaddleOCR's own models read Chinese, English and Japanese (PP-OCRv6), Russian, in a version trained by Metrika
+Labs (PP-OCRv6 Medium Cyrillic), and, in their fifth version, Devanagari, Thai, Telugu, Tamil, Korean and Greek, each a file of
+20 to 90 megabytes; two models of Korean handwriting, KoHandOCR and korean-handwriting-rec, are PP-OCRv5 models
+trained further on Korean handwriting.
+
+\section{Models that read a page}
+
+Two models of PaddleOCR look at more than a line.
+\begin{itemize}
+  \item \textbf{PP-DocLayoutV4} finds the regions of a page, a title, a paragraph, a table, a formula, a picture, a
+    note, and the order in which they are read (Chapter~\ref{chap:page}).
+  \item \textbf{PaddleOCR-VL-1.8} is a model of vision and language, of nearly a billion weights and 1.9 gigabytes
+    (\nmcite{CLZWZ...2026a}{Cui et al., 2026}). It reads a region whole, a paragraph, a table, a formula, a chart, and
+    writes its text, the table as a table and the formula as a formula. A version of it trained further for Bangla,
+    PaddleOCR-VL-1.6-Bangla, is published too.
+\end{itemize}
+
+\section{PyLaia models}
+
+PyLaia is a program for training reading models of the same kind as Kraken's
+(\nmcite{Pui2017a}{Puigcerver, 2017}), and the French company Teklia publishes models trained with it, twelve of them
+with a language model of characters (\nmcite{TSGBA...2024a}{Tarride et al., 2024}). Seshat runs three of Teklia's
+models by name, each about 70 megabytes: Himanis, for the registers of the French royal chancery, with the language models of
+Himanis and of HOME-Alcar; CASIA-HWDB2, for Chinese handwriting; and NewsEye Austrian, for Austrian newspapers of the
+nineteenth century. crnn-ctc-church-slavonic, by Achim Rabus, is a network of PyLaia's design trained on 309,959 lines of
+Church Slavonic manuscripts.
+
+\section{Models that write the text}
+
+TrOCR, a design of Microsoft's (\nmcite{LLCCL...2023a}{Li et al., 2023}), joins an encoder that looks at the line to a
+decoder that writes its text (Chapter~\ref{chap:learning}). Its models are large, 1.3 to 2.4 gigabytes, and slow on an
+ordinary processor, and they bring their own context (Chapter~\ref{chap:context}).
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{3.4cm}L>{\raggedleft\arraybackslash}p{1.1cm}@{}}
+    \toprule
+    Model & What it reads & Size \\
+    \midrule
+    TrOCR Medieval Base & Medieval manuscripts, abbreviations kept & 1.3 GB \\
+    TRIDIS v2 & Medieval and early modern manuscripts, abbreviations written out & 2.3 GB \\
+    ru-trocr-1700s & Russian books of the eighteenth century in civil type & 1.3 GB \\
+    cyrillic-htr-model & Russian hands of the seventeenth to the twentieth century & 2.2 GB \\
+    cyrillic-large-handwritten & Handwriting from archives, mostly Russian & 2.4 GB \\
+    Gujarati OCR & Gujarati, word by word & 1.3 GB \\
+    NDLkotenOCR & Classical Japanese books & 397 MB \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Models of TrOCR's design that Seshat runs.}
+  \label{tab:trocr}
+\end{table}
+TRIDIS v2 was trained by Sergio Torres Aguilar on the TRIDIS collection (\nmcite{Tor2025a}{Torres Aguilar, 2025}).
+The National Diet Library of Japan publishes, besides NDLkotenOCR, two smaller readers of another design: NDLOCR-Lite
+for modern Japanese print and NDLkotenOCR-Lite for classical books, with a model of its own that finds the lines of a
+page written in columns.
+
+\section{Tesseract}
+
+Tesseract, begun at Hewlett-Packard and developed at Google (\nmcite{Smi2007a}{Smith, 2007}), is the oldest of the
+programs whose models Seshat runs, and the most widely used reader of modern print. Its best models, one for each of
+more than a hundred languages and scripts, read a line with LSTMs, as Kraken's do, and each comes with a list of the
+words of its language. Its models of Latin and English are installed with Seshat; the others, the first time they are
+used.
+
+\section{Where the models are kept}
+
+The most used models, BLLA, CATMuS Medieval, CATMuS-Print, OpenITI Printed Arabic, PP-OCRv6 [Medium], the PP-OCRv6
+models of PaddleOCR, PP-DocLayoutV4, the two light models of the National Diet Library and Tesseract's models of Latin
+and English, are installed with Seshat, about 725 megabytes in all. The others are downloaded the first time they are
+used, each checked against a fingerprint of its file, and are read without the internet afterwards. Before downloading
+a model from where its authors published it, Seshat says what it is, where it comes from and under what licence: a few
+are for non-commercial use only, as BiblIAlong02 is.
+
+A model trained further by its user is a model of one's own: Seshat saves it in the format of its family, so that the
+authors' program can read it too, and Pollis keeps it in the folder \texttt{models/atr} of its Cabinet. Pollis's
+\emph{Browse ATR Models} lists the published models, with their scripts, languages and the pages they were trained on,
+and Part~IV says how a model of one's own is made.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -1443,6 +1578,9 @@ Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Mediev
 cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and
 Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. Springer Nature Switzerland.
 \nmdoi{10.1007/978-3-031-70543-4_11}}
+\nmref{CLZWZ...2026a}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X.,
+Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language
+coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.04209}}
 \nmref{Der2003a}{Derolez, A. (2003). \emph{The Palaeography of Gothic Manuscript Books: From the Twelfth to the
 Early Sixteenth Century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge University Press.}
 \nmref{GC2024b}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model trained with Kraken.
@@ -1490,9 +1628,15 @@ character recognition: benchmarking on new databases. \emph{Pattern Recognition}
 X., Shi, J., Wu, F., Chu, P., Liu, M., Li, Z., Xu, C., Zhang, B., Shi, B., Tu, Z. and He, C. (2025). OmniDocBench:
 benchmarking diverse PDF document parsing with comprehensive annotations. \emph{2025 IEEE/CVF Conference on Computer
 Vision and Pattern Recognition (CVPR)}, 24838--24848. \nmdoi{10.1109/cvpr52734.2025.02313}}
+\nmref{PCVCC...2026a}{Pinche, A., Clérice, T., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M.,
+Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S. and Ferrante, G.
+(2026). CATMuS Medieval 1.6.2. Recognition model. Zenodo. \nmdoi{10.5281/zenodo.21488839}}
 \nmref{PA2010a}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements)
 format framework. \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE.
 \nmdoi{10.1109/ICPR.2010.72}}
+\nmref{Pui2017a}{Puigcerver, J. (2017). Are multidimensional recurrent layers really necessary for handwritten text
+recognition? \emph{2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR)}, 67--72.
+\nmdoi{10.1109/ICDAR.2017.20}}
 \nmref{RFSST...2013a}{Romero, V., Fornés, A., Serrano, N., Sánchez, J. A., Toselli, A. H., Frinken, V., Vidal, E. and
 Lladós, J. (2013). The ESPOSALLES database: an ancient marriage license corpus for off-line handwriting recognition.
 \emph{Pattern Recognition}, 46(6), 1658--1669. \nmdoi{10.1016/j.patcog.2012.11.024}}
