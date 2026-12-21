@@ -1837,6 +1837,176 @@ pages, that is the way to a GPU; for a small model and a few hundred pages, a re
   \item Training a small model: the CPU, on all its cores. Training a large one: a GPU, or LoRA, or both.
 \end{itemize}
 
+\part{Using the text}
+
+\chapter{Research with old writing}
+\label{chap:research}
+
+The earlier parts of this Companion followed a page from its image to its text and asked how far that text can be
+trusted. This chapter asks what the text is for. Research with old writing asks a few kinds of question: what an author
+wrote, when only copies survive; who wrote a page; how a text came to be what was published; what a person did and
+thought, from the papers left behind; and what an archive holds as a whole. Each kind asks something different of a
+reading by machine, and each is shown here with a document of the kind.
+
+\section{One text, many copies: Plato's \emph{Timaeus}}
+
+The story of Atlantis comes from two dialogues of Plato, written in the fourth century before Christ. In the
+\emph{Timaeus}, Critias tells of an island beyond the Pillars of Heracles whose power, nine thousand years before, made war on the peoples
+within the straits until Athens defeated it, and which then sank into the sea in a single day and night; he says the
+story came to Solon from priests in Egypt. In the \emph{Critias}, he begins to tell it in full, and the dialogue breaks off in mid-sentence.
+
+No copy of Plato's own time survives. The text of both dialogues rests on manuscripts copied in Byzantium, the oldest
+of them a book in Greek minuscule of around 900, now in the Bibliothèque nationale de France, Paris, MS grec 1807
+(Figure~\ref{fig:timaeus}). It holds the last two of the four-dialogue groups into which ancient editors arranged Plato's
+works, the \emph{Timaeus} and \emph{Critias} among them, and the dialogues thought not to be his; Niccolò Ridolfi and
+Catherine de' Medici are among its later owners. Another Plato of the same years, with the first six groups, is the
+Clarke Plato in the Bodleian Library, Oxford, written in 895 by John the Calligrapher for Arethas, later
+archbishop of Caesarea. In his study of the manuscripts of the two dialogues,
+\nmcite{Jon2017a}{Jonkers (2017)} counts the Paris manuscript, with a Vienna manuscript of around 1300, among their
+primary witnesses: copies that descend from no other surviving copy, and so carry evidence no other does.
+\marginnote{A \term{witness} is any surviving copy of a text. \term{Collation} compares the witnesses word by word and
+lists where they differ, the \term{variants}. A \term{stemma} is the family tree of the witnesses, drawn from the
+errors they share.}
+
+An edition of such a text is made in three steps. Each witness is transcribed; the transcriptions are collated; and
+from the variants the editor works out which copies descend from which and, at each variant, what the author most
+probably wrote. The third step is judgement and stays with the editor. The first is where a machine helps most: a
+model of Greek minuscule gives a first transcription of each witness, which the editor corrects against the page, and
+a program then aligns the corrected transcriptions and lists their variants.
+
+Seshat runs a model of Greek minuscule hands of the ninth to the twelfth century, published as a preview by the
+Patristic Text Archive, and its tests read with it the beginning of the \emph{Crito} in the Clarke Plato. Three
+cautions apply to this use.
+\begin{itemize}
+  \item \textbf{A machine's error looks like a variant.} A letter misread in one witness and read correctly in another
+    appears in the collation exactly as a difference between the copies. Every variant found in transcriptions read by
+    machine must therefore be checked on the page before it is counted as evidence.
+  \item \textbf{Compare like with like.} Accents, breathings and abbreviations must be written the same way in every
+    transcription, or the collation fills with differences that are only differences of convention. The same accented
+    letter can also be stored by a computer in two ways (Chapter~\ref{chap:transcription}); the model Seshat runs writes
+    the composed form throughout, and every other transcription must be brought to the same form.
+  \item \textbf{Measure on the witnesses.} If the record of a model names the manuscripts it learnt from, a test on one
+    of them says little about the others (Chapter~\ref{chap:measuring}).
+\end{itemize}
+
+\section{Whose hand: \emph{Sir Thomas More}}
+
+The play \emph{Sir Thomas More} survives in a single manuscript, in the British Library, Harley MS 7368, written in the
+1590s. It was written mainly by Anthony Munday, and then revised, perhaps some years later, by several writers, each in his own
+hand, which scholars name by letters: Hand A is thought to be Henry Chettle, Hand B Thomas Heywood, Hand C a professional
+scribe and Hand E Thomas Dekker. The Master of the Revels, Edmund Tilney, who licensed plays for performance,
+marked passages to be cut. Three pages, folios 8r to 9v, in which More calms a crowd rising against foreigners in
+London, are in a hand scholars call Hand D (Figure~\ref{fig:handd}); since 1871 they have been claimed for William
+Shakespeare.
+
+If the claim is right, these are the only pages of a play in Shakespeare's own hand. The case rests on three kinds of
+evidence. The \emph{handwriting} was compared, letter by letter, with Shakespeare's six surviving signatures, which is
+very little to compare with. The \emph{spelling} of Hand D was compared with that of the plays printed from
+Shakespeare's manuscripts: Hand D writes \emph{scilens} for \emph{silence}, a rare spelling that the first printing of
+\emph{Henry IV, Part 2}, in 1600, uses again and again for Justice Silence. The \emph{style} was compared with that of
+his plays. Each strand alone is weak, and the attribution is still argued over; \nmcite{Pur2015a}{Purkis (2015)} weighs
+the palaeographic, orthographic and stylistic arguments again.
+
+Seshat does not identify writers: its models read what is written, whoever wrote it, and the task of telling hands
+apart is a different one. But a reading by machine can gather the evidence of spelling, which is counted. Transcribed
+page by page, the hands of the play, and the plays of Shakespeare and of the other writers printed in their time, give
+spellings that can be counted across all of them, to see whether a spelling shared by Hand D and Shakespeare is shared
+by others too. For this the kind of transcription decides everything (Chapter~\ref{chap:transcription}): a
+graphematic transcription keeps \emph{scilens}, a normalised one writes \emph{silence}, and the evidence is gone.
+Seshat has no model made for English secretary hands; the general models of hands, McCATMuS and PP-OCRv6 [Medium],
+whose training included English, must be measured on a few pages first (Chapter~\ref{chap:measuring}) and will
+probably need training on some (Chapter~\ref{chap:finetuning}).
+
+\section{A text in the making: drafts}
+
+A published book is the last state of a text that went through many. The study of drafts, which the French call
+\emph{critique génétique}, follows a text through its notebooks, drafts, fair copies and proofs, to see how its author
+worked and what was changed, and by whom.
+\begin{itemize}
+  \item \textbf{\emph{Frankenstein}.} The Bodleian Library, Oxford, holds what survives of the draft of Mary Shelley's
+    novel, in two notebooks, and part of her fair copy. Percy Bysshe Shelley corrected and added to the draft in his own
+    hand, and the facsimile edition of Charles E. Robinson, in 1996, printed his changes and hers in different types
+    so that a reader can see at a glance how much each contributed. The Shelley--Godwin Archive puts the notebooks
+    online with their transcriptions.
+  \item \textbf{Newton.} Cambridge University Library holds a large part of Isaac Newton's scientific papers, and the first
+    collection of its digital library, in 2011, was more than four thousand of their pages. The Newton Project, begun in 1998, has
+    transcribed more than six million words of his writings, much of them on theology and alchemy, which he never
+    published. It gives each text in two forms: a \emph{diplomatic} one, with every word Newton struck out and every
+    one he added, and a \emph{normalised} one, which reads as the text he arrived at
+    (Chapter~\ref{chap:transcription} describes both kinds).
+  \item \textbf{Darwin.} The same library holds almost all of Charles Darwin's working scientific papers: the notes,
+    drafts and sketches from which \emph{On the Origin of Species} grew. The Darwin Correspondence Project set out to
+    publish all of his letters that survive, some fifteen thousand, in thirty volumes, with the texts free online.
+\end{itemize}
+
+Drafts are the hardest pages for a machine (Chapter~\ref{chap:page}). A model reads a struck-out word as if it were
+not struck out, and gives no sign that it was; a word added above the line is found as a short line of its own, which
+may be read in the wrong place in the order of the page; a passage written in the margin and marked for insertion is
+read where it stands. A reading by machine gives the words of a draft, which is much; the marks of its revision, which
+are the point of studying it, the editor adds. For the papers of Newton and Darwin, written in hands of the
+seventeenth and nineteenth centuries, the same advice holds as for Hand D: measure the general models of hands on a
+few pages, and train on some.
+
+\section{The papers of a life}
+
+Some archives keep the papers of one person, and historians read them to learn what that person knew, did and thought.
+Their size is the first difficulty.
+\begin{itemize}
+  \item \textbf{Churchill.} The Churchill Papers, in the Churchill Archives Centre, Churchill College, Cambridge, hold
+    more than a million documents. A digital edition made with the Centre, the Churchill Archive, gives more than
+    800,000 of their pages, from 1874 to 1965: letters, speeches, official papers and his literary papers.
+  \item \textbf{Thatcher.} The papers of Margaret Thatcher, in the same Centre, are opened year by year, those of each
+    of her last years as Prime Minister some forty to fifty thousand pages, and most of them have been photographed; many are
+    published on the website of the Margaret Thatcher Foundation.
+\end{itemize}
+Papers of government in the twentieth century are mostly typed, and typescript is read well by models of print. What
+historians often look for, though, is what was written on them by hand: a minister's comments in the margin, a word
+underlined, a reply scrawled at the foot of a memorandum. A page of this kind needs two readings, of the typescript and
+of the hand, and a model of regions to tell them apart (Chapter~\ref{chap:page}); McCATMuS was trained on hands,
+print and typescript alike.
+
+The hands of one archive differ, and so do the errors made on them. The Bentham Project, at University College London,
+has had the papers of the philosopher Jeremy Bentham transcribed by volunteers since 2010, and trained models on their
+transcriptions. The project reported in 2018 that its first model, trained on about nine hundred pages, read the pages
+of Bentham's secretaries well, with between five and twenty characters in a hundred wrong across the collection, but
+struggled with Bentham's own hand, which in his last years, when he was in his eighties and losing his sight, is among
+the hardest of the collection. One rate
+for a whole archive hides this: it should be measured hand by hand (Chapter~\ref{chap:measuring}).
+
+\section{An archive as a whole}
+
+The last kind of question is about many documents at once: how often a name, a price or a word appears in the
+registers of a chancery, how a formula spread through the charters of a region, how the language of a newspaper
+changed over a century. HIMANIS, which read the registers of the royal chancery of France
+(Chapter~\ref{chap:why}), made a whole archive searchable in this way. Questions of this kind are answered by counting,
+and counting on a text read by machine asks how its errors change the counts. That is the subject of
+Chapter~\ref{chap:statistics}.
+
+\begin{fullwidth}
+\begin{table}
+  \small
+  \begin{tabularx}{\linewidth}{@{}P{3.0cm}P{4.0cm}P{4.6cm}L@{}}
+    \toprule
+    Question & Example & What the machine gives & What stays with the scholar \\
+    \midrule
+    What the author wrote & Plato's \emph{Timaeus} and \emph{Critias}, Paris, MS grec 1807 & A first transcription
+      of each witness & Correcting; checking every variant on the page; the stemma and the choice of readings \\
+    Whose hand & \emph{Sir Thomas More}, Hand D & Spellings to count across hands and printed plays, in a graphematic
+      transcription & Comparing the hands; weighing the evidence \\
+    How a text came to be & \emph{Frankenstein}; the papers of Newton and Darwin & The words of each draft & The
+      deletions, additions and their order \\
+    What a person did and thought & The Churchill and Thatcher papers; Bentham & Typescript read in full; hands read
+      as drafts & Reading the hands of the margins; measuring hand by hand \\
+    What an archive holds & The registers of the chancery of France & A searchable, countable text & Knowing how the
+      errors change the counts \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Five kinds of question research asks of old writing, and how the work divides between a reading by machine
+  and the scholar.}
+  \label{tab:research}
+\end{table}
+\end{fullwidth}
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -1883,6 +2053,8 @@ Bergen. \href{https://hdl.handle.net/1956/10699}{\color{accent}hdl.handle.net/\a
 \nmref{HSWAL...2022a}{Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L. and Chen, W. (2022).
 LoRA: low-rank adaptation of large language models. \emph{International Conference on Learning Representations}.
 \nmdoi{10.48550/arXiv.2106.09685}}
+\nmref{Jon2017a}{Jonkers, G. (2017). \emph{The Textual Tradition of Plato's Timaeus and Critias}. Brill.
+\nmdoi{10.1163/9789004335202}}
 \nmref{KCHM2017a}{Kahle, P., Colutto, S., Hackl, G. and Mühlberger, G. (2017). Transkribus: a service platform for
 transcription, recognition and retrieval of historical documents. \emph{2017 14th IAPR International Conference on
 Document Analysis and Recognition (ICDAR)}, 19--24. \nmdoi{10.1109/ICDAR.2017.307}}
@@ -1922,6 +2094,8 @@ format framework. \emph{2010 20th International Conference on Pattern Recognitio
 \nmref{Pui2017a}{Puigcerver, J. (2017). Are multidimensional recurrent layers really necessary for handwritten text
 recognition? \emph{2017 14th IAPR International Conference on Document Analysis and Recognition (ICDAR)}, 67--72.
 \nmdoi{10.1109/ICDAR.2017.20}}
+\nmref{Pur2015a}{Purkis, J. (2015). \emph{Shakespeare and Manuscript Drama: Canon, Collaboration and Text}. Cambridge
+University Press. \nmdoi{10.1017/cbo9781316344835}}
 \nmref{RFSST...2013a}{Romero, V., Fornés, A., Serrano, N., Sánchez, J. A., Toselli, A. H., Frinken, V., Vidal, E. and
 Lladós, J. (2013). The ESPOSALLES database: an ancient marriage license corpus for off-line handwriting recognition.
 \emph{Pattern Recognition}, 46(6), 1658--1669. \nmdoi{10.1016/j.patcog.2012.11.024}}
