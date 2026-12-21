@@ -26,6 +26,7 @@
 % The samples of writing, each script in a font of Tectonic's bundle that draws it
 \newfontfamily\greekcyr{NotoSerif-Regular.ttf}
 \newfontfamily\medieval{Junicode.ttf}
+\newfontfamily\symbolmono{DejaVuSansMono.ttf}
 \newfontfamily\hebrewfont{FreeSerif.otf}[Script=Hebrew]
 \newfontfamily\devanagarifont{FreeSerif.otf}[Script=Devanagari]
 \newfontfamily\thaifont{FreeSerif.otf}[Script=Thai]
@@ -875,11 +876,11 @@ The 19 differences are of three kinds.
     \emph{uiuum}, in \emph{vite}, \emph{vos}, \emph{verba}, \emph{veniam}, \emph{vobis}, \emph{vnde} and \emph{Vnde},
     though not everywhere (\emph{uobis} on line 15). The model writes u for both. Counting u and v as one letter, the
     character error rate falls to 0.79\% and the word error rate to 5.93\%.
-  \item \textbf{Spaces and points}: four. \emph{prodeo} for \emph{pro deo}, \emph{q̃ rentibꝰ} for \emph{q̃rentibꝰ},
-    \emph{⁊c̾} for \emph{⁊ c̾}, and a point after \emph{ueniam} that the transcription does not have. Scribes spaced
+  \item \textbf{Spaces and points}: four. \emph{prodeo} for \emph{pro deo}, \med{q̃ rentibꝰ} for \med{q̃rentibꝰ},
+    \med{⁊c̾} for \med{⁊ c̾}, and a point after \emph{ueniam} that the transcription does not have. Scribes spaced
     words unevenly, and the transcriber and the model judged the gaps differently.
   \item \textbf{Letters and signs}: eight. The \med{ꝑ} of \emph{operandum}, read as p twice (the text repeats the
-    phrase on line 9); \emph{iii} for \emph{iij}, \emph{sgͣt} for \emph{sigͣt}, \emph{scĩ} for \emph{stĩ}, a capital
+    phrase on line 9); \emph{iii} for \emph{iij}, \med{sgͣt} for \med{sigͣt}, \emph{scĩ} for \emph{stĩ}, a capital
     \med{Ꝑ} read small, a small i above the p of \med{ꝓpͥe} where the transcription has a stroke, \med{ꝓp̾e}; and
     \emph{leticiam} where the transcription has \emph{letitiam}. In this hand c and t are nearly alike,
     and only a close look at the page, and a knowledge of the scribe's habits, can say which is right.
@@ -2168,7 +2169,7 @@ to learn from, and texts read by machine with errors in them.
 
 The errors matter most. A name is found only if it is read, and a name of ten letters in a text with five characters
 wrong in a hundred is read whole only about six times in ten (Table~\ref{tab:wordrate}). A name finder learns from
-names written in a certain way, so the conventions of the transcription matter as well: \emph{apłoꝵ}, kept as it is
+names written in a certain way, so the conventions of the transcription matter as well: \med{apłoꝵ}, kept as it is
 written, is a word no finder trained on expanded text has seen, and the same finder is likely to do better on a
 normalised transcription than on a graphematic one (Chapter~\ref{chap:transcription}).
 
@@ -2504,7 +2505,7 @@ hOCR, plain text and \LaTeX{} for the whole, and prints what each step finds; th
 result = transcribe(:leipzig_ms758)
 \end{Verbatim}
 \begin{fullwidth}
-\begin{Verbatim}[fontsize=\scriptsize]
+\begin{Verbatim}[fontsize=\scriptsize,commandchars=\\\{\}]
 == Step 1: Document
 7 pages: UBL_Ms758_228r.jpg, UBL_Ms758_228v.jpg, UBL_Ms758_229r.jpg, UBL_Ms758_229v.jpg, UBL_Ms758_230r.jpg, ...
 7 pages in the benchmark, in ALTO XML
@@ -2514,8 +2515,8 @@ result = transcribe(:leipzig_ms758)
 UBL_Ms758_228r.jpg: 31 lines found in 2.5 s
 ...
 == Step 4: Recognition
-✓ Character set: one character for each of the 251 units of the output layer, and the blank
-⚠ Coverage: the character set holds 72 of the 73 characters of the text, in NFD, lacking 0.0% of the text:
+{\symbolmono ✓} Character set: one character for each of the 251 units of the output layer, and the blank
+{\symbolmono ⚠} Coverage: the character set holds 72 of the 73 characters of the text, in NFD, lacking 0.0% of the text:
 ...
 == Step 5: Comparison with the benchmark
 Left out: UBL_Ms758_231r.jpg, only 2 of its 40 lines transcribed in the authoritative transcription
@@ -2834,7 +2835,7 @@ Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Man
 Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale
 cross-century dataset in Latin script for handwritten text recognition and beyond. \emph{Document Analysis and
 Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. Springer Nature Switzerland.
-\nmdoi{10.1007/978-3-031-70543-4_11}}
+\href{https://doi.org/10.1007/978-3-031-70543-4_11}{\color{accent}doi:10.1007/978-3-031-70543-4\_11}}
 \nmref{CLZWZ...2026a}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X.,
 Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language
 coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.04209}}
@@ -2932,7 +2933,7 @@ manuscrites médiévales: enjeux et perspectives du projet HIMANIS pour l'éditi
 cartularies. Dataset. Zenodo. \nmdoi{10.5281/zenodo.5600884}}
 \nmref{TSGBA...2024a}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C.
 (2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document
-Analysis and Recognition -- ICDAR 2024}, 387--404. \nmdoi{10.1007/978-3-031-70549-6_23}}
+Analysis and Recognition -- ICDAR 2024}, 387--404. \href{https://doi.org/10.1007/978-3-031-70549-6_23}{\color{accent}doi:10.1007/978-3-031-70549-6\_23}}
 \nmref{TEI2026a}{TEI Consortium (2026). TEI P5: Guidelines for Electronic Text Encoding and Interchange, version
 4.12.0. Zenodo. \nmdoi{10.5281/zenodo.22046453}}
 \nmref{Tor2025a}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER.
