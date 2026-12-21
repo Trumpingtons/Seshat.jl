@@ -908,11 +908,120 @@ runs models of three other kinds too.
 They differ in what they need: a model that reads with CTC, with a few million weights, is quick on an ordinary
 processor, while PaddleOCR-VL has nearly a billion and is happiest on a graphics card (Part~IV).
 
+\chapter{Context, a help and a danger}
+\label{chap:context}
+
+A reader who meets a blotted letter in \emph{dom\,?\,nus} does not hesitate: the word is \emph{dominus}. Knowing the
+language, the period and the kind of document, a reader reads through damage, haste and odd letter forms. A machine can
+be given some of that knowledge too, and it then reads better, but only as long as the page says what such pages
+usually say. Where the page is unusual, which is often where it is most interesting, the same knowledge pulls the
+reading towards the usual. This chapter describes the kinds of context a machine can use, what each gains, and what
+each can cost.
+
+\section{What the network already knows}
+
+A network that reads a line with recurrent layers judges each part of the line in the light of the rest
+(Chapter~\ref{chap:learning}). In training, it picks up which letters tend to follow which in its training lines: in
+Latin, that q is followed by u, that a word ending in \emph{-ib} probably ends in \emph{-ibus}. This context comes free,
+learnt from the images and their transcriptions together, and reaches no further than one line. Everything else must
+be added.
+
+\section{Lists of words}
+
+The simplest addition is a \term{lexicon}, a list of the words of the language that the reading should prefer.
+Tesseract, a reader of print (\nmcite{Smi2007a}{Smith, 2007}), comes with one for each language. When the network
+hesitates between \emph{dominus} and \emph{dominvs}, the lexicon decides.
+
+For old writing, a lexicon cuts both ways. It corrects a misreading close to a word of the list; but a word not on the
+list, an abbreviation, a spelling of the time, a proper name, a form a modern dictionary lacks, is penalised even when
+the network read it right, and may be turned into the nearest word that is on the list.
+
+\section{Models of characters}
+
+A \term{language model of characters} gives the probability of each character after the few before it, counted from a
+large body of text: after \emph{domi}, an n is likely and an x is not. It scores any sequence of characters, so no word
+is outside it, and when it is made from texts of the right kind it favours their abbreviations and spellings too. It is
+made from text alone, with no images, and is added to a model when it reads, without training the model again. The
+network proposes, the language model weighs, and a search along the line keeps the readings both find likely.
+
+Teklia publishes such models with twelve of its reading models, each giving the probability of a character after the
+five before it (\nmcite{TSGBA...2024a}{Tarride et al., 2024}), and gives, on the cards that describe them, the
+character error rate (the share of characters read wrongly, Chapter~9) of each reading model without and with its
+language model. They show the range of what context does:
+\begin{itemize}
+  \item on lines of Chinese handwriting (\nmcite{LYWW2013a}{Liu et al., 2013}), from 4.61\% to 1.53\%, two errors in
+    three removed;
+  \item on the registers of the French royal chancery of Himanis (\nmcite{SMH2017a}{Stutzmann, Moufflet and Hamel,
+    2017}), from 9.87\% to 8.87\%, a modest gain;
+  \item on the marriage registers of Barcelona Cathedral, Esposalles, from 0.76\% to 1.04\%: the network alone already
+    read almost every character, and the language model added errors.
+\end{itemize}
+
+\section{How much to trust the context}
+
+A language model comes with a \term{weight}: how far it may overrule the network. Too little, and it changes nothing;
+too much, and it writes what the language usually says rather than what the line shows. On the lines of Austrian
+newspapers of the nineteenth century (\nmcite{MH2019a}{Muehlberger and Hackl, 2019}), with a language model Seshat made
+from the text of their training lines, a weight of 0.5 lowered the character error rate from 1.59\% to 1.37\%, and a
+weight of 1.5 raised it to 2.33\%. The weight is in no model's files. It has to be chosen on lines whose text is known,
+and never on the lines on which the result is then reported, or the result flatters the model.
+
+\section{When the context misleads}
+
+The danger is clearest when the context comes from texts unlike the page. A reading model of the PyLaia kind, trained by a member of
+the community on the lines of CATMuS Medieval, is published with a language model made from the text of those lines,
+mostly French and Latin. Seshat read the
+7,059 lines of the test pages of a competition of 2026 on medieval handwriting (\nmcite{CK2026a}{Clérice and Kiessling,
+2026}) with this model, without and with its language model, at a weight of 1, as no weight is published with it. With the
+language model, the character error rate rose in every language: in French from 4.84\% to 5.35\%, in Latin from 15.30\% to
+17.07\%, in Spanish from 15.23\% to 18.90\%.
+
+The texts read show why. The language model made the reading leave characters out: of the 259,591 characters of the
+transcriptions, the reading without it wrote 252,766, the reading with it 237,810. The signs of abbreviation suffered
+most: of 8,027 in the transcriptions, the reading kept 5,344 without the language model and 4,153 with it. And an
+uncertain reading was drawn towards the frequent forms of the language model's texts: on a page written in Catalan, the
+abbreviations \emph{đ} and \emph{dł} were read as \emph{de}, and the place name \emph{Gerona} as \emph{ueron}. A weight chosen on lines set aside from CATMuS Medieval might have
+done better; a weight not chosen at all did harm.
+
+\section{Models that bring their own context}
+
+A model that writes the text with a decoder, as TrOCR does, or a model of vision and language, learns its language
+model inside the network, together with the reading (Chapter~\ref{chap:learning}). It cannot be weighed, turned down or
+removed: the reading and the context are one. Such models read fluently, and expand abbreviations when their training
+transcriptions did, which means supplying letters the page does not show. Their characteristic failure is a fluent
+line that is not what the page says: a word of the training texts in place of an unusual one, a phrase continued as
+such phrases usually continue, or, where the page is damaged, a plausible text where a person would have written that
+the text is lost.
+
+For many uses, a fluent reading with a few such slips is what is wanted. For a unique witness, a draft whose wording
+is the point, or a damaged passage whose reading is disputed, it is the worst kind of error, because nothing in the text
+marks it.
+
+\section{Using context with care}
+
+Context is worth using, with a few precautions.
+\begin{itemize}
+  \item \textbf{Make it of the right texts.} A lexicon or language model must be written in the conventions of the
+    model (Chapter~\ref{chap:transcription}): one made from texts with the abbreviations expanded penalises every
+    abbreviation a graphematic model reads.
+  \item \textbf{Choose its weight on known lines}, set aside for the purpose, and report results on others.
+  \item \textbf{Compare readings with and without it.} Seshat keeps the network's outputs for each line, so the same
+    reading can be decoded with no context, with a lexicon and with a language model, without reading the page again.
+    The readings differ only where the context changed something, and those are exactly the places where the network
+    hesitated, and where a person should look.
+  \item \textbf{Look first at the lines the model is least sure of.} Seshat ranks the lines of a page by the
+    confidence of the characters read on them.
+\end{itemize}
+The next part of this Companion turns to the measure behind all these numbers: how far a reading can be trusted, and
+how that is measured.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
 \small
 
+\nmref{CK2026a}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 competition on multilingual medieval handwriting
+recognition. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{CPVCC...2024a}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M.,
 Brisville-Fertin, O., Boschetti, F., Fischer, F., Gervers, M., Boutreux, A., Manton, A., Gabay, S., O'Connor, P.,
 Haverals, W., Kestemont, M., Vandyck, C. and Kiessling, B. (2024). CATMuS Medieval: a multilingual large-scale
@@ -952,9 +1061,16 @@ document recognition. \emph{Proceedings of the IEEE}, 86(11), 2278--2324. \nmdoi
 \nmref{LLCCL...2023a}{Li, M., Lv, T., Chen, J., Cui, L., Lu, Y., Florencio, D., Zhang, C., Li, Z. and Wei, F. (2023).
 TrOCR: transformer-based optical character recognition with pre-trained models. \emph{Proceedings of the AAAI
 Conference on Artificial Intelligence}, 37(11), 13094--13102. \nmdoi{10.1609/aaai.v37i11.26538}}
+\nmref{LYWW2013a}{Liu, C.-L., Yin, F., Wang, D.-H. and Wang, Q.-F. (2013). Online and offline handwritten Chinese
+character recognition: benchmarking on new databases. \emph{Pattern Recognition}, 46(1), 155--162.
+\nmdoi{10.1016/j.patcog.2012.06.021}}
+\nmref{MH2019a}{Muehlberger, G. and Hackl, G. (2019). NewsEye / READ OCR training dataset from Austrian newspapers
+(19th c.). Zenodo. \nmdoi{10.5281/zenodo.3387369}}
 \nmref{PA2010a}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements)
 format framework. \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE.
 \nmdoi{10.1109/ICPR.2010.72}}
+\nmref{Smi2007a}{Smith, R. (2007). An overview of the Tesseract OCR engine. \emph{Ninth International Conference on
+Document Analysis and Recognition (ICDAR 2007)}, 2, 629--633. \nmdoi{10.1109/ICDAR.2007.4376991}}
 \nmref{SBJLK...2021a}{Stökl Ben Ezra, D., Brown-DeVost, B., Jablonski, P., Lapin, H., Kiessling, B. and Lolli, E.
 (2021). BiblIA: a general model for medieval Hebrew manuscripts and an open annotated dataset. \emph{The 6th
 International Workshop on Historical Document Imaging and Processing}, 61--66. ACM.
@@ -964,6 +1080,9 @@ manuscrites médiévales: enjeux et perspectives du projet HIMANIS pour l'éditi
 67--96. \nmdoi{10.4000/medievales.8198}}
 \nmref{STC2021a}{Stutzmann, D., Torres Aguilar, S. and Chaffenet, P. (2021). HOME-Alcar: aligned and annotated
 cartularies. Dataset. Zenodo. \nmdoi{10.5281/zenodo.5600884}}
+\nmref{TSGBA...2024a}{Tarride, S., Schneider, Y., Generali-Lince, M., Boillet, M., Abadie, B. and Kermorvant, C.
+(2024). Improving automatic text recognition with language models in the PyLaia open-source library. \emph{Document
+Analysis and Recognition -- ICDAR 2024}, 387--404. \nmdoi{10.1007/978-3-031-70549-6_23}}
 \nmref{Tor2025a}{Torres Aguilar, S. (2025). TRIDIS: a comprehensive medieval and early modern corpus for HTR and NER.
 arXiv:2503.22714. \nmdoi{10.48550/arXiv.2503.22714}}
 \nmref{VSPUJ...2017a}{Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, L. and
