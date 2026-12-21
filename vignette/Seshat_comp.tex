@@ -2007,11 +2007,155 @@ Chapter~\ref{chap:statistics}.
 \end{table}
 \end{fullwidth}
 
+\chapter{Statistics with old writing}
+\label{chap:statistics}
+
+Statistics enters the reading of old writing twice. It measures the reading: how sure a character error rate is, and
+whether one model really reads better than another. And it works with the text once it is read: counting words and
+names, attributing a text to an author, drawing the family tree of its copies, turning registers into numbers. In both,
+what matters is the error of the reading, and how it falls. This chapter describes the methods used most often, with
+what each needs from a text read by machine.
+
+\section{How sure is a rate}
+
+On the page of Chapter~\ref{chap:reading}, 19 characters of 1,527 were wrong: 1.24\%. Had another page of the same
+manuscript been measured, the rate would have been different. How different is what an \term{interval} says: a range
+of rates in which the rate of the whole manuscript probably lies.
+
+If every character were a separate trial, wrong or right independently of the others, as tosses of a coin are, the
+interval would follow from the number of characters alone. The interval of \nmcite{Wil1927a}{Wilson (1927)}, which
+behaves well for small rates, gives for 19 errors in 1,527 characters a range from 0.80\% to 1.94\%, at the usual level
+of 95\%.\marginnote{An interval \term{at 95\%} is made by a method that, used again and again, contains the true rate
+95 times in a hundred.}
+
+But characters are not independent. Errors cluster in lines and pages: a damaged corner, a change of hand, a stretch of
+abbreviations (Chapter~\ref{chap:measuring}). The interval that respects this resamples the pages, not the characters.
+The \term{bootstrap} (\nmcite{Efr1979a}{Efron, 1979}) draws, from the pages measured, as many pages again at random,
+each page free to be drawn more than once, and counts the error rate of the draw; done a thousand times, the spread of
+the thousand rates is the uncertainty of the measure. It is wider than the interval of the characters, often much
+wider, and it says plainly what the interval of the characters hides: one page measures one page. What decides how
+sure a rate is, is the number of pages and of hands it was measured on, more than the number of characters.
+
+\section{Is one model better}
+
+Two models read the same pages; one has the lower rate. Whether it reads better, or was luckier on these pages, is
+settled by comparing them \term{in pairs}, line by line. On each line one model makes fewer errors than the other, or
+both make as many. If the models read equally well, the lines on which the first wins and those on which the second
+wins should split about evenly, as the heads and tails of a coin do; a split far from even, given the number of lines,
+is evidence of a real difference. This is the \term{sign test}. The bootstrap answers the same question more fully:
+resample the pages, count the difference of the two rates on each draw, and see whether the differences keep one sign.
+
+Two conditions come before any test. The pages must lie outside the training pages of both models
+(Chapter~\ref{chap:measuring}), and the two readings must follow the same conventions, or the comparison measures the
+conventions (Table~\ref{tab:reversal}).
+
+\section{From characters to words, and to searches}
+
+A reader who searches a text looks for words, and a word is found only if all its letters are read right. If errors
+fell independently on each character, with a rate $c$, a word of $n$ characters would be read whole with the
+probability $(1-c)^n$ (Table~\ref{tab:wordrate}).
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabular}{@{}rrr@{}}
+    \toprule
+    Character error rate & Words of 5 characters & Words of 10 characters \\
+    \midrule
+    1\% & 95\% & 90\% \\
+    2\% & 90\% & 82\% \\
+    5\% & 77\% & 60\% \\
+    10\% & 59\% & 35\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{How often a word is read whole, if errors fell independently on each character.}
+  \label{tab:wordrate}
+\end{table}
+
+The page of Chapter~\ref{chap:reading} tests the rule. Its 1,527 characters make 253 words, about six characters a
+word with the space after it; at 1.24\%, the rule predicts 7.3\% of the words wrong, and the page has 8.30\%. The rest
+comes mostly from spaces: a space read where there is none splits one word into two wrong ones, and a space missed
+joins two.
+
+A name of ten letters, in a text read with five characters wrong in a hundred, is read whole about six times in ten.
+A search that allows one letter of difference finds most of the rest, at a price: it also finds other words one letter
+away. Searches are measured as lines found were in Chapter~\ref{chap:measuring}: their \term{recall}, the share of
+the true occurrences found, and their \term{precision}, the share of the hits that are true. Allowing more difference
+raises the first and lowers the second, and the reader chooses the balance by what a missed occurrence costs against a
+false one.
+
+\section{Counting with an imperfect text}
+
+A count made on a text read by machine is not the count of the documents. It misses the occurrences that were misread,
+and adds those of other words misread into the word counted. Both can be measured on a sample of pages corrected by
+hand: the share of the true occurrences the reading found, and the number of false ones it added. Suppose that a word
+is found 450 times in an archive read by machine, and that on twenty corrected pages the reading found nine in ten of
+its occurrences and added almost none; the archive then holds about 450 divided by 0.9, some 500. The correction is only
+as good as the sample: the corrected pages must be drawn at random from the archive, not chosen because they are clear.
+
+The greater danger is in comparisons. Counts are compared between periods, places, scribes or kinds of document, and
+the reading is rarely equally good in all of them. If the registers of an earlier century, in a harder hand, are read
+with more errors than those of a later one, a word will seem rarer in the earlier century though it was not. The
+errors made on Bentham's own hand and on his secretaries' (Chapter~\ref{chap:research}), or on manuscripts in French
+and in Czech (Table~\ref{tab:icdar}), are differences of this kind. The remedy is to measure the reading in each group
+compared, with corrected pages drawn from each, and to correct each group's counts by its own measure.
+
+\section{Methods of history and philology}
+
+Some methods the field has long used on texts typed by hand now meet texts read by machine. Each asks something of the
+reading.
+
+\paragraph{Who wrote it.} \nmcite{MW1963a}{Mosteller and Wallace (1963)} asked who wrote twelve of the
+\emph{Federalist} papers that both Alexander Hamilton and James Madison had been said to write. They counted the small
+words of the language, \emph{upon}, \emph{an}, \emph{of}, whose rates vary little with the subject but much from one
+writer to another, and concluded, by Bayes's theorem, that Madison wrote all twelve. The \term{Delta} of
+\nmcite{Bur2002a}{Burrows (2002)} compares texts by the rates of their most common words, each measured against its
+usual spread, and points to the likeliest author among candidates; Burrows found it dependable on texts of more than
+about 1,500 words. Both rest on the commonest words, which are short and usually well read. In a medieval
+manuscript, though, they are also the words most often abbreviated, \emph{et} as \med{⁊}, \emph{per} as \med{ꝑ}, so
+their counts depend on whether the abbreviations were kept or written out (Chapter~\ref{chap:transcription}), and the
+counts of every candidate must be made in the same way.
+
+\paragraph{The family tree of the copies.} The stemma of the witnesses of a text (Chapter~\ref{chap:research}) is
+drawn from the errors the copies share, as the family tree of species is drawn from the features they share.
+\nmcite{BHBR1998a}{Barbrook et al. (1998)} drew that of the manuscripts of Chaucer's
+\emph{Canterbury Tales} with programs made for the trees of evolution. Such programs take every difference between the
+copies as evidence of descent, and an error of the machine is a difference like any other: transcriptions read by
+machine must be corrected before they go into a tree, or the tree will grow false branches.
+
+\paragraph{What an archive is about.} A \term{topic model} (\nmcite{BNJ2003a}{Blei, Ng and Jordan, 2003}) treats each
+document as a mixture of a few topics, and each topic as a set of words used together, and finds both from the words of
+the documents alone; historians use it to map what a run of letters, sermons or newspapers is about. It tolerates
+scattered errors, since a misread word only drops out of its topic. It suffers more from the spelling of old
+documents, in which one word is written several ways and each way is counted as a different word; for this use a
+normalised transcription serves better than a graphematic one, the reverse of what the spellings of Hand D need
+(Chapter~\ref{chap:research}).
+
+\paragraph{Records into numbers.} Registers of baptisms, marriages and burials, tax lists, account books and price
+lists are read for their numbers: historical demography rebuilds the populations of the past from parish registers,
+and economic history the movement of prices and wages from accounts. Such documents are tables (Chapter~\ref{chap:page}),
+and their errors are of another kind: a misread digit does not spoil a word but changes a value, which no search will
+notice. Accounts often carry their own check, the totals at the foot of a column or a page, and the sum of the values
+read, set against the total read, finds many misread figures at once.
+
+\section{What to report}
+
+Whatever the method, a result drawn from a text read by machine is the more useful for saying how that text was made:
+the model, its conventions, its error rate and the pages it was measured on, in each group compared, and the share of
+the text that was corrected by hand. A reader can then judge whether the result depends on the reading or on the
+documents.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
 \small
 
+\nmref{BHBR1998a}{Barbrook, A. C., Howe, C. J., Blake, N. and Robinson, P. (1998). The phylogeny of The Canterbury
+Tales. \emph{Nature}, 394, 839. \nmdoi{10.1038/29667}}
+\nmref{BNJ2003a}{Blei, D. M., Ng, A. Y. and Jordan, M. I. (2003). Latent Dirichlet allocation. \emph{Journal of
+Machine Learning Research}. \href{https://jmlr.org/papers/v3/blei03a.html}{\color{accent}jmlr.org/\allowbreak papers/\allowbreak v3/\allowbreak blei03a.html}}
+\nmref{Bur2002a}{Burrows, J. (2002). `Delta': a measure of stylistic difference and a guide to likely authorship.
+\emph{Literary and Linguistic Computing}, 17(3), 267--287. \nmdoi{10.1093/llc/17.3.267}}
 \nmref{Cha2024a}{Chagué, A. (2024). McCATMuS: transcription model for handwritten, printed and typewritten documents
 from the 16th century to the 21st century. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
 \nmref{CCR2021a}{Chagué, A., Clérice, T. and Romary, L. (2021). HTR-United: mutualisons la vérité de terrain !
@@ -2030,6 +2174,8 @@ Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faste
 coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.04209}}
 \nmref{Der2003a}{Derolez, A. (2003). \emph{The Palaeography of Gothic Manuscript Books: From the Twelfth to the
 Early Sixteenth Century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge University Press.}
+\nmref{Efr1979a}{Efron, B. (1979). Bootstrap methods: another look at the jackknife. \emph{The Annals of Statistics},
+7(1), 1--26. \nmdoi{10.1214/aos/1176344552}}
 \nmref{GC2024b}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model trained with Kraken.
 Zenodo. \nmdoi{10.5281/zenodo.10592716}}
 \nmref{GMVVW...2021a}{Gebru, T., Morgenstern, J., Vecchione, B., Vaughan, J. W., Wallach, H., Daumé III, H. and
@@ -2079,6 +2225,8 @@ character recognition: benchmarking on new databases. \emph{Pattern Recognition}
 \nmref{MWZBV...2019a}{Mitchell, M., Wu, S., Zaldivar, A., Barnes, P., Vasserman, L., Hutchinson, B., Spitzer, E., Raji,
 I. D. and Gebru, T. (2019). Model cards for model reporting. \emph{Proceedings of the Conference on Fairness,
 Accountability, and Transparency}, 220--229. \nmdoi{10.1145/3287560.3287596}}
+\nmref{MW1963a}{Mosteller, F. and Wallace, D. L. (1963). Inference in an authorship problem. \emph{Journal of the
+American Statistical Association}, 58(302), 275--309. \nmdoi{10.1080/01621459.1963.10500849}}
 \nmref{MH2019a}{Muehlberger, G. and Hackl, G. (2019). NewsEye / READ OCR training dataset from Austrian newspapers
 (19th c.). Zenodo. \nmdoi{10.5281/zenodo.3387369}}
 \nmref{OQZZZ...2025a}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao,
@@ -2121,6 +2269,8 @@ Polosukhin, I. (2017). Attention is all you need. \emph{Advances in Neural Infor
 \nmref{Whi2026a}{Whistler, K. (2026). Unicode Standard Annex \#15: Unicode Normalization Forms. Revision 58, Unicode
 18.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr15/tr15-58.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr15/\allowbreak tr15-58.html}}
+\nmref{Wil1927a}{Wilson, E. B. (1927). Probable inference, the law of succession, and statistical inference.
+\emph{Journal of the American Statistical Association}, 22(158), 209--212. \nmdoi{10.1080/01621459.1927.10502953}}
 
 \makecredit
 \end{document}
