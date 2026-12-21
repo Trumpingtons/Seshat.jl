@@ -133,7 +133,7 @@ good enough depends on what the text is for.
   \item \textbf{Editing.} For an edition, the reading by machine is a first draft, which an editor corrects against
     the page. Correcting is much faster than typing from nothing.
   \item \textbf{Counting.} Studies that count words, names or prices across thousands of documents can work with an
-    imperfect text, provided they know how imperfect it is (Chapter~9 says how that is measured).
+    imperfect text, provided they know how imperfect it is (Chapter~\ref{chap:measuring} says how that is measured).
   \item \textbf{Reaching readers.} A text can be enlarged, read aloud, translated, or linked to the people and places
     it names.
   \item \textbf{Teaching the next model.} Every page corrected by a person is a page a model can learn from
@@ -883,7 +883,7 @@ The 19 differences are of three kinds.
 \end{itemize}
 
 One caution. The collection CATMuS Medieval was trained on holds fifteen pages of this manuscript, and this page may
-be one of them. A fair measure of a model uses pages it has never seen, as Chapter~9 explains.
+be one of them. A fair measure of a model uses pages it has never seen, as Chapter~\ref{chap:measuring} explains.
 
 \section{What the reader is told}
 
@@ -997,7 +997,7 @@ of times:
 \end{enumerate}
 One pass through all the training lines is an \term{epoch}; training takes tens of them. To see whether the network is
 learning to read, and not only to repeat its training lines, some transcribed lines are set aside and never trained
-on. After each epoch the network reads them, and its character error rate on them is measured (Chapter~9). Kraken
+on. After each epoch the network reads them, and its character error rate on them is measured (Chapter~\ref{chap:measuring}). Kraken
 stops training when that rate has not improved for ten epochs, and keeps the network of the best one.
 
 Two habits make a network read better on pages it has not seen. The training lines may be \term{distorted} a little at
@@ -1073,7 +1073,7 @@ network proposes, the language model weighs, and a search along the line keeps t
 
 Teklia publishes such models with twelve of its reading models, each giving the probability of a character after the
 five before it (\nmcite{TSGBA...2024a}{Tarride et al., 2024}), and gives, on the cards that describe them, the
-character error rate (the share of characters read wrongly, Chapter~9) of each reading model without and with its
+character error rate (the share of characters read wrongly, Chapter~\ref{chap:measuring}) of each reading model without and with its
 language model. They show the range of what context does:
 \begin{itemize}
   \item on lines of Chinese handwriting (\nmcite{LYWW2013a}{Liu et al., 2013}), from 4.61\% to 1.53\%, two errors in
@@ -1144,6 +1144,168 @@ The next part of this Companion turns to the measure behind all these numbers: h
 how that is measured.
 
 
+\part{Trusting the text}
+
+\chapter{Measuring a reading}
+\label{chap:measuring}
+
+A machine's reading is never perfect, and it does not need to be: a historian searching a thousand registers for a
+name, or a linguist counting the forms of a word, can work with an imperfect text, provided they know how imperfect it
+is. This chapter explains how a reading is measured, what the numbers mean for the uses of the text, and the pitfalls
+that make a model look better, or worse, than it is.
+
+\section{Counting the errors}
+
+A reading is measured against an authoritative transcription of the same lines (Chapter~\ref{chap:transcription}).
+The two texts are lined up letter by letter, and every difference counted: a character read wrongly, a character the
+reading left out, a character it added. The smallest number of such changes that turns the reading into the
+transcription is the \term{edit distance} between them. Divided by the number of characters of the transcription, it
+is the \term{character error rate}, the measure the field reports most often. On the page of
+Chapter~\ref{chap:reading}, 19 changes over 1,527 characters give 1.24\%.
+
+The \term{word error rate} counts the same way in words: a word with any character wrong is a word wrong. It is always
+the higher of the two, since one wrong letter spoils a whole word, and short words are as costly as long ones: the
+same page has a word error rate of 8.30\%, 21 words of 253. Both rates can pass 100\% when a reading adds much that
+is not on the page, as a model may on a line it cannot read at all.
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}>{\raggedleft\arraybackslash}p{1.6cm}L@{}}
+    \toprule
+    Error rate & What a reader meets \\
+    \midrule
+    0.3\% & a wrong character in about 300, one every six lines or so \\
+    1\% & a wrong character every two lines of a manuscript of 50 characters to the line \\
+    5\% & two or three wrong characters a line; most lines have a word wrong \\
+    10\% & five wrong characters a line; about every other word has one \\
+    25\% & a wrong character in every four; the text can point to a page, but not stand for it \\
+    \bottomrule
+  \end{tabularx}
+  \caption{What a character error rate means on the page, for lines of about 50 characters, as a rough guide.}
+  \label{tab:cer}
+\end{table}
+
+\section{What the numbers mean for the use of the text}
+
+What error rate is good enough depends on what the text is for (Table~\ref{tab:cer}).
+\begin{itemize}
+  \item \textbf{Finding documents.} A search for a name misses only the places where that name is misread, and a
+    name is usually written more than once. A text with a character error rate of 10\% still leads to many of the
+    pages where a person or a place is mentioned, and a search that allows a letter or two of difference to most of
+    them.
+  \item \textbf{Counting words.} Frequencies of words, used to compare authors, periods or genres, survive scattered
+    errors, as long as the errors do not favour some words over others; a model that always misreads one abbreviation
+    distorts its count.
+  \item \textbf{Quoting and editing.} A text to be quoted or published must be checked line by line by a person
+    whatever its error rate; a good reading makes that faster, not unnecessary.
+\end{itemize}
+The word error rate matters more than the character error rate for searching, since a search looks for words; the
+character error rate matters more for correcting, since a person corrects characters.
+
+\section{Before counting: the same conventions}
+
+A reading can only be compared with a transcription made in the same way. Before counting, Seshat writes both texts in
+the same Unicode form and replaces each run of spaces with one, and joins the lines with a space, so that the rate does
+not depend on where the lines were cut. It cannot do more: an abbreviation kept in one text and written out in the
+other counts as an error, as does a v where the other writes u. On the page of Chapter~\ref{chap:reading}, the u and
+v of the transcriber alone account for seven of the 19 errors.
+
+The conventions can even reverse a comparison. Two models were read on the 223 lines of folios 228r to 230v of the
+same manuscript: TrOCR Medieval Base, which keeps the abbreviations as the transcription does and was trained on a
+collection that holds pages of this manuscript, and TRIDIS v2, which writes them out (Table~\ref{tab:reversal}). Counted over all the characters, TrOCR Medieval Base makes half as many
+errors. Counted over the words the transcription writes without abbreviation, where the conventions agree, TRIDIS v2
+is the better reader. Neither number is wrong; they answer different questions.
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabularx}{\linewidth}{@{}L>{\raggedleft\arraybackslash}p{1.5cm}>{\raggedleft\arraybackslash}p{1.5cm}>{\raggedleft\arraybackslash}p{2.2cm}@{}}
+    \toprule
+    Model & Characters wrong & Words wrong & Letters wrong in words without abbreviation \\
+    \midrule
+    TrOCR Medieval Base & 7.5\% & 35.7\% & 10.2\% \\
+    TRIDIS v2 & 15.7\% & 51.9\% & 6.0\% \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Two models on 223 lines of Leipzig, Ms 758, against a transcription that keeps the abbreviations: over all
+  11,774 characters and 1,898 words, and over the 6,762 letters of the 1,309 words written without abbreviation,
+  compared in lower case with u and v, i and j, as one.}
+  \label{tab:reversal}
+\end{table}
+
+\section{Which pages to measure on}
+
+A model measured on the pages it was trained on is measured on what it has memorised. The pages of a fair measure are
+pages the model has never seen, and, as far as possible, pages like the ones it will be used on. Three sets of pages
+are kept apart:
+\begin{itemize}
+  \item the \term{training pages}, which the model learns from;
+  \item the \term{validation pages}, on which training is watched and stopped (Chapter~\ref{chap:learning}), and on
+    which settings such as the weight of a language model are chosen (Chapter~\ref{chap:context});
+  \item the \term{test pages}, kept back until the end and measured once, on which the result is reported.
+\end{itemize}
+They are divided before any result is seen. A result on the validation pages flatters a little, since they were used
+to choose; a result on the training pages flatters a great deal. The page of Chapter~\ref{chap:reading} comes from a
+manuscript of which fifteen pages are among CATMuS Medieval's training pages, so its 1.24\% says little about how the
+model reads a manuscript it has never met.
+
+Competitions settle this by publishing their test pages only after the models are trained. The competition of 2026 on
+medieval handwriting tested models on 7,059 lines of manuscripts in five languages (\nmcite{CK2026a}{Clérice and
+Kiessling, 2026}). CATMuS Medieval read them with these character error rates:
+
+\begin{table}
+  \centering
+  \small
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Language & Lines & Characters wrong \\
+    \midrule
+    French & 2,231 & 3.98\% \\
+    Occitan & 904 & 7.92\% \\
+    Spanish & 957 & 10.97\% \\
+    Latin & 1,674 & 12.92\% \\
+    Czech & 1,293 & 25.92\% \\
+    \bottomrule
+  \end{tabular}
+  \caption{CATMuS Medieval on the test pages of the competition of 2026, each language counted on its own lines.
+  Occitan and Czech are languages the model was not trained on.}
+  \label{tab:icdar}
+\end{table}
+
+\noindent The same model reads manuscripts in French with one character wrong in 25 and manuscripts in Czech with one
+in four. A single error rate for a model, given without the pages it was measured on, means little.
+
+\section{How much to read into a number}
+
+A rate measured on a few pages is uncertain. Errors cluster: a damaged corner, a hand that changes, a page of a
+different scribe can hold most of a document's errors, so the rates of two pages of one manuscript can differ widely,
+and a difference between two models measured on one or two pages is weak evidence that one reads better. It helps to report, with each rate, the number of pages, lines and characters it was counted on,
+and to look at the errors themselves, as Chapter~\ref{chap:reading} did: seven of the 19 errors there were not errors of
+reading at all.
+
+\section{Measuring the lines and their order}
+
+The reading of a page can go wrong before a single letter is read: a line missed, two lines run together, a note read
+into the text, columns in the wrong order. Seshat measures these steps too, as the benchmarks of the field measure them.
+\begin{itemize}
+  \item \textbf{The lines found}: how many of the baselines of the authoritative transcription a model finds
+    (\term{recall}), and how many of the baselines it draws are real (\term{precision}), each point of a baseline
+    allowed a tolerance by the spacing of the lines (\nmcite{GLDKF2018a}{Grüning et al., 2018}).
+  \item \textbf{The order of reading}: how many changes turn the order of the lines read into the order of the
+    transcription (\nmcite{OQZZZ...2025a}{Ouyang et al., 2025}).
+  \item \textbf{The whole}: the error rates of the text read on the lines the model found, set beside those of the text
+    read on the lines of the transcription. On the page of Chapter~\ref{chap:reading}, 1.70\% against 1.24\%: finding
+    the lines cost about half a point.
+\end{itemize}
+
+\section{Several readings side by side}
+
+A model is chosen by comparing it with others on the same pages. Seshat measures any number of readings, its own
+models' or those of other systems saved as ALTO or PAGE files, against one authoritative transcription, over the pages
+they share, and Pollis's \emph{Compare ATR Systems} sets them side by side. The next chapter uses such comparisons to
+say which model to try first for each kind of document.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -1170,6 +1332,9 @@ International Conference on Machine Learning}, 369--376. \nmdoi{10.1145/1143844.
 \nmref{GLFBB...2009a}{Graves, A., Liwicki, M., Fernández, S., Bertolami, R., Bunke, H. and Schmidhuber, J. (2009). A
 novel connectionist system for unconstrained handwriting recognition. \emph{IEEE Transactions on Pattern Analysis and
 Machine Intelligence}, 31(5), 855--868. \nmdoi{10.1109/TPAMI.2008.137}}
+\nmref{GLDKF2018a}{Grüning, T., Labahn, R., Diem, M., Kleber, F. and Fiel, S. (2018). READ-BAD: a new dataset and
+evaluation scheme for baseline detection in archival documents. \emph{2018 13th IAPR International Workshop on Document
+Analysis Systems (DAS)}, 351--356. \nmdoi{10.1109/DAS.2018.38}}
 \nmref{Hau2015a}{Haugen, O. E. (2015). MUFI character recommendation v. 4.0. Medieval Unicode Font Initiative,
 Bergen. \href{https://hdl.handle.net/1956/10699}{\color{accent}hdl.handle.net/\allowbreak 1956/\allowbreak 10699}}
 \nmref{HS1997a}{Hochreiter, S. and Schmidhuber, J. (1997). Long short-term memory. \emph{Neural Computation}, 9(8),
@@ -1195,6 +1360,10 @@ character recognition: benchmarking on new databases. \emph{Pattern Recognition}
 \nmdoi{10.1016/j.patcog.2012.06.021}}
 \nmref{MH2019a}{Muehlberger, G. and Hackl, G. (2019). NewsEye / READ OCR training dataset from Austrian newspapers
 (19th c.). Zenodo. \nmdoi{10.5281/zenodo.3387369}}
+\nmref{OQZZZ...2025a}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao,
+X., Shi, J., Wu, F., Chu, P., Liu, M., Li, Z., Xu, C., Zhang, B., Shi, B., Tu, Z. and He, C. (2025). OmniDocBench:
+benchmarking diverse PDF document parsing with comprehensive annotations. \emph{2025 IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR)}, 24838--24848. \nmdoi{10.1109/cvpr52734.2025.02313}}
 \nmref{PA2010a}{Pletschacher, S. and Antonacopoulos, A. (2010). The PAGE (Page Analysis and Ground-Truth Elements)
 format framework. \emph{2010 20th International Conference on Pattern Recognition}, 257--260. IEEE.
 \nmdoi{10.1109/ICPR.2010.72}}
