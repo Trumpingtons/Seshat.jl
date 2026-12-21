@@ -1676,6 +1676,77 @@ Pollis's \emph{Explore} menu, under \emph{Automatic Text Transcription}, has a p
 Model} and \emph{Fine-Tune a Character Language Model}. Each takes transcribed pages and a model to start from, and
 trains it further with Seshat; Chapter~\ref{chap:hardware} says on what computer.
 
+\chapter{Sharing a model}
+\label{chap:sharing}
+
+Every model this Companion has described was shared by someone: trained on pages a project transcribed, and published
+so that others could read their own documents with it. A model fine-tuned on the hands of one archive is likely to
+read other documents of that archive, and of its region and period, better than any general model. Sharing it, with an
+honest account of what it is, adds to the common stock on which the whole field draws.
+
+\section{What to share}
+
+\textbf{The model}, in the format of its family, so that the program its family was made with can read it as well as
+Seshat. Seshat saves a model of Kraken's kind as a Kraken file, which Kraken and eScriptorium read; a PyLaia model as
+the folder of three files that PyLaia reads and trains further; a model of TrOCR's design as the \emph{transformers}
+library saves it; and a Tesseract model as a file Tesseract reads. The model of the \emph{Principia} of
+Chapter~\ref{chap:finetuning}, saved by Seshat, is read by Kraken with its 221 characters and the record of its
+training, and reads with Kraken what it reads with Seshat, line for line.
+
+\textbf{The additions alone}, for a model trained with LoRA (Chapter~\ref{chap:finetuning}): a small file of the
+trained matrices, in the format of the \emph{peft} library, which anyone can apply to the published model to get the
+trained one. For a model of hundreds of millions of weights, this is a file of megabytes instead of gigabytes.
+
+\textbf{The pages}, when their owners allow it: the images and their transcriptions, line by line. A model trained on
+them can be trained again, measured again and compared with others; a model alone cannot. HTR-United, a catalogue of
+such collections of transcribed pages, lists them with their conventions so that others can find and combine them
+(\nmcite{CCR2021a}{Chagué, Clérice and Romary, 2021}).
+
+\section{What to say about it}
+
+A model without a description is of little use: nobody can tell what it reads well. The practice of the field, and of
+machine learning generally, is to publish with each model a description of what it was made for and how it was
+measured, a \term{model card} (\nmcite{MWZBV...2019a}{Mitchell et al., 2019}), and with each collection of pages a
+description of how it was made (\nmcite{GMVVW...2021a}{Gebru et al., 2021}). For a model of old writing, that means:
+\begin{itemize}
+  \item \textbf{the documents}: their script, languages, period and place, the hands or types, the archives they come
+    from;
+  \item \textbf{the conventions of transcription}: graphematic or normalised, the abbreviations kept or written out,
+    the Unicode form, what was done with deletions, additions and notes (Chapter~\ref{chap:transcription});
+  \item \textbf{the alphabet}, and the characters added in training;
+  \item \textbf{the model it started from}, with its own description and licence;
+  \item \textbf{the pages}: how many trained on, validated on and kept back, and how they were divided;
+  \item \textbf{the result}: the error rates on the pages kept back, the number of lines and characters they were
+    counted on, and how they were counted (Chapter~\ref{chap:measuring});
+  \item \textbf{the training}: its settings, the epoch kept and how long it took.
+\end{itemize}
+Much of this Seshat records as it trains: the model file keeps the record of its training as Kraken keeps it, and
+Seshat writes a description of a model, its layers, its alphabet and what is stored with its weights, in a file that
+programs other than Julia can read.
+
+\section{Where to publish}
+
+Most models of old writing are published on \textbf{Zenodo}, the repository run by CERN and begun with OpenAIRE, a
+European initiative for open research, which gives each model a permanent identifier (a DOI), keeps its versions apart and lets it be cited like an
+article: the Companion cites CATMuS Medieval so. Models of TrOCR's design and others built with the \emph{transformers}
+library are mostly published on \textbf{Hugging Face}, where that library finds them by name. Either way, the model
+should name the published model it started from and the pages it was trained on, with their identifiers.
+
+\section{Licences}
+
+A model is published under a licence, and a fine-tuned model is usually bound by the conditions of the model it started from
+and of the pages it was trained on. Some ask only that the source be named; some, \emph{share-alike} licences, ask that
+whatever is made from the model be published under the same licence, as BiblIA\_01's does; a few allow only
+non-commercial use, as BiblIAlong02's does. Seshat prints the licence of a model it downloads from where its authors
+published it, so the conditions are known before the training starts.
+
+\section{Citing}
+
+A reading made with a model, and a model made from another, should cite the models and the collections of pages behind
+them, as this Companion has cited every model it has described. That is how the people who transcribed the pages and
+trained the models, often over years, are credited, and how a reader can trace a reading back to the evidence it rests
+on.
+
 % ---------------------------------------------------------------- the back matter
 \backmatter
 \chapter{References}
@@ -1683,6 +1754,9 @@ trains it further with Seshat; Chapter~\ref{chap:hardware} says on what computer
 
 \nmref{Cha2024a}{Chagué, A. (2024). McCATMuS: transcription model for handwritten, printed and typewritten documents
 from the 16th century to the 21st century. Zenodo. \nmdoi{10.5281/zenodo.13788177}}
+\nmref{CCR2021a}{Chagué, A., Clérice, T. and Romary, L. (2021). HTR-United: mutualisons la vérité de terrain !
+\emph{DHNord2021 -- Publier, partager, réutiliser les données de la recherche : les data papers et leurs enjeux},
+Lille. \href{https://hal.science/hal-03398740}{\color{accent}hal.science/\allowbreak hal-03398740}}
 \nmref{CK2026a}{Clérice, T. and Kiessling, B. (2026). ICDAR 2026 competition on multilingual medieval handwriting
 recognition. Zenodo. \nmdoi{10.5281/zenodo.19884972}}
 \nmref{CPVCC...2024a}{Clérice, T., Pinche, A., Vlachou-Efstathiou, M., Chagué, A., Camps, J.-B., Gille Levenson, M.,
@@ -1698,6 +1772,8 @@ coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.0420
 Early Sixteenth Century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge University Press.}
 \nmref{GC2024b}{Gabay, S. and Clérice, T. (2024). CATMuS-Print [Large]. Recognition model trained with Kraken.
 Zenodo. \nmdoi{10.5281/zenodo.10592716}}
+\nmref{GMVVW...2021a}{Gebru, T., Morgenstern, J., Vecchione, B., Vaughan, J. W., Wallach, H., Daumé III, H. and
+Crawford, K. (2021). Datasheets for datasets. \emph{Communications of the ACM}, 64, 86--92. \nmdoi{10.1145/3458723}}
 \nmref{GL2025a}{Goregaokar, M. and Leroy, R. (2025). Unicode Standard Annex \#9: Unicode Bidirectional Algorithm.
 Revision 51, Unicode 17.0.0. The Unicode Consortium.
 \href{https://www.unicode.org/reports/tr9/tr9-51.html}{\color{accent}unicode.org/\allowbreak reports/\allowbreak tr9/\allowbreak tr9-51.html}}
@@ -1738,6 +1814,9 @@ Conference on Artificial Intelligence}, 37(11), 13094--13102. \nmdoi{10.1609/aaa
 \nmref{LYWW2013a}{Liu, C.-L., Yin, F., Wang, D.-H. and Wang, Q.-F. (2013). Online and offline handwritten Chinese
 character recognition: benchmarking on new databases. \emph{Pattern Recognition}, 46(1), 155--162.
 \nmdoi{10.1016/j.patcog.2012.06.021}}
+\nmref{MWZBV...2019a}{Mitchell, M., Wu, S., Zaldivar, A., Barnes, P., Vasserman, L., Hutchinson, B., Spitzer, E., Raji,
+I. D. and Gebru, T. (2019). Model cards for model reporting. \emph{Proceedings of the Conference on Fairness,
+Accountability, and Transparency}, 220--229. \nmdoi{10.1145/3287560.3287596}}
 \nmref{MH2019a}{Muehlberger, G. and Hackl, G. (2019). NewsEye / READ OCR training dataset from Austrian newspapers
 (19th c.). Zenodo. \nmdoi{10.5281/zenodo.3387369}}
 \nmref{OQZZZ...2025a}{Ouyang, L., Qu, Y., Zhou, H., Zhu, J., Zhang, R., Lin, Q., Wang, B., Zhao, Z., Jiang, M., Zhao,
