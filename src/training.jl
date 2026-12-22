@@ -676,7 +676,7 @@ default_warmup(model::AbstractRecogniser) = 0
 default_schedule(model::AbstractRecogniser) = :constant
 default_epochs(model::AbstractRecogniser) = nothing
 default_lag(model::AbstractRecogniser) = 10
-# the most lines differentiated at the same time, for every kind of model (the vignette's Profiling gives the times measured)
+# the most lines differentiated at the same time, for every kind of model
 default_lines_at_once(model::AbstractRecogniser) = 4
 loss_reduction(model::AbstractRecogniser) = :sum
 
@@ -773,8 +773,8 @@ Those of a PyLaia model are PyLaia's (`pylaia-htr-train-ctc`):
 - `lines_at_once = :auto`: the most lines of a batch differentiated at the same time, each on a thread of its own, and no
   more than Julia's threads, nor than half the memory holds; `:auto` is 4. Lines differentiated together share the
   processor's cores, caches and memory, and, on Apple's M processors, the matrix unit that runs their convolutions,
-  so that more of them at once take more memory, and can take longer: the vignette's Profiling gives the times and
-  memory measured for 1 to 10 lines. The lines' gradients are added in their order whatever the number; with
+  so that more of them at once take more memory, and can take longer. The lines' gradients are added in their order
+  whatever the number; with
   Accelerate, the gradient is the same, bit for bit; with oneMKL, on an Intel Xeon, the results of the training differed
   with the number. With OpenBLAS, while more than one line is differentiated at a time, OpenBLAS runs on one thread
   and its threads are restored after: its pool of threads, shared by the lines, slowed PP-OCRv6 [Medium] down when

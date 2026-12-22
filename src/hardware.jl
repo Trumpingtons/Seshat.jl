@@ -168,7 +168,7 @@ end
 """
 	MemoryEstimate
 
-The memory a model takes to train, by the rule of Seshat's vignette (section Which models gain from LoRA), as
+The memory a model takes to train, as
 [`training_memory`](@ref) estimates it: its weights trained (`weights`), the values of its adapters (`adapters`, 0
 without LoRA), the bytes of the model as it is given (`model`, beside the training's own, which does not change it), of
 a training of every weight (`full`), of a training with LoRA (`lora`, `nothing` without a rank), and of the training
@@ -205,13 +205,13 @@ output_tensor_name(model) = model isa Union{LineRecogniser, PyLaiaRecogniser, PP
 """
 	training_memory(model; lora = nothing, lines = TrainingLine[]) -> MemoryEstimate
 
-The memory `model` takes to train ([`MemoryEstimate`](@ref)), by the rule of Seshat's vignette: to train every weight,
+The memory `model` takes to train ([`MemoryEstimate`](@ref)), by this rule: to train every weight,
 16 bytes a weight, the weight, its gradient and AdamW's two averages, each a 32-bit number; with LoRA of rank `lora`,
 4 bytes a weight and 16 for each value of the adapters, A and B with their gradients and averages: an adapter of rank r
 beside a matrix of m outputs by n inputs (a convolution's inputs times its kernel) has r × (m + n) values, and is put
 beside every matrix but the output layer's and those it would be no smaller than. Beside these, the model as it is
 given, and the values each line keeps for the backward pass, which depend on the network and the line's width and are
-not counted (the vignette's Profiling gives those measured). With `lines`, the [`TrainingLine`](@ref)s to train on,
+not counted. With `lines`, the [`TrainingLine`](@ref)s to train on,
 the memory their images take prepared at once: those given as a [`PendingImage`](@ref) are estimated from up to 32 of
 them, prepared now.
 
@@ -259,7 +259,7 @@ function lines_memory(lines::AbstractVector{TrainingLine})
 end
 
 function Base.show(io::IO, ::MIME"text/plain", e::MemoryEstimate)
-	println(io, "Training memory, by the rule of Seshat's vignette (Which models gain from LoRA):")
+	println(io, "Training memory, estimated:")
 	println(io, "  ", rpad("Every weight", 22), gigabytes(e.full), ": $(round(e.weights / 1e6; digits = 1)) million weights × 16 bytes",
 		" (each weight, its gradient and AdamW's two averages, 32-bit numbers)")
 	e.lora === nothing || println(io, "  ", rpad("LoRA of rank $(e.rank)", 22), gigabytes(e.lora),

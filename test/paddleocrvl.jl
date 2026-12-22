@@ -68,8 +68,8 @@ end
 end
 
 # PaddleX 3.8's PaddleOCR-VL pipeline on the regions Seshat found and the answers its PaddleOCR-VL-1.8 wrote
-# (paddleocrvl_paddlex.json): on doclayout_page.jpg, formula_bent.jpg, paddleocr_page.jpg and page 28 of Seshat's
-# vignette, the Markdown PaddleX's MarkdownConverter wrote from the answers as its pipeline cleans them up; and, on
+# (paddleocrvl_paddlex.json): on doclayout_page.jpg, formula_bent.jpg, paddleocr_page.jpg and a page of Seshat's
+# documentation, the Markdown PaddleX's MarkdownConverter wrote from the answers as its pipeline cleans them up; and, on
 # made-up regions of a made-up page, the regions PaddleX's merge_blocks joins and a checksum of each image it gives
 
 @testset "PaddleOCR-VL: pages written in Markdown as PaddleX writes them" begin

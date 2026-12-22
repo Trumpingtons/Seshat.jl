@@ -1,7 +1,7 @@
 # PaddleOCR-VL-1.8 through Seshat, downloaded the first time it is used (1.9 GB), against transformers 5.8.1
 # (paddleocrvl_transformers.toml), on three crops: trocr_line.png, a line of Leipzig, Universitätsbibliothek, Ms 758,
 # folio 228r, from CREMMA Medieval LAT (CC BY 4.0), read with the prompt OCR:; a paragraph of two lines of
-# doclayout_page.jpg, a page of this package's vignette, read with OCR:; and a formula of two cases of formula_bent.jpg,
+# doclayout_page.jpg, a page typeset with LaTeX, read with OCR:; and a formula of two cases of formula_bent.jpg,
 # read with Formula Recognition:. Run with SESHAT_TEST_PADDLEOCRVL=true, for its download.
 
 const PADDLEOCRVL_REFERENCE = Seshat.TOML.parsefile(joinpath(DATA, "paddleocrvl_transformers.toml"))

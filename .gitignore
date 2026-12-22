@@ -1,3 +1,5 @@
 Manifest.toml
 /vignette/*.pdf
 .DS_Store
+# The vignette and its Companion are written outside the repository until they are ready
+vignette/

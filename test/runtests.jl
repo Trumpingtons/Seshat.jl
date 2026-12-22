@@ -1069,7 +1069,7 @@ end
 				pending_report.training_lines, pending_report.skipped_lines, prepared[]) == (true, true, 4, 1, 7 + 2 * 6 + 1)
 	end
 
-	@testset "the memory a model takes to train, by the vignette's rule, whether a computer holds it, and advice with a reason for each piece" begin
+	@testset "the memory a model takes to train, as training_memory estimates it, whether a computer holds it, and advice with a reason for each piece" begin
 		# 10,675 weights: the convolution's 8 × 1 × 3 × 3 and 8 biases; each direction of the LSTM, 64 inputs (8 rows of 8
 		# channels) and 16 cells, 64 × 64, 64 × 16 and two biases of 64; the output layer's 3 × 32 and 3. Adapters of rank
 		# 2: 2 × (8 + 9) beside the convolution, 2 × (64 + 64) and 2 × (64 + 16) in each direction, none beside the output

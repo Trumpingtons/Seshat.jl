@@ -62,7 +62,7 @@ function prepare_examples()
 		[Dict("image" => "$(page).jpg", "alto" => joinpath("ground_truth", "$(page).xml")) for page in LEIPZIG_READ])
 	layout = joinpath(data_folder(), "layout")
 	example_document(:seshat_pages, layout)
-	write_set("layout", "Page 3 of Seshat's vignette (Seshat.jl, MIT)", [Dict("image" => "doclayout_page.jpg")])
+	write_set("layout", "A page typeset with LaTeX, with a table (Seshat.jl, MIT)", [Dict("image" => "doclayout_page.jpg")])
 end
 
 function prepare_russian()

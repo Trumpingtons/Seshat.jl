@@ -47,10 +47,6 @@ result = fine_tune("transcribed_pages")
 layout = fine_tune_layout("transcribed_pages")
 ```
 
-## Documentation
-
-The [vignette](vignette/Seshat_vign.tex) describes each function and its checks; the [Companion](vignette/Seshat_comp.tex), Seshat's Palette, explains old writing and how a machine reads it to readers new to both.
-
 ## Licence
 
 MIT, except code ported from or following other projects, and the models: see [NOTICE.md](NOTICE.md).
