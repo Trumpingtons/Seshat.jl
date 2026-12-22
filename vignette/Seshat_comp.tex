@@ -1,7 +1,7 @@
 % Pollis Companions: Seshat's Palette, a Companion to Reading Old Writing by Computer
 % Compile from this folder with: julia -e 'using PollisTeX; display(compile("Seshat_comp.tex"))'
 % The vignette, the functions of Seshat.jl and how each is checked, is Seshat_vign.tex beside it. The page images are
-% scans from Wikimedia Commons, each credited in its caption; the fonts of the samples of writing come with Tectonic's
+% scans from Wikimedia Commons and the Library of Congress, each credited in its caption; the fonts of the samples of writing come with Tectonic's
 % bundle: FreeSerif, Noto Serif, Junicode, FandolSong, HaranoAji Mincho and UnDotum.
 \documentclass[style=tuftenew]{pollis}
 \title{Seshat's Palette:\texorpdfstring{\\}{ } A Companion to Reading Old Writing by Computer}
@@ -57,8 +57,8 @@
   text can be trusted.}
 \fact{Part I}{The document, for a reader who has never studied old handwriting: why old writing is read by machine,
   the writing systems of the world, a thousand years of hands and types, and the page as a whole.}
-\fact{Part II}{From image to text: what a transcription is, how a machine reads a page, how it learns to read, and
-  what the context of a line adds and takes away.}
+\fact{Part II}{From image to text: what a transcription is, how a machine reads a page, how it learns to read, what
+  the context of a line adds and takes away, and what the meaning of a text can check.}
 \fact{Part III}{Trusting the text: how a reading is measured, how to choose a model for a kind of document, and the
   models themselves.}
 \fact{Part IV}{Making it your own: fine-tuning a model on your own pages, sharing it, and reading on a CPU or a
@@ -67,8 +67,8 @@
   and Seshat in Pollis.}
 \fact{Appendix}{Seshat's functions met in the book, each with an example and what it printed, run on the pages of
   the Leipzig manuscript.}
-\fact{Pages}{Scans of manuscripts and printed books, from Wikimedia Commons, in the public domain, each credited where
-  it is shown.}
+\fact{Pages}{Scans of manuscripts and printed books, from Wikimedia Commons and the Library of Congress, in the
+  public domain, each credited where it is shown.}
 \end{factsheet}
 
 \tableofcontents
@@ -1144,9 +1144,278 @@ Context is worth using, with a few precautions.
   \item \textbf{Look first at the lines the model is least sure of.} Seshat ranks the lines of a page by the
     confidence of the characters read on them.
 \end{itemize}
-The next part of this Companion turns to the measure behind all these numbers: how far a reading can be trusted, and
-how that is measured.
+The next chapter goes from the words to what they mean, and to what the meaning can check. The part after it
+turns to the measure behind all these numbers: how far a reading can be trusted, and how that is measured.
 
+
+\chapter{Semantics: when the meaning checks the reading}
+\label{chap:semantics}
+
+The context of the last chapter works on letters and words: which letter is likely after which, which words the
+language has. A text also has a meaning, and for some texts the meaning can be checked by itself, whatever the
+spelling. A chess game is such a text. Each move must be legal on the board the moves before it have left, and a game
+that its author says ends in mate must end in mate. A reading that turns \emph{tres} into \emph{dos}, or \emph{rey}
+into \emph{roque}, may still be good Spanish, but it moves a piece where it cannot go, and the board says so. This
+chapter reads two games of chess printed in 1561 and asks how much of them a machine reads, with and without knowing
+what they are about.
+
+\section{A book of chess of 1561}
+
+Ruy López de Segura, a Spanish priest, published his \emph{Libro de la invencion liberal y arte del juego del
+axedrez} at Alcalá de Henares, printed by Andrés de Angulo, in 1561 (\nmcite{Lop1561a}{López de Segura, 1561}). Its first
+book is about the game itself: its history, the names of the pieces and how each moves, check and mate, and how a
+player should behave. The rest is play: some thirty chapters of openings of López's own, then the openings of Pedro
+Damiano, an apothecary of Odemira in Portugal whose book had been printed in Rome in 1512, in Italian and Spanish
+(\nmcite{Dam1512a}{Damiano, 1512}), with what López holds to be their errors and his own lines in their place, and
+last, games in which the stronger player gives the weaker an advantage: two moves, a pawn and the move, a knight.
+
+The book has openings rather than games. A chapter follows one line of play for ten or twenty moves, with its
+\emph{aduertimientos}, the turns the line could take, and most chapters end with a judgement, that White will win, or
+will keep a pawn more. A few lines go on to mate, and those are whole games, from the first move to the last, composed
+rather than played. This chapter takes two of them.\marginnote{The book survives in many copies. Two are read here:
+that of the Library of Congress, given by Lessing J. Rosenwald, and that of the Austrian National Library, shelfmark
+72.Y.21. They are of the same printing, line for line.}
+
+\section{How López writes a move}
+
+López writes a game in sentences. \emph{Si el negro jugare el peon del rey quanto va, el blanco jugará el cauallo del
+rey a la tercera del arfil}: if Black plays the king's pawn as far as it goes, White plays the king's knight to the
+third square of the bishop. Each piece is named by the piece it stands beside at the start (the pawn of the king, the
+knight of the queen), and each square by the piece whose file it is on and how far up the board it lies, counted from
+the side of the player who moves; \emph{contrario} counts from the other side. The same words thus name two squares, one
+for White and one for Black.
+
+Modern notation names each square once, from White's side: the files a to h from White's left, the ranks 1 to 8 from
+White's edge of the board. A move is written with the letter of the piece (K king, Q queen, R rook, B bishop, N
+knight; a pawn has none) and the square it goes to: x when it captures, + when it gives check, \# for mate; 0-0 is
+castling on the king's side.\marginnote{The bishop was the \emph{arfil}, from the Arabic \emph{al-fīl}, the
+elephant; the rook the \emph{roque}, from the Persian \emph{rukh}.}
+
+\begin{table}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}L P{20mm}@{}}
+    \toprule
+    López's words & Modern\\
+    \midrule
+    \emph{el blanco jugará el peon del rey quanto va} & e4\\
+    \emph{el negro jugará el cauallo del rey a la tercera del arfil} & Nf6\\
+    \emph{el blanco jugará la dama a la quarta del roque contrario} & Qh5\\
+    \emph{el blanco jugará el arfil del rey a la quarta del cauallo de la dama contraria} & Bb5\\
+    \emph{el negro jugará la dama a la quarta de la dama contraria} & Qd4\\
+    \emph{el negro tomará con el peon de su arfil} & fxe5\\
+    \emph{el blanco dará xaque} & +\\
+    \emph{y será mate} & \#\\
+    \bottomrule
+  \end{tabularx}
+  \caption{López's words and the modern notation of the same moves, from the two games of this chapter.}
+  \label{tab:lopez-moves}
+\end{table}
+
+The page shortens the words it repeats most: \emph{bl.} and \emph{blan.} for \emph{blanco}, \emph{neg.} for
+\emph{negro}, \emph{jug.} for \emph{jugará}, \emph{arf.} for \emph{arfil}, \emph{cau.} and \emph{caua.} for
+\emph{cauallo}, \emph{cō} for \emph{con} and \emph{q̄} for \emph{que}, with the long s (ſ) and u for v, as in
+\emph{cauallo}, throughout. A reading must keep them all, and a reader of the moves must know what each stands for.
+
+\section{The king's leap}
+
+The rules of 1561 are not quite ours. In López's chapter on the king, a king that has not yet moved, and is not in
+check, may on its first move ``saltar tres casas por el modo que quisiere'': leap two squares, to the third counting its
+own, by any path, like a pawn, a knight, a rook, a bishop or a queen, over any piece or pawn, its own or the enemy's, but never
+to take one, for ``de salto el Rey no puede prender''. From its square the king has nine such leaps: to the squares
+of its knight and of the queen's bishop on its own rank, to the second squares of the same two files, and to the five
+third squares from the queen's bishop to its knight.
+
+Castling, our 0-0, is the commonest of them, done in two moves: the rook to the bishop's square, ``para
+trasponerse'', and later the king's leap to the knight's square, behind pawns that López would have left where they
+stand. López knows of other uses, in parts of Italy, where the king leaps together with
+a rook in one move, and rejects them. A reading of his moves must therefore be played under his rules, not ours.
+
+\section{The first game: the gambit of Damiano}
+
+On folio 104 López shows why Black must not defend the king's pawn by the pawn of the king's bishop, a line of
+Damiano's that ``en España le llaman el juego del gambito del Damian''. Damiano gives the moves to the sixth, and says
+that Black's best is then to cover the check with the queen's pawn. López agrees, and shows what follows if Black goes
+on carelessly:
+\begin{quote}
+1.e4 e5 2.Nf3 f6 3.Nxe5 fxe5 4.Qh5+ Ke7 5.Qxe5+ Kf7 6.Bc4+ d5 7.Bxd5+ Kg6 8.h4 h6 9.Bxb7 Bxb7 10.Qf5\#
+\end{quote}
+The black king walks from e8 to g6 a square at a time, as a king does today; its first move was forced by check, so
+it could not leap. In ten moves White has given up a knight and a bishop, and mates with the queen. The opening and its refutation
+are among the best known in the history of chess, printed and reprinted since.
+
+\section{The second game: a king that leaps}
+
+The tenth chapter of López's answer to Damiano, on folios 110 and 111, begins with the opening that bears his name today,
+the king's bishop to b5 against the knight that defends the king's pawn, and goes on to mate in nineteen moves:
+\begin{quote}
+1.e4 e5 2.Nf3 Nc6 3.Bb5 Bc5 4.Bxc6 dxc6 5.Nxe5 Qd4 6.Nd3 Qxe4+ 7.Qe2 Qxe2+ 8.Kxe2 Bb6 9.c4 Bf5 10.Ne1 Nf6 11.d3
+Kg6 12.Be3 Rhe8 13.Kd2 Bxe3+ 14.fxe3 Rad8 15.Ke2 Ng4 16.e4 Bxe4 17.dxe4 Rxe4+ 18.Kf3 Re3+ 19.Kxg4 Rd4\#
+\end{quote}
+At move 11 Black's king, which has not yet moved, leaps from e8 to g6, over the pawn on f7: ``el neg. saltará con su rey a la tercera de su
+cauallo'' (Figure~\ref{fig:lopez-leap}). With the queens gone from the board since move 7, the king is safe to come forward. The move is illegal today, and the game turns on it: at the end, the king on
+g6 holds the three squares f5, g5 and h5 that White's king would escape by. If White does not take the knight at move
+19 but goes to f4, López says, the same rook mates there too.
+
+\begin{figure}
+  \centering
+  \includegraphics[width=0.9\linewidth]{lopez-1561-fol111r-leap}
+  \caption{Moves 10 to 13 of the second game, on folio 111r of López's book: \emph{el neg. ſaltara con ſu rey ala. 3.
+  de ſu caua.}, the king's leap from e8 to g6. Library of Congress, Lessing J. Rosenwald Collection.}
+  \label{fig:lopez-leap}
+\end{figure}
+
+\begin{figure}
+  \centering
+  \begin{tikzpicture}[x=6mm, y=6mm]
+    \foreach \f in {0,...,7} \foreach \r in {0,...,7} {
+      \pgfmathparse{mod(\f+\r,2)==0 ? "black!22" : "white"}
+      \fill[\pgfmathresult] (\f,\r) rectangle ++(1,1);}
+    \draw[black!60] (0,0) rectangle (8,8);
+    \foreach \l [count=\i from 0] in {a,...,h} \node[font=\scriptsize, text=black!60] at (\i+0.5,-0.4) {\l};
+    \foreach \r in {1,...,8} \node[font=\scriptsize, text=black!60] at (-0.4,\r-0.5) {\r};
+    \node at (0.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (1.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (2.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (5.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (6.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (7.5,6.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (2.5,5.5) {\symbolmono\fontsize{15}{15}\selectfont ♟};
+    \node at (6.5,5.5) {\symbolmono\fontsize{15}{15}\selectfont ♚};
+    \node at (2.5,3.5) {\symbolmono\fontsize{15}{15}\selectfont ♙};
+    \node at (3.5,3.5) {\symbolmono\fontsize{15}{15}\selectfont ♜};
+    \node at (6.5,3.5) {\symbolmono\fontsize{15}{15}\selectfont ♔};
+    \node at (4.5,2.5) {\symbolmono\fontsize{15}{15}\selectfont ♜};
+    \node at (0.5,1.5) {\symbolmono\fontsize{15}{15}\selectfont ♙};
+    \node at (1.5,1.5) {\symbolmono\fontsize{15}{15}\selectfont ♙};
+    \node at (6.5,1.5) {\symbolmono\fontsize{15}{15}\selectfont ♙};
+    \node at (7.5,1.5) {\symbolmono\fontsize{15}{15}\selectfont ♙};
+    \node at (0.5,0.5) {\symbolmono\fontsize{15}{15}\selectfont ♖};
+    \node at (1.5,0.5) {\symbolmono\fontsize{15}{15}\selectfont ♘};
+    \node at (4.5,0.5) {\symbolmono\fontsize{15}{15}\selectfont ♘};
+    \node at (7.5,0.5) {\symbolmono\fontsize{15}{15}\selectfont ♖};
+  \end{tikzpicture}
+  \caption{The end of the second game, after 19.Kxg4 Rd4\#. The black king on g6, where its leap put it, takes from
+  White's king every square the rooks leave it.}
+  \label{fig:lopez-mate}
+\end{figure}
+
+\section{The meaning as a check}
+
+A reading of either game can be checked without knowing what the page says, by playing it. A short program in Julia
+reads each of López's sentences for what it states: the piece that moves, named by the square it started from and
+followed through the game; the square it goes to; what it takes; check, mate and the king's leap. Of the moves legal
+on the board the earlier moves have left, under the rules of 1561, it keeps those that fit the sentence. What the words
+leave open is settled as a reader settles it: by the piece the sentence says is attacked (\emph{sobre el cauallo}),
+then by the piece the side moved last, which \emph{lo} and \emph{la} name. A sentence that leaves no move, or more than
+one, is unread. The boards are those of Chess.jl, a package of Julia for the game, which knows the modern rules: the
+king's leap is set on the board by hand.\marginnote{On the reference transcriptions, the program reads all 19
+half-moves of the first game and all 38 of the second, and both end in mate. A half-move is the move of one side.}
+
+Three measures follow for each reading: its character error rate on the text (Chapter~\ref{chap:measuring}); the
+half-moves of its own game read right before the first that is wrong or unread; and the half-moves read right when each
+sentence is read on the right board, so that one misreading does not hide the rest. The first counts letters; the
+others count what the letters mean, and they need not agree. An error in \emph{peon} costs a character and no move; the
+loss of the 3 of \emph{ala.3.} costs one character and the move.
+
+\section{Three readings}
+
+Each game is read three times, from the pages of both copies:
+\begin{itemize}
+  \item by a reading model for print of the sixteenth century, told nothing of the language or of the subject, with no
+    lexicon;
+  \item by the same model with a lexicon: of the Castilian of the time, of López's own words for the game, and of both;
+  \item by a large model of vision and language, given only the images of the pages and asked for the moves.
+\end{itemize}
+The two games differ in one way that matters for the last. The gambit of Damiano is printed in every history of
+chess, so a model trained on the text of the web has met it many times, and can write its moves from memory without
+reading them. The second game is obscure, and its eleventh move cannot be guessed from modern chess. A model that
+reads both games equally well is reading; a model that does far better on the first is remembering.
+
+\section{What the reading model read}
+
+The reference is a transcription of the Library of Congress copy, made by hand line by line as printed, with the long
+s, the marks of abbreviation and the hyphens at the ends of lines: two pages for the first game, four for the second.
+BLLA found the lines of each page, and CATMuS-Print [Large] read them once (\nmcite{GC2024b}{Gabay and Clérice,
+2024}); each lexicon then decoded the same outputs of the model. The text is compared in CATMuS's conventions, the long
+s as s and the macron as a tilde, since the model writes them so by rule, not by error. Words are counted as the
+letters between spaces and punctuation, so that López's \emph{neg.jug.el} is three words, as he means it; counted
+between spaces it would be one, and any space added or lost would make it wrong.
+
+Three lexicons were tried. The first is that of Tesseract's model of old Spanish, 181,530 words, the long s among
+them. The second is local: the 70 words of the first page of López's first chapter (folio 71r), outside both games,
+with his abbreviations, \emph{neg}, \emph{bl}, \emph{jug}, \emph{arf}, \emph{caua}. The third joins the two. Each was
+given the weight Tesseract gives a lexicon, 2.25, and the local lexicon also a heavier one, 4, chosen on another page.
+Table~\ref{tab:lopez-cer} gives the character and word error rates, Table~\ref{tab:lopez-read} the moves.
+
+\begin{table}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}L P{13mm} P{8mm} P{10mm} P{8mm} P{8mm} P{10mm}@{}}
+    \toprule
+    Game and copy & Errors in & None & Old Spanish & Local & Both & Local, at 4\\
+    \midrule
+    Gambit, Library of Congress & characters & 2.79 & 3.02 & 3.02 & 3.02 & 3.10\\
+     & words & 0.69 & 0.69 & 0.69 & 0.69 & 0.69\\
+    Gambit, Austrian National Library & characters & 3.87 & 4.18 & 4.11 & 4.18 & 4.11\\
+     & words & 5.19 & 5.19 & 4.84 & 5.19 & 3.81\\
+    Second game, Library of Congress & characters & 3.27 & 3.46 & 3.50 & 3.48 & 3.54\\
+     & words & 1.40 & 1.21 & 1.30 & 1.21 & 1.02\\
+    Second game, Austrian National Library & characters & 3.50 & 3.77 & 3.75 & 3.75 & 3.70\\
+     & words & 1.86 & 1.86 & 1.77 & 1.68 & 1.30\\
+    \bottomrule
+  \end{tabularx}
+  \caption{Character and word error rates, in per cent, of CATMuS-Print [Large] on the two games, without a lexicon,
+  with each of the three lexicons at Tesseract's weight, 2.25, and with the local lexicon at the weight chosen on folio
+  71v, 4. The passages are of 1,291 characters and 289 words, and of 4,833 characters and 1,074 words.}
+  \label{tab:lopez-cer}
+\end{table}
+
+\begin{table}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}P{30mm} P{13mm} P{13mm} P{13mm} L@{}}
+    \toprule
+    Game and copy & Lexicon & Own game & Each move & Unread, and what the page was read as\\
+    \midrule
+    Gambit, Library of Congress & any & 6 of 19 & 18 of 19 & 4.Qh5+: \emph{contratio} for \emph{contrario}\\
+    Gambit, Austrian National Library & none; any at 2.25 & 15 of 19 & 18 of 19 & 8\dots h6: \emph{toque} for \emph{roque}\\
+     & local, at 4 & 19 of 19 & 19 of 19 & none: the game is read to its mate\\
+    Second game, Library of Congress & any & 34 of 38 & 37 of 38 & 18.Kf3: the 3 of \emph{ala.3.} lost\\
+    Second game, Austrian National Library & none & 16 of 38 & 37 of 38 & 9.c4: \emph{fu} for \emph{ſu}, the long s read as f\\
+     & any lexicon & 10 of 38 & 36 of 38 & 6.Nd3: \emph{ala;} for \emph{ala.3.}; and 9.c4\\
+    \bottomrule
+  \end{tabularx}
+  \caption{The half-moves read right by CATMuS-Print [Large]: in the reading's own game, before the first that is wrong
+  or unread, and each on the right board; and the misreading behind each move left unread. Any: without a lexicon and
+  with each lexicon, at 2.25 and, for the local one, at 4.}
+  \label{tab:lopez-read}
+\end{table}
+
+No reading gave a wrong move. Each misreading that mattered left no legal move, or several: \emph{contratio} puts the
+queen on h4, where it gives no check; \emph{toque} names no piece, so the pawn's file is open; with \emph{fu} the pawn
+may be that of either bishop, c4 or f4. The meaning cannot say what the page reads, but it says where the reading went
+wrong, to the sentence.
+
+The meaning also repairs. \emph{Del toque contrario} still gives 4.Qh5+, the only check the queen has on that rank;
+\emph{ala.a.} still gives 10.Qf5\#, the only mate; \emph{el peon del arfi del rey} still gives 14.fxe3, since only that
+pawn can take. Counted on the letters and digits alone, without spaces and punctuation, the character error rate is
+0.14 to 1.13\%, yet one letter or digit is enough to lose a move.
+
+At Tesseract's weight the lexicons do little. That of old Spanish lacks \emph{cauallo}, \emph{arfil} and
+\emph{xaque}, the words of the game. A lexicon decides only where the model hesitates: a word outside it costs 2.25
+times as much, and the model is sure of \emph{fu}, \emph{Sr} and \emph{toque}. Every lexicon also raises the character
+error rate in the same way: after a full stop, a letter leaves the lexicon, so the search prefers to add a space, and
+\emph{arfil:el} becomes \emph{arfil: el} and \emph{neg.jug.} becomes \emph{neg. jug.}, just where López joins his
+abbreviations. On folio 111r every lexicon read \emph{ala;} where the model alone read \emph{ala3}, and the move was
+lost.
+
+The weight can be raised, but it must be chosen on other pages than those measured, or the measure flatters it. It
+was chosen on folio 71v, the page after the one the local lexicon is made of, transcribed by hand and read in both
+copies, 540 words in all. Without a lexicon 41 were wrong; with the local lexicon, 37 at 2.25, 34 at every weight from
+4 to 10, and more again above, 45 at 20, as a heavy lexicon forces the words it lacks into its own. The smallest of the
+best, 4, was taken. On the two games, in both copies, it brings the words wrong from 52 to 38, and in the Austrian copy it reads
+\emph{roque} for \emph{toque} at 8\dots h6, so that the gambit is read to its mate. The characters wrong still rise, as a
+heavier lexicon adds more spaces after the full stops, and \emph{ala;} still costs 6.Nd3. Words and characters thus
+pull apart; they would pull together only if the search let López's joined abbreviations stand, a letter after a full
+stop starting a word of the lexicon rather than leaving it.
 
 \part{Trusting the text}
 
@@ -2839,6 +3108,7 @@ Recognition -- ICDAR 2024}, Lecture Notes in Computer Science, 174--194. Springe
 \nmref{CLZWZ...2026a}{Cui, C., Liu, Z., Zhang, Y., Wang, M., Zhuang, J., Huang, Y., Zhou, C., Fu, Y., Xie, Q., Ma, X.,
 Zhang, H., Yang, Y. and Jia, L. (2026). PaddleOCR-VL-1.8: higher accuracy, faster inference and broader language
 coverage for document parsing. arXiv:2612.04209. \nmdoi{10.48550/arXiv.2612.04209}}
+\nmref{Dam1512a}{Damiano, P. (1512). \emph{Questo libro e da imparare giocare a scachi et de le partite}. Rome.}
 \nmref{Der2003a}{Derolez, A. (2003). \emph{The Palaeography of Gothic Manuscript Books: From the Twelfth to the
 Early Sixteenth Century}. Cambridge Studies in Palaeography and Codicology, 9. Cambridge University Press.}
 \nmref{Efr1979a}{Efron, B. (1979). Bootstrap methods: another look at the jackknife. \emph{The Annals of Statistics},
@@ -2895,6 +3165,9 @@ Conference on Artificial Intelligence}, 37(11), 13094--13102. \nmdoi{10.1609/aaa
 \nmref{LYWW2013a}{Liu, C.-L., Yin, F., Wang, D.-H. and Wang, Q.-F. (2013). Online and offline handwritten Chinese
 character recognition: benchmarking on new databases. \emph{Pattern Recognition}, 46(1), 155--162.
 \nmdoi{10.1016/j.patcog.2012.06.021}}
+\nmref{Lop1561a}{López de Segura, R. (1561). \emph{Libro de la invencion liberal y arte del juego del axedrez}.
+Alcalá de Henares: Andrés de Angulo. Copies read: Library of Congress, Lessing J. Rosenwald Collection; Austrian
+National Library, 72.Y.21, \href{https://data.onb.ac.at/rec/AC10080249}{\color{accent}data.onb.ac.at/\allowbreak rec/\allowbreak AC10080249}}
 \nmref{MWZBV...2019a}{Mitchell, M., Wu, S., Zaldivar, A., Barnes, P., Vasserman, L., Hutchinson, B., Spitzer, E., Raji,
 I. D. and Gebru, T. (2019). Model cards for model reporting. \emph{Proceedings of the Conference on Fairness,
 Accountability, and Transparency}, 220--229. \nmdoi{10.1145/3287560.3287596}}
