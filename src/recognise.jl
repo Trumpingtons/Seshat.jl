@@ -129,7 +129,7 @@ function logical_order(characters::Vector{Character}, base_direction::Union{Noth
 end
 
 """
-	recognise(model, image, lines; lexicon = :model, language_model = nothing, language_weight = 1.0,
+	recognise(model, image, lines; lexicon = :model, ratio = 2.25, language_model = nothing, language_weight = 1.0,
 		insertion_bonus = 0.0, reorder = true, base_direction = nothing, colours = true, red_share = 0.5,
 		words = reads_words(model)) -> Vector{Prediction}
 	recognise(model, page::Page; ...) -> Vector{Prediction}
@@ -139,7 +139,9 @@ The text of each of `lines` (text lines with their baselines and boundaries) of 
 `model`, any `AbstractRecogniser`: each line cut out along its baseline and boundary, prepared for the network
 (`line_image`, `network_input`), read by it (`network_output`) and decoded (`decode`); with a model in Kraken's format, as Kraken
 reads it, decoded greedily. `lexicon` is a `Lexicon` whose words the reading prefers, decoded by a beam search with it
-(`LexiconSearch`) by a model trained with CTC; `:model` or `nothing`, none, as these models hold none.
+(`LexiconSearch`) by a model trained with CTC; `:model` or `nothing`, none, as these models hold none. `ratio`, at
+least 1, is how many times a word outside the lexicon is counted, as in [`apply_lexicon`](@ref): Tesseract's 2.25 by
+default, 1 not preferring the lexicon, more preferring it more.
 `language_model` is a `CharacterLanguageModel`, whose probability of each character after those before it on the line
 the beam search adds, `language_weight` times its logarithm, and `insertion_bonus` for each character read, as PyLaia
 decodes with a language model of characters; `nothing`, none. Each prediction records the decoding. With `reorder`, the line is put in logical order, the order of reading, by Kraken's
@@ -156,16 +158,16 @@ images of single words needs, by default for such a model ([`reads_words`](@ref)
 of its ALTO or PAGE file, the lines of that page, on its image. The lines are read on Julia's threads.
 """
 function recognise(model::AbstractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
-		language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5,
+		ratio::Real = 2.25, language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5,
 		words::Bool = reads_words(model))
 	if words
 		pieces = [line_words(image, line; right_to_left = base_direction == :R) for line in lines]
-		read = recognise(model, image, reduce(vcat, pieces; init = TextLine[]); lexicon, language_model, language_weight, insertion_bonus,
+		read = recognise(model, image, reduce(vcat, pieces; init = TextLine[]); lexicon, ratio, language_model, language_weight, insertion_bonus,
 			reorder, base_direction, colours, red_share, words = false)
 		return join_words(read, image, lines, pieces)
 	end
 	# the decoding settled before the lines are read, so that a lexicon a model cannot take stops it at once
-	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus)
+	search = lexicon_decoding(model, lexicon; language_model, language_weight, insertion_bonus, ratio)
 	reading_view(read_outputs(model, image, lines; reorder, base_direction, colours, red_share), search)
 end
 

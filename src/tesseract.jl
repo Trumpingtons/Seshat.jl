@@ -461,27 +461,30 @@ end
 
 """
 The words model `k` of `model` reads on the grey line `grey`: the line scaled to the height of its network, read by
-it (inverted too when it is unsure), and decoded by Tesseract's beam search with the lexicon `dict` (or none, `nothing`).
+it (inverted too when it is unsure), and decoded by Tesseract's beam search with the lexicon `dict` (or none, `nothing`),
+a word outside it counted `ratio` times.
 """
-function tess_read_line(model::TesseractRecogniser, k::Int, grey::AbstractMatrix{UInt8}, dict)
+function tess_read_line(model::TesseractRecogniser, k::Int, grey::AbstractMatrix{UInt8}, dict; ratio::Real = 2.25)
 	m = model.models[k]
 	prepared = tess_prepare(m, grey)
 	prepared === nothing && return TessResult[]
 	pix, factor = prepared
 	output, _, _ = tess_outputs(m, pix)
 	search = TessBeamSearch(m, dict)
-	tess_decode!(search, output)
+	tess_decode!(search, output; dict_ratio = Float64(ratio))
 	tess_results(model, k, tess_words(search, Float32(tess_x_scale(m.network)) / factor), dict)
 end
 
 """
-	recognise(model::TesseractRecogniser, image, lines; lexicon = :model, reorder = true, base_direction = nothing,
-		colours = true, red_share = 0.5) -> Vector{Prediction}
+	recognise(model::TesseractRecogniser, image, lines; lexicon = :model, ratio = 2.25, reorder = true,
+		base_direction = nothing, colours = true, red_share = 0.5) -> Vector{Prediction}
 
 The text each of `lines` of `image` reads, as Tesseract reads a line, in Julia: each line cut out as Tesseract cuts it
 (`line_cut`), in grey, scaled to the height of each model's network, read by it, and read again inverted if it is unsure
 of it, then decoded by Tesseract's beam search, with the lexicon `lexicon`: `:model`, the words of each model of
-tessdata_best; `nothing`, none; or a `Lexicon`, its words, written in each model's characters. With several models
+tessdata_best; `nothing`, none; or a `Lexicon`, its words, written in each model's characters. A word outside the
+lexicon is counted `ratio` times, at least 1: Tesseract's 2.25 by default, the constant kDictRatio that its
+LSTMRecognizer gives its beam search, which Tesseract itself does not let be changed. With several models
 (`lat+ita`), each line is read by the model that read the line before it and, unless Tesseract accepts all its words,
 by the others, keeping the better words of each, as Tesseract does. Each character has its confidence, and for `first`
 and `last` the columns of the line image it spans; a space parts the words but two characters of Chinese or Japanese.
@@ -491,10 +494,12 @@ them, through the matrix library of the session (Accelerate on macOS, oneMKL on 
 layer's rows on Julia's threads.
 """
 function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::AbstractVector{TextLine}; lexicon = :model,
-		reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
+		ratio::Real = 2.25, reorder::Bool = true, base_direction::Union{Nothing, Symbol} = nothing, colours::Bool = true, red_share::Real = 0.5)
 	base_direction in (nothing, :L, :R) || throw(ArgumentError("base_direction is :L, :R or nothing, not $(repr(base_direction))."))
 	0 < red_share <= 1 || throw(ArgumentError("red_share is above 0 and at most 1, not $red_share."))
+	ratio >= 1 || throw(ArgumentError("ratio is at least 1, not $(ratio)."))
 	dicts, decoding = tesseract_lexicons(model, lexicon)
+	(ratio == 2.25 || dicts[1] === nothing) || (decoding *= ", ratio $(Float64(ratio))")
 	count = length(model.models)
 	cuts = Vector{Union{Nothing, Array{UInt8, 3}}}(undef, length(lines))
 	readings = Matrix{Vector{TessResult}}(undef, count, length(lines))
@@ -508,7 +513,7 @@ function recognise(model::TesseractRecogniser, image::Array{UInt8, 3}, lines::Ab
 		grey = cut === nothing ? nothing : line_image(model, cut)
 		cuts[i] = grey === nothing ? nothing : cut
 		for k in 1:count
-			readings[k, i] = grey === nothing ? TessResult[] : tess_read_line(model, k, grey, dicts[k])
+			readings[k, i] = grey === nothing ? TessResult[] : tess_read_line(model, k, grey, dicts[k]; ratio)
 		end
 	end
 	# The words of each line, in the order of the lines, as the model that read a line is tried first on the next

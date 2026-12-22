@@ -23,14 +23,16 @@ function reading_view(reading::Reading, search::Union{Nothing, LexiconSearch})
 end
 
 """
-	recognise(reading::Reading; lexicon = :model, language_model = nothing, language_weight = 1.0, insertion_bonus = 0.0)
-		-> Vector{Prediction}
+	recognise(reading::Reading; lexicon = :model, ratio = 2.25, language_model = nothing, language_weight = 1.0,
+		insertion_bonus = 0.0) -> Vector{Prediction}
 
 A view of the text of `reading` ([`read_outputs`](@ref)), decoded without reading the page again: without language
-context by default, as `recognise` decodes; with `lexicon`, `language_model` or both, as `recognise` decodes with them.
+context by default, as `recognise` decodes; with `lexicon`, `language_model` or both, as `recognise` decodes with them,
+a word outside `lexicon` counted `ratio` times.
 """
-recognise(reading::Reading; lexicon = :model, language_model = nothing, language_weight::Real = 1.0, insertion_bonus::Real = 0.0) =
-	reading_view(reading, lexicon_decoding(reading.model, lexicon; language_model, language_weight, insertion_bonus))
+recognise(reading::Reading; lexicon = :model, ratio::Real = 2.25, language_model = nothing, language_weight::Real = 1.0,
+		insertion_bonus::Real = 0.0) =
+	reading_view(reading, lexicon_decoding(reading.model, lexicon; language_model, language_weight, insertion_bonus, ratio))
 
 """
 	apply_lexicon(reading::Reading, lexicon::Lexicon; ratio = 2.25) -> Vector{Prediction}

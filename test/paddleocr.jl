@@ -32,6 +32,10 @@ end
 	@test (unique(p.decoding for p in plain), unique(p.decoding for p in with_characters),
 		endswith(apply_lexicon(reading, lexicon; ratio = 3)[1].decoding, ", ratio 3.0)")) ==
 		(["greedy"], ["beam search with the language model page (characters, order 3, weight 0.5, insertion bonus 1.0)"], true)
+	# The weight of the lexicon given to recognise, on the page or on its reading, as to apply_lexicon
+	heavier = [p.text for p in apply_lexicon(reading, lexicon; ratio = 3)]
+	@test ([p.text for p in recognise(model, image, lines; lexicon, ratio = 3)], [p.text for p in recognise(reading; lexicon, ratio = 3)]) ==
+		(heavier, heavier)
 end
 
 @testset "PP-OCRv6: OpenCV's rectangle of least area" begin
