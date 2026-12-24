@@ -1,6 +1,6 @@
 # Tesseract through Seshat: the Latin model of tessdata_best (lat, 9.7 MB) and its vertical model of Japanese
 # (jpn_vert), the first installed with Seshat and the second downloaded the first time it is used, and Tesseract's layout analysis. tesseract_print.png: two lines of the title page of Newton's Principia set in
-# Latin Modern by XeLaTeX and drawn in grey at 200 dots per inch by pdftocairo; each line given as the box of its ink.
+# Latin Modern by Tectonic and drawn in grey at 200 dots per inch by pdftocairo; each line given as the box of its ink.
 
 # Seshat computes Tesseract's networks in Julia's own arithmetic (tanh and the logistic function exactly, where Tesseract
 # reads them from tables, and the matrix library's sums), Tesseract's logic kept: its readings are checked against

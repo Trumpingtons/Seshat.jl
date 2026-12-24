@@ -1,4 +1,4 @@
-# The text read on the pages of a document as a LaTeX file, for XeLaTeX or Tectonic: a section for each page, a line
+# The text read on the pages of a document as a LaTeX file, for Tectonic: a section for each page, a line
 # of the page to a line, the words in red ink in red and those struck through in red struck through in red.
 
 const TEX_SPECIAL = Dict('\\' => "\\textbackslash{}", '{' => "\\{", '}' => "\\}", '$' => "\\\$", '&' => "\\&", '#' => "\\#",
@@ -23,7 +23,7 @@ end
 	write_tex(path, pages, predictions; title = "", font = "Junicode", supplement = "", supplement_characters = "",
 		font_path = "", fallback_font = "", right_to_left = false)
 
-Writes the text read on the pages of a document to the LaTeX file at `path`, for XeLaTeX or Tectonic: `pages`, the
+Writes the text read on the pages of a document to the LaTeX file at `path`, for Tectonic: `pages`, the
 `Page`s read, and `predictions`, the lines read on each (`recognise`, and `ink_colours`). Each page is a section named
 after its image, and each line of the page a line of the section, in Unicode's normalisation form NFC, so that a font
 draws a letter with its mark as one glyph where it has one. A word in red ink is set in red (`\\textcolor{rubric}`),
@@ -44,7 +44,7 @@ function write_tex(path::AbstractString, pages::AbstractVector{Page}, prediction
 	option = isempty(font_path) ? "" : "[Path=$(rstrip(font_path, '/'))/]"
 	used = isempty(supplement) ? "" : supplement_characters
 	io = IOBuffer()
-	println(io, "% The text read by Seshat.jl, a page to a section and a line of the page to a line: compile with XeLaTeX or Tectonic")
+	println(io, "% The text read by Seshat.jl, a page to a section and a line of the page to a line: compile with Tectonic")
 	println(io, "\\documentclass[11pt]{article}")
 	println(io, "\\usepackage[a4paper,margin=25mm]{geometry}")
 	println(io, "\\usepackage{fontspec}")

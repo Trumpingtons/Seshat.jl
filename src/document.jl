@@ -310,7 +310,7 @@ of `formats`, and gives the files written, printing each:
   regions and all, with the text read written in; in the other format, and without `files`, the lines alone are written.
 - `:hocr`: all the pages in hOCR, `<name>.hocr.html` ([`write_hocr`](@ref)), in `language`, an ISO 639 code.
 - `:txt`: all the pages as plain text, `<name>.txt` ([`write_plain_text`](@ref)).
-- `:tex`: all the pages in LaTeX, `<name>.tex`, to compile with XeLaTeX ([`write_tex`](@ref)), with the keywords
+- `:tex`: all the pages in LaTeX, `<name>.tex`, to compile with Tectonic ([`write_tex`](@ref)), with the keywords
   `tex` (`font`, `right_to_left`...); its title, `name`, unless `tex` gives one.
 
 Each file names the page images by their paths from `folder` (their full paths when they share no folder but the root).
